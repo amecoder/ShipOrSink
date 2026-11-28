@@ -41,7 +41,12 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
   - SwiftLint 검사 4개 — 리눅스 바이너리가 `libxml2.so.2` 를 못 찾는다(exit 127). 26.04 로 옮기려면 SwiftLint 설치 방식을 먼저 바꾼다
   - actionlint 검사 1개 — 핀 버전 1.7.12 가 `ubuntu-26.04` 라벨을 모른다. 26.04 를 아는 actionlint 버전으로 올려야 한다
   - 예전에 본 pytest `PYTHONPATH` 실패는 이번에 재현되지 않았다
-- 사용자 CI 템플릿(`common/ci-templates/*.yml`, `ubuntu-latest` 6개)에는 Swift 템플릿이 없어 SwiftLint 문제는 해당 없다. 템플릿 워크플로 자체를 26.04 에서 돌려 보지는 않았다
+- 사용자 CI 템플릿 6개를 2026-11-29 시험 저장소 `amecoder/sos-ci-trial`(공개·보관됨)에서 26.04 와 24.04 로 같이 돌렸다. 잡 25개 모두 두 러너 결과가 같다 — 26.04 만의 문제는 없다(이미지 ubuntu-26.04 20261122.9.1). 커버리지 게이트(uvx·pipx)도 26.04 에서 통과
+- 같은 시험에서 두 러너 모두 실패한 것 (템플릿 결함 후보, 26.04 와 무관):
+  - ci-typescript Prettier 검사 — 표준이 깔아 주는 `vitest.config.ts`·`.dependency-cruiser.cjs` 와 복사한 워크플로 파일이 `prettier --check` 를 통과하지 못한다
+  - typescript-react `eslint.config.mjs` 가 `eslint-config-next` 를 쓰는데 bootstrap 이 `next` 를 깔지 않는다(Next 가 아닌 React 는 린트 실패) · `.prettierrc` 의 Tailwind 플러그인은 비 Tailwind 프로젝트에서 지워야 한다
+  - ci-docker — `hadolint-action` 기본 실패 기준이 info 라 `USER nobody`(DL3066 info) 하나로 실패하고 빌드·Trivy 가 건너뛰어졌다. 그래서 저장 태그(해시 7자리, 109번 줄)와 Trivy 태그(전체 해시, 146번 줄) 불일치는 실행으로 확인하지 못했다(파일로는 확인)
+  - 시험 쪽 원인이라 템플릿 결함 아님: ci-kotlin OWASP 는 NVD API 키 없음, ci-python pip-audit 는 시험 프로젝트가 고른 pytest 8.4.2 의 취약점
 
 ### 결정 대기
 - ruleset(main-protection-solo)은 보류(2026-11-28 사용자 결정) — 걸면 머지 뒤 main 직접 문서 커밋이 막힌다. 라벨 11개만 반영했다
