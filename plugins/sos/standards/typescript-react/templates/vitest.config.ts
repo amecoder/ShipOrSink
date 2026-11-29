@@ -8,13 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     include: ["**/*.{test,spec}.{ts,tsx}"],
-    exclude: [
-      "node_modules/**",
-      ".next/**",
-      "build/**",
-      "dist/**",
-      "e2e/**",
-    ],
+    exclude: ["node_modules/**", ".next/**", "build/**", "dist/**", "e2e/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html", "lcov"],

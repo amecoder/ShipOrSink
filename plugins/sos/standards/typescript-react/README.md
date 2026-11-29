@@ -28,17 +28,22 @@ bash "$SOS_STANDARDS/typescript-react/bootstrap.sh"
 ### 1. ESLint Flat Config 복사
 
 ```bash
+# Next.js 프로젝트
 cp "$SOS_STANDARDS/typescript-react/templates/eslint.config.mjs" .
+# Next.js 가 아닌 React 프로젝트(Vite 등) — eslint-config-next 를 뺀 같은 규칙
+cp "$SOS_STANDARDS/typescript-react/templates/eslint.config.react.mjs" eslint.config.mjs
 ```
 
 필요 패키지 설치 — 버전은 `templates/dev-dependencies.txt` 에 고정돼 있다(`bootstrap.sh` 가 그대로 설치한다). 버전 없이 받으면 eslint 10 과 `eslint-plugin-jsx-a11y`(eslint ≤9 지원)가 충돌해 `ERESOLVE` 로 실패한다:
 ```bash
-grep -vE '^#|^$| (tailwind|if-missing)$' "$SOS_STANDARDS/typescript-react/templates/dev-dependencies.txt" | xargs npm install -D -E
+grep -vE '^#|^$| (tailwind|next|if-missing)$' "$SOS_STANDARDS/typescript-react/templates/dev-dependencies.txt" | xargs npm install -D -E
+# Next.js 프로젝트만 — eslint-config-next (next 패키지가 있어야 로드된다)
+grep ' next$' "$SOS_STANDARDS/typescript-react/templates/dev-dependencies.txt" | cut -d' ' -f1 | xargs npm install -D -E
 # TypeScript 가 아직 없는 프로젝트만 — 이미 있으면 그 버전을 그대로 둔다 (bootstrap 과 같은 정책)
 grep ' if-missing$' "$SOS_STANDARDS/typescript-react/templates/dev-dependencies.txt" | cut -d' ' -f1 | xargs npm install -D -E
 ```
 
-`complexity` · `max-lines-per-function` · `max-lines` 는 `"error"` 다 — `"warn"` 이면 `eslint .` 가 exit 0 으로 끝나 CI 가 막지 않는다. 네 수치의 정본은 `common/quality-thresholds.yaml`, 실제로 막히는지는 `tests/enforcement.bats` 가 확인한다. 이 설정은 Next.js 프로젝트용이다(`eslint-config-next` 가 `next` 패키지의 파서를 불러온다). 테스트 파일(`*.test.*` · `*.spec.*` · `tests/` · `e2e/`)은 함수 길이 규칙에서 빠진다.
+`complexity` · `max-lines-per-function` · `max-lines` 는 `"error"` 다 — `"warn"` 이면 `eslint .` 가 exit 0 으로 끝나 CI 가 막지 않는다. 네 수치의 정본은 `common/quality-thresholds.yaml`, 실제로 막히는지는 `tests/enforcement.bats` 가 확인한다. `eslint.config.mjs` 는 Next.js 프로젝트용이다 — `eslint-config-next` 가 `next` 패키지의 파서를 불러와서, `next` 가 없으면 `Cannot find module 'next/dist/compiled/babel/eslint-parser'` 로 실패한다. 그래서 `bootstrap.sh` 는 `package.json` 에 `next` 의존성이 있을 때만 이 파일을 깔고, 없으면 `eslint.config.react.mjs` 를 `eslint.config.mjs` 로 깐다. 두 설정의 규칙은 같고(TypeScript strict · React Hooks · jsx-a11y recommended 전체 · import-x · Prettier 충돌 끄기), React 설정에는 Next 전용 규칙(Core Web Vitals 등)만 없다. `eslint-config-next` 도 Next 프로젝트에만 설치한다(`dev-dependencies.txt` 의 `next` 태그). 테스트 파일(`*.test.*` · `*.spec.*` · `tests/` · `e2e/`)은 함수 길이 규칙에서 빠진다.
 
 `vitest.config.ts` 의 `coverage.include` 는 모든 `.ts`/`.tsx` 를 대상으로 한다 — 없으면 테스트가 import 하지 않은 파일이 계산에서 빠져, 테스트가 없는 모듈이 있어도 80% 를 통과한다.
 
@@ -62,7 +67,7 @@ cp "$SOS_STANDARDS/typescript-react/templates/.prettierrc" .
 ```
 
 > **참고**: `prettier-plugin-tailwindcss`는 Tailwind CSS를 사용하는 프로젝트에서만 필요합니다.
-> 미사용 시 `.prettierrc`의 `plugins` 배열에서 제거하세요.
+> 미사용 시 `.prettierrc`의 `plugins` 배열과 `tailwindStylesheet` 를 제거하세요 — `bootstrap.sh` 는 Tailwind 가 없으면 복사한 `.prettierrc` 에서 둘을 자동으로 지운다.
 >
 > Tailwind CSS v4에서는 `tailwindStylesheet` 옵션으로 CSS 엔트리 포인트를 명시해야 합니다:
 > ```json
@@ -131,6 +136,7 @@ npx --no depcruise . --config .dependency-cruiser.cjs   # CI lint 잡 "Dependenc
 | 파일 | 설명 |
 |------|------|
 | `eslint.config.mjs` | ESLint 9+ Flat Config (TS + React Hooks + a11y + import 정렬) |
+| `eslint.config.react.mjs` | 같은 규칙에서 `eslint-config-next` 만 뺀 설정 — Next.js 가 아닌 React 프로젝트용 (`eslint.config.mjs` 로 복사) |
 | `tsconfig-quality.json` | TypeScript strict 품질 옵션 (기존 tsconfig에 병합) |
 | `.prettierrc` | Prettier 설정 + Tailwind 플러그인 |
 | `vitest.config.ts` | Vitest + jsdom + v8 커버리지 (>= 80%) |

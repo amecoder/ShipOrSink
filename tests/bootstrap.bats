@@ -190,6 +190,60 @@ run_ts() {
     grep -q 'refs/heads/x abc' "$fx/.githooks/seen"
 }
 
+# ─── 3. TypeScript ESLint · Prettier 템플릿 선택 ─────────────────────────
+
+# 실제 node(.prettierrc 를 고친다) + 실패하는 npx. git 저장소가 아니라 husky 질문이 없다 — 답: 설치 n · eslint --fix n
+ts_real_env() { # package.json-content
+    require_tool node
+    require_tool jq
+    local stub="$BATS_TEST_TMPDIR/stub-real"
+    mkdir -p "$stub"
+    ln -sf "$(node -p 'process.execPath')" "$stub/node"   # the binary, not a version-manager shim
+    printf '#!/bin/sh\nexit 1\n' > "$stub/npx"
+    chmod +x "$stub/npx"
+    fx="$(make_fixture)"
+    printf '%s\n' "$1" > "$fx/package.json"
+    printf 'n\nn\n' > "$BATS_TEST_TMPDIR/answers"
+    STUB="$stub"
+}
+
+TS_TPL_DIR="$REPO_ROOT/typescript-react/templates"
+
+@test "ts eslint: next 의존성이 없는 React 프로젝트에는 eslint.config.react.mjs 를 깔고 eslint-config-next 를 설치 목록에서 뺀다" {
+    ts_real_env '{"dependencies": {"react": "19.3.1", "react-dom": "19.3.1"}}'
+    run_ts
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    cmp -s "$fx/eslint.config.mjs" "$TS_TPL_DIR/eslint.config.react.mjs" || { echo "eslint.config.mjs is not the React template"; return 1; }
+    [[ "$output" != *"eslint-config-next@"* ]] || { echo "eslint-config-next still in the install list: $output"; return 1; }
+    [[ "$output" == *"eslint-plugin-jsx-a11y@"* ]]
+}
+
+@test "ts eslint: next 의존성이 있으면 Next 용 eslint.config.mjs 를 깔고 eslint-config-next 를 설치한다" {
+    ts_real_env '{"dependencies": {"next": "16.4.5", "react": "19.3.1"}}'
+    run_ts
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    cmp -s "$fx/eslint.config.mjs" "$TS_TPL_DIR/eslint.config.mjs" || { echo "eslint.config.mjs is not the Next template"; return 1; }
+    [[ "$output" == *"eslint-config-next@"* ]] || { echo "eslint-config-next missing from the install list: $output"; return 1; }
+}
+
+@test "ts prettier: Tailwind 가 없으면 복사한 .prettierrc 에서 tailwind 플러그인과 tailwindStylesheet 를 지우고 알린다" {
+    ts_real_env '{"dependencies": {"react": "19.3.1"}}'
+    run_ts
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    jq -e '(.plugins // [] | index("prettier-plugin-tailwindcss") == null) and (has("tailwindStylesheet") | not) and .semi == true' "$fx/.prettierrc" >/dev/null \
+        || { echo "tailwind settings left in .prettierrc: $(cat "$fx/.prettierrc")"; return 1; }
+    [[ "$output" == *"prettier-plugin-tailwindcss"*"제거"* ]] || { echo "removal not reported: $output"; return 1; }
+}
+
+@test "ts prettier: Tailwind 프로젝트는 플러그인을 남기고 tailwindStylesheet 를 찾은 CSS 로 바꾼다" {
+    ts_real_env '{"devDependencies": {"tailwindcss": "4.1.0"}}'
+    mkdir -p "$fx/src" && : > "$fx/src/index.css"
+    run_ts
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    jq -e '(.plugins | index("prettier-plugin-tailwindcss") != null) and .tailwindStylesheet == "./src/index.css"' "$fx/.prettierrc" >/dev/null \
+        || { echo "unexpected .prettierrc: $(cat "$fx/.prettierrc")"; return 1; }
+}
+
 # ─── 5. pre-commit 경유 pre-push 영수증 ──────────────────────────────────
 
 @test "pre-push: .pre-commit-config.yaml 템플릿마다 test-receipt-pre-push 로컬 훅이 있다" {

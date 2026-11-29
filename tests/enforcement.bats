@@ -276,6 +276,79 @@ ts_write_file_over() { ts_file_n "$1" $(( $(threshold file_lines) + 1 )); }
     [ "$status" -eq 0 ] || { echo "eslint . failed with a root .cjs file (status $status): $output"; return 1; }
 }
 
+# A plain React project: same fixture, but node_modules lacks next · eslint-config-next · @next/* — what bootstrap
+# installs when package.json has no `next` dependency. Each package is a symlink into the pinned tools.
+ts_project_without_next() { # eslint-config-path
+    local d e
+    d="$(ts_project "$1")"
+    rm "$d/node_modules" && mkdir "$d/node_modules"
+    for e in "$TS_TOOLS_DIR"/node_modules/* "$TS_TOOLS_DIR"/node_modules/.bin; do
+        case "${e##*/}" in next | eslint-config-next | @next) continue ;; esac
+        ln -s "$e" "$d/node_modules/${e##*/}"
+    done
+    # import-x needs the project's package.json to classify imports (it crashes without one)
+    printf '{"name": "react-app", "private": true, "type": "module", "dependencies": {"react": "19.3.1"}}\n' > "$d/package.json"
+    echo "$d"
+}
+
+# eslint-config-next needs the `next` package ("Cannot find module 'next/dist/compiled/babel/eslint-parser'"),
+# so a non-Next React project gets eslint.config.react.mjs (found running the templates for real, 2026-11-29).
+@test "ts: next 가 없는 React 프로젝트 — eslint.config.react.mjs 는 로드되고 jsx-a11y·react-hooks·복잡도를 막는다 (Next 설정은 같은 환경에서 실패)" {
+    require_ts_tools
+    local d out rc t
+    d="$(ts_project_without_next "$TS_TPL/eslint.config.react.mjs")"
+    cp "$TS_TPL/.dependency-cruiser.cjs" "$d/"
+    run eslint_rc "$d"
+    [ "$status" -eq 0 ] || { echo "clean React project rejected (status $status): $output"; return 1; }
+
+    # counter-check: the environment really lacks next — the Next config cannot load here
+    cp "$TS_TPL/eslint.config.mjs" "$d/eslint.config.mjs"
+    run eslint_rc "$d"
+    [ "$status" -eq 2 ] || { echo "Next config loaded without next/eslint-config-next (status $status): $output"; return 1; }
+    cp "$TS_TPL/eslint.config.react.mjs" "$d/eslint.config.mjs"
+
+    printf 'export function Box() {\n  return <div onClick={() => undefined}>x</div>;\n}\n' > "$d/src/Box.jsx"
+    printf 'import { useState } from "react";\nexport function f(b) {\n  if (b) {\n    useState(0);\n  }\n}\n' > "$d/src/hooks.js"
+    t="$(threshold complexity)"
+    ts_complexity_fn over $(( t + 1 )) > "$d/src/a.ts"
+    rc=0; out="$(eslint_rc "$d")" || rc=$?
+    [ "$rc" -eq 1 ] || { echo "violations exit $rc (want 1): $out"; return 1; }
+    for want in "jsx-a11y/click-events-have-key-events" "react-hooks/rules-of-hooks" "has a complexity of $(( t + 1 )). Maximum allowed is $t"; do
+        grep -qF -- "$want" <<< "$out" || { echo "not reported: [$want] in: $out"; return 1; }
+    done
+}
+
+@test "ts: eslint.config.react.mjs 도 한도(정본) 함수는 통과, 한도+1 은 막는다 (복잡도·함수 길이·파일 길이)" {
+    require_ts_tools
+    local cfg="$TS_TPL/eslint.config.react.mjs" t
+    t="$(threshold complexity)"
+    run ts_check "$cfg" ts_write_complexity_edge ts_write_complexity_over "has a complexity of $(( t + 1 )). Maximum allowed is $t"
+    [ "$status" -eq 0 ] || { echo "complexity: $output"; return 1; }
+    t="$(threshold function_lines)"
+    run ts_check "$cfg" ts_write_lines_edge ts_write_lines_over "has too many lines ($(( t + 1 ))). Maximum allowed is $t"
+    [ "$status" -eq 0 ] || { echo "function lines: $output"; return 1; }
+    t="$(threshold file_lines)"
+    run ts_check "$cfg" ts_write_file_edge ts_write_file_over "File has too many lines ($(( t + 1 ))). Maximum allowed is $t"
+    [ "$status" -eq 0 ] || { echo "file lines: $output"; return 1; }
+}
+
+# The shipped TS files must already satisfy the template .prettierrc — CI's `prettier --check .` failed on them
+# in a fresh project. The tailwind plugin is dropped: it is installed only for Tailwind projects.
+@test "ts: 배포하는 TS 템플릿 파일이 템플릿 .prettierrc(tailwind 제외)로 prettier --check 를 통과한다" {
+    require_ts_tools
+    [ -x "$TS_TOOLS_DIR/node_modules/.bin/prettier" ] || { echo "prettier missing from TS_TOOLS_DIR"; return 1; }
+    local d="$BATS_TEST_TMPDIR/prettier" f
+    mkdir -p "$d"
+    jq 'del(.plugins, .tailwindStylesheet)' "$TS_TPL/.prettierrc" > "$d/.prettierrc"
+    for f in "$TS_TPL/vitest.config.ts" "$TS_TPL/.dependency-cruiser.cjs" "$TS_TPL/eslint.config.mjs" \
+             "$TS_TPL/eslint.config.react.mjs" "$REPO_ROOT/common/ci-templates/ci-typescript.yml"; do
+        cp "$f" "$d/"
+    done
+    run bash -c 'cd "$1" && "$2" --check --ignore-path= vitest.config.ts .dependency-cruiser.cjs eslint.config.mjs eslint.config.react.mjs ci-typescript.yml' \
+        _ "$d" "$TS_TOOLS_DIR/node_modules/.bin/prettier"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
 # Structure: the effective config (what ESLint actually resolved) has the three rules at error with the ledger
 # numbers for .ts AND .tsx source files — a later block that relaxes *.tsx would not show up in the .ts fixtures.
 @test "ts: 구조 — .ts · .tsx · .js · .jsx · app/ 소스 파일의 유효 설정에서 세 규칙이 error 이고 한도가 정본과 같다" {
@@ -362,11 +435,11 @@ ts_coverage_rc() { # k [untested-file]
 
 @test "ts: bootstrap 이 설치하는 고정 버전과 enforcement 가 검증하는 버전이 같다" {
     require_tool jq
-    # every pin is name@x.y.z (exact), optionally tagged `tailwind` or `if-missing`
-    run grep -vnE '^(#|$)|^(@[a-z0-9-]+/)?[a-z0-9.-]+@[0-9]+\.[0-9]+\.[0-9]+( tailwind| if-missing)?$' "$TS_PINS"
+    # every pin is name@x.y.z (exact), optionally tagged `tailwind`, `next` or `if-missing`
+    run grep -vnE '^(#|$)|^(@[a-z0-9-]+/)?[a-z0-9.-]+@[0-9]+\.[0-9]+\.[0-9]+( tailwind| next| if-missing)?$' "$TS_PINS"
     [ "$status" -eq 1 ] || { echo "malformed or non-exact pin: $output"; return 1; }
-    # verified set = every non-tailwind pin, plus next/react/react-dom (app deps a Next.js project already has)
-    run diff <(grep -vE '^#|^$| tailwind$' "$TS_PINS" | sed -E 's/ if-missing$//; s/^(.+)@([^@]+)$/\1 \2/' | sort) \
+    # verified set = every non-tailwind pin (`next` ones included), plus next/react/react-dom (app deps a Next.js project already has)
+    run diff <(grep -vE '^#|^$| tailwind$' "$TS_PINS" | sed -E 's/ (if-missing|next)$//; s/^(.+)@([^@]+)$/\1 \2/' | sort) \
              <(jq -r '.devDependencies | del(.next, .react, .["react-dom"]) | to_entries[] | "\(.key) \(.value)"' "$PROJECT_ROOT/tests/enforcement-ts/package.json" | sort)
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }

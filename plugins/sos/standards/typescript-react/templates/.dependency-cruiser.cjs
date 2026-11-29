@@ -16,29 +16,39 @@ module.exports = {
   forbidden: [
     {
       name: "no-circular",
-      comment: "Circular imports make modules impossible to load, test or extract on their own.",
+      comment:
+        "Circular imports make modules impossible to load, test or extract on their own.",
       severity: "error",
       from: {},
       to: { circular: true },
     },
     {
       name: "domain-no-outer-layers",
-      comment: "domain/ is the innermost layer: it must not import any other project folder.",
+      comment:
+        "domain/ is the innermost layer: it must not import any other project folder.",
       severity: "error",
       from: { path: "^(src/)?domain/" },
-      to: { couldNotResolve: false, dependencyTypesNot: ["core"], pathNot: "^(src/)?domain/|(^|/)node_modules/" },
+      to: {
+        couldNotResolve: false,
+        dependencyTypesNot: ["core"],
+        pathNot: "^(src/)?domain/|(^|/)node_modules/",
+      },
     },
     {
       name: "domain-no-framework",
-      comment: "domain/ stays framework-free (type-only imports included) so it runs and tests without React/Next.",
+      comment:
+        "domain/ stays framework-free (type-only imports included) so it runs and tests without React/Next.",
       severity: "error",
       from: { path: "^(src/)?domain/" },
       // resolved (node_modules/…, @types/…) or unresolved bare specifiers
-      to: { path: "(^|/)node_modules/(@types/)?(react|react-dom|next)/|^(react|react-dom|next)(/|$)" },
+      to: {
+        path: "(^|/)node_modules/(@types/)?(react|react-dom|next)/|^(react|react-dom|next)(/|$)",
+      },
     },
     {
       name: "application-no-outer-layers",
-      comment: "application/ may use domain/ only — UI, routes and adapters depend on it, not the other way round.",
+      comment:
+        "application/ may use domain/ only — UI, routes and adapters depend on it, not the other way round.",
       severity: "error",
       from: { path: "^(src/)?application/" },
       to: {
