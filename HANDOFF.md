@@ -5,7 +5,7 @@
 sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 있게 보강한다. 원래 저장소는 프리징된다.
 조사·계획 정본: `docs/reports/2026-11-27_sos-단독-운영-보강-조사.md` — 먼저 읽는다.
 
-**단독 운영 보강 PR 4개 모두 머지 (2026-11-28).** `v0.2.0` 태그·GitHub 릴리스 생성(2026-11-28, `a60e5b0`). 이어서 PR #5(squash `041bc81`)로 템플릿 주석의 옛 저장소 이름을 정리하고 `v0.2.1` 릴리스. 다음 릴리스 절차는 `CLAUDE.md` 「릴리스」.
+**단독 운영 보강 PR 4개 모두 머지 (2026-11-28).** `v0.2.0` 태그·GitHub 릴리스 생성(2026-11-28, `a60e5b0`). 이어서 PR #5(squash `041bc81`)로 템플릿 주석의 옛 저장소 이름을 정리하고 `v0.2.1` 릴리스. PR #7(squash `aa18268`, 2026-11-29)로 실제 적용에서 찾은 템플릿 결함 넷을 고치고 `v0.2.2` 릴리스. 다음 릴리스 절차는 `CLAUDE.md` 「릴리스」.
 
 ### 사용자 결정 (2026-11-27)
 - PR 네 개로 나눠 순서대로 진행: 1 설치 안내·설명서 → 2 테스트·CI·협업 장치 → 3 CLAUDE.md·AGENTS.md → 4 유지보수
@@ -42,7 +42,7 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
   - actionlint 검사 1개 — 핀 버전 1.7.12 가 `ubuntu-26.04` 라벨을 모른다. 26.04 를 아는 actionlint 버전으로 올려야 한다
   - 예전에 본 pytest `PYTHONPATH` 실패는 이번에 재현되지 않았다
 - 사용자 CI 템플릿 6개를 2026-11-29 시험 저장소 `amecoder/sos-ci-trial`(공개·보관됨)에서 26.04 와 24.04 로 같이 돌렸다. 잡 25개 모두 두 러너 결과가 같다 — 26.04 만의 문제는 없다(이미지 ubuntu-26.04 20261122.9.1). 커버리지 게이트(uvx·pipx)도 26.04 에서 통과
-- 같은 시험에서 두 러너 모두 실패한 것 (템플릿 결함 후보, 26.04 와 무관):
+- 같은 시험에서 두 러너 모두 실패한 것 (템플릿 결함, 26.04 와 무관) — 아래 셋은 PR #7(`aa18268`, 0.2.2)로 고쳤다. Docker 빌드·Trivy 단계를 실제 Actions 에서 돌려 보는 일은 아직 안 했다:
   - ci-typescript Prettier 검사 — 표준이 깔아 주는 `vitest.config.ts`·`.dependency-cruiser.cjs` 와 복사한 워크플로 파일이 `prettier --check` 를 통과하지 못한다
   - typescript-react `eslint.config.mjs` 가 `eslint-config-next` 를 쓰는데 bootstrap 이 `next` 를 깔지 않는다(Next 가 아닌 React 는 린트 실패) · `.prettierrc` 의 Tailwind 플러그인은 비 Tailwind 프로젝트에서 지워야 한다
   - ci-docker — `hadolint-action` 기본 실패 기준이 info 라 `USER nobody`(DL3066 info) 하나로 실패하고 빌드·Trivy 가 건너뛰어졌다. 그래서 저장 태그(해시 7자리, 109번 줄)와 Trivy 태그(전체 해시, 146번 줄) 불일치는 실행으로 확인하지 못했다(파일로는 확인)
@@ -57,6 +57,7 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
 
 ### 로컬 환경 메모
 - 이 머신의 Dart·Ruby 검사 10개 실패는 asdf 기본 버전이 없어서였다. `~/.tool-versions` 에 `dart 3.13.7`·`ruby 3.3.13` 을 더해 16/16 통과(2026-11-28)
+- Claude Code 샌드박스 안에서 전체 bats 를 돌리면 55개가 `Read-only file system` 으로 실패한다(`~/.local/share/uv`·`~/.gradle`·`~/.pub-cache` 쓰기가 막힘). 샌드박스 밖에서 돌리면 427/427 통과(2026-11-29). TS 검사 24개는 `TS_TOOLS_DIR` 을 준비해야 돈다
 
 ### 주의
 - 커밋·push·PR 은 사용자가 요청할 때만

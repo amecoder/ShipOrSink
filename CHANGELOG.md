@@ -13,7 +13,7 @@
 
 템플릿을 새 저장소에 실제로 적용해 보다 찾은 결함 넷(Next 없는 React 의 ESLint, Tailwind 없는 Prettier, Docker CI 두 곳)을 고쳤다.
 
-- 수정: 실제 적용에서 드러난 템플릿 결함 고치기 (0.2.2)
+- **#7** `aa18268` 수정: 실제 적용에서 드러난 템플릿 결함 넷 고치기 (0.2.2)
   - `typescript-react`: `next` 의존성이 없으면 `eslint-config-next` 를 뺀 `eslint.config.react.mjs` 를 깔고 `eslint-config-next` 를 설치하지 않는다(`dev-dependencies.txt` 의 `next` 태그)
   - `typescript-react`: Tailwind 가 없으면 복사한 `.prettierrc` 에서 `prettier-plugin-tailwindcss` 와 `tailwindStylesheet` 를 지운다. `vitest.config.ts`·`.dependency-cruiser.cjs`·`ci-typescript.yml` 을 prettier 3.9.10 형식으로 맞췄다
   - `ci-docker.yml`: hadolint `failure-threshold: warning`, 저장·스캔 이미지 태그를 전체 sha(`sha-${GITHUB_SHA}`)로 통일
