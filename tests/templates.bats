@@ -103,6 +103,20 @@ ALWAYS_ON="security coding-convention git-workflow tdd definition-of-done projec
     done
 }
 
+# build 잡이 저장한 태그와 Trivy 가 찾는 태그가 달라 스캔이 이미지를 못 찾았다(저장 sha-<7자> · 스캔 sha-<40자>).
+# hadolint-action 기본 failure-threshold 는 info 라 info 한 건(DL3066 등)에 잡이 실패하고 build·Trivy 가 건너뛰어졌다.
+@test "ci-docker: 저장하는 이미지 태그와 Trivy 가 스캔하는 태그가 같은 형식(전체 sha)이고 hadolint 에 failure-threshold 가 있다" {
+    local f="$REPO_ROOT/common/ci-templates/ci-docker.yml" save scans meta
+    save="$(yq -r '.jobs.build.steps[] | select(.name == "Save Docker image") | .run' "$f")"
+    grep -qF 'docker save "${IMAGE_NAME}:sha-${GITHUB_SHA}" ' <<< "$save" || { echo "save tag is not sha-\${GITHUB_SHA}: $save"; return 1; }
+    scans="$(yq -r '.jobs.trivy.steps[] | select(.uses // "" | test("trivy-action@")) | .with["image-ref"]' "$f" | sort -u)"
+    [ "$scans" = '${{ env.IMAGE_NAME }}:sha-${{ github.sha }}' ] || { echo "Trivy image-ref differs: $scans"; return 1; }
+    meta="$(yq -r '.jobs.build.steps[] | select(.id == "meta") | .with.tags' "$f")"
+    grep -qxE '[[:space:]]*type=sha,prefix=sha-,format=long' <<< "$meta" || { echo "metadata-action does not tag the full sha: $meta"; return 1; }
+    [ "$(yq -r '.jobs.hadolint.steps[] | select(.uses // "" | test("hadolint-action@")) | .with["failure-threshold"]' "$f")" = warning ] \
+        || { echo "hadolint failure-threshold is not warning"; return 1; }
+}
+
 @test "ci: python 잡이 고정 버전 ruff·mypy 로 표준 훅 Python(hooklib.py)을 검사한다 (2026-10-28 설계 ①)" {
     runs="$(yq '.jobs.python.steps[].run' "$PROJECT_ROOT/.github/workflows/ci.yml")"
     printf '%s\n' "$runs" | grep -Fq 'pip" install --quiet "ruff==${RUFF_VERSION}" "mypy==${MYPY_VERSION}"' || { echo "버전 고정 설치 없음"; return 1; }

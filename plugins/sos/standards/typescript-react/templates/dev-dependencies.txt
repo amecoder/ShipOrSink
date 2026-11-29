@@ -4,7 +4,7 @@
 #   typescript stays <6.1 — typescript-eslint 8.72.1 peers typescript <6.1.0
 # tests/enforcement-ts/package.json must list the same versions (tests/enforcement.bats checks it), so CI
 # proves this exact set enforces common/quality-thresholds.yaml.
-# Trailing tag: `tailwind` = only for Tailwind projects · `if-missing` = only when package.json does not list it
+# Trailing tag: `tailwind` = only for Tailwind projects · `next` = only when package.json lists next · `if-missing` = only when package.json does not list it
 # (bootstrap never changes a TypeScript version the project already chose).
 eslint@9.39.5
 @eslint/js@9.39.5
@@ -13,7 +13,7 @@ typescript-eslint@8.72.1
 eslint-plugin-react-hooks@7.1.1
 eslint-plugin-jsx-a11y@6.10.2
 eslint-plugin-import-x@4.17.1
-eslint-config-next@16.4.5
+eslint-config-next@16.4.5 next
 eslint-config-prettier@10.1.8
 prettier@3.9.10
 vitest@5.1.0

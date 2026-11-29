@@ -90,6 +90,22 @@ detect_tailwind_stylesheet() {
     echo ""
 }
 
+# Non-Tailwind project: drop the plugin and its option from the copied .prettierrc — prettier cannot load
+# prettier-plugin-tailwindcss, which bootstrap installs only for Tailwind projects (tag `tailwind`).
+remove_tailwind_prettier() {
+    node -e '
+const fs = require("node:fs");
+const path = ".prettierrc";
+const config = JSON.parse(fs.readFileSync(path, "utf8"));
+const plugins = (config.plugins ?? []).filter((p) => p !== "prettier-plugin-tailwindcss");
+if (plugins.length > 0) config.plugins = plugins;
+else delete config.plugins;
+delete config.tailwindStylesheet;
+fs.writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+'
+    success ".prettierrc 에서 prettier-plugin-tailwindcss 와 tailwindStylesheet 를 제거했습니다 (Tailwind 미사용)."
+}
+
 configure_tailwind_prettier() {
     [[ -f ".prettierrc" ]] || return 0
     grep -q "tailwindcss" package.json 2>/dev/null || return 0
@@ -140,18 +156,30 @@ info "패키지 매니저: $PKG_MGR"
 # ── 2. ESLint config ─────────────────────────────────────────────────────
 step "2. eslint.config.mjs — ESLint 9+ Flat Config"
 
+# "next": — a dependency key. Without Next.js, eslint-config-next cannot load (it needs the next package),
+# so plain React projects get the same rules without it.
+IS_NEXT=0
+grep -qE '"next"[[:space:]]*:' package.json 2>/dev/null && IS_NEXT=1
+if [[ "$IS_NEXT" == 1 ]]; then
+    ESLINT_TPL="$TPL_DIR/eslint.config.mjs"
+    info "Next.js 프로젝트 — eslint-config-next 를 포함한 설정을 씁니다."
+else
+    ESLINT_TPL="$TPL_DIR/eslint.config.react.mjs"
+    info "next 의존성 없음 — eslint-config-next 없는 React 설정(eslint.config.react.mjs)을 씁니다."
+fi
+
 if [[ -f "eslint.config.mjs" ]] || [[ -f "eslint.config.js" ]] || [[ -f ".eslintrc.json" ]] || [[ -f ".eslintrc.js" ]]; then
     warn "ESLint 설정 파일이 이미 존재합니다."
     if ask "  eslint.config.mjs로 덮어쓸까요?"; then
         # Remove legacy config files
         rm -f .eslintrc.json .eslintrc.js .eslintrc.yml .eslintrc
-        cp "$TPL_DIR/eslint.config.mjs" eslint.config.mjs
+        cp "$ESLINT_TPL" eslint.config.mjs
         success "eslint.config.mjs 업데이트 완료 (레거시 설정 파일 제거됨)"
     else
         info "건너뜀."
     fi
 else
-    cp "$TPL_DIR/eslint.config.mjs" eslint.config.mjs
+    cp "$ESLINT_TPL" eslint.config.mjs
     success "eslint.config.mjs 생성 완료"
 fi
 
@@ -180,24 +208,27 @@ fi
 # ── 4. Prettier config ───────────────────────────────────────────────────
 step "4. .prettierrc — Prettier 설정"
 
+PRETTIER_COPIED=0
 if [[ -f ".prettierrc" ]] || [[ -f ".prettierrc.json" ]] || [[ -f "prettier.config.mjs" ]]; then
     warn "Prettier 설정 파일이 이미 존재합니다."
     if ask "  .prettierrc로 덮어쓸까요?"; then
         rm -f .prettierrc.json prettier.config.mjs prettier.config.js
         cp "$TPL_DIR/.prettierrc" .prettierrc
+        PRETTIER_COPIED=1
         success ".prettierrc 업데이트 완료"
     else
         info "건너뜀."
     fi
 else
     cp "$TPL_DIR/.prettierrc" .prettierrc
+    PRETTIER_COPIED=1
     success ".prettierrc 생성 완료"
 fi
 
-# Check if Tailwind CSS is used
+# Check if Tailwind CSS is used — only the template copy is edited, never a .prettierrc the user kept
 if ! grep -q "tailwindcss" package.json 2>/dev/null; then
     warn "Tailwind CSS가 감지되지 않았습니다."
-    info ".prettierrc에서 'prettier-plugin-tailwindcss' 플러그인을 제거하세요."
+    [[ "$PRETTIER_COPIED" == 1 ]] && remove_tailwind_prettier
 else
     configure_tailwind_prettier
 fi
@@ -282,6 +313,7 @@ while read -r spec tag || [[ -n "$spec" ]]; do   # `|| -n`: keep a last line wit
     if [[ "$tag" == "tailwind" ]] && ! grep -q "tailwindcss" package.json 2>/dev/null; then
         continue
     fi
+    [[ "$tag" == "next" && "$IS_NEXT" != 1 ]] && continue
     # "name": — a key, not a value like "keywords": ["typescript"]
     if [[ "$tag" == "if-missing" ]] && grep -qE "\"${spec%@*}\"[[:space:]]*:" package.json 2>/dev/null; then
         info "${spec%@*} 는 package.json 에 이미 있어 버전을 바꾸지 않습니다."
@@ -332,7 +364,6 @@ echo "|     (templates/tsconfig-quality.json 참고)                |"
 echo "|  2. package.json에 lint-staged 설정 추가                  |"
 echo "|  3. package.json에 scripts 추가 (lint, format, test 등)   |"
 echo "|  4. Claude 훅·pre-push: apply.sh --only hooks             |"
-echo "|  5. Tailwind 미사용 시 .prettierrc에서 플러그인 제거      |"
 echo "+==========================================================+"
 echo "|  검증:                                                    |"
 case "$PKG_MGR" in
