@@ -13,7 +13,7 @@
 
 새 버전이 나오면 세션을 시작할 때 알려 주고, `/sos:update` 한 번으로 올릴 수 있게 했다. 문서(README 보강, 설계 철학·구조 문서)도 이 릴리스에 묶었다.
 
-- 기능: 업데이트 알림과 `/sos:update` (0.3.0)
+- **#10** `073c388` 기능: 업데이트 알림과 `/sos:update` (0.3.0)
   - SessionStart(`startup`) 훅 `scripts/update-check.py`: 설치 버전과 GitHub 의 정식판 태그를 하루 한 번 비교해 새 버전이면 Claude 의 맥락에 한 줄을 넣는다. 원격 2초 제한, 실패하면 조용히 넘어간다, `SOS_UPDATE_CHECK=off` 로 끈다
   - `skills/update`: 마켓플레이스 갱신과 `claude plugin update` 뒤 전후 버전 보고, `/reload-plugins` 안내
   - README 에 Claude Code 내장 자동 업데이트(`autoUpdate`) 켜는 법
