@@ -34,7 +34,7 @@ description: >-
 | 모드 | 부르는 순서 | 멈추는 곳 |
 |---|---|---|
 | `tdd` (기본) | 0 → 1 → 2 → 3 → 4 → 5 → 6 | 문서 승인(SPEC·TC·DESIGN)과 PR 생성 직전만 |
-| `quick` | 0(점검만) → `sos:done` 이 요청에서 AC 를 뽑아 done.sh 작성 → 3 → 4 → 5 → 6 | PR 생성 직전만. 문서를 쓰지 않는다 — [quick-mode.md](../../references/quick-mode.md) |
+| `quick` | 0(점검만) → `sos:done` 이 요청에서 AC 를 뽑아 done.sh 작성 → 구현(TDD 강제 없음, 테스트 잠금 없음 — quick-mode.md Step 1) → 4 → 5 → 6 | PR 생성 직전만. 문서를 쓰지 않는다 — [quick-mode.md](../../references/quick-mode.md) |
 | `full` | `tdd` 와 같다 | 단계 안의 모든 스텝마다 번호 붙인 평문 질문으로 확인 |
 
 모드를 말하지 않았으면 추정해서 제안한다. 1~2개 파일, 요구가 자명하면 `quick`. 새 기능이나 요구가 흐리면 `tdd`. "천천히", "하나씩", "위험하니"가 있으면 `full`.
