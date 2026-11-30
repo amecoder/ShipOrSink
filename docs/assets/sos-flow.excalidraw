@@ -1,0 +1,27 @@
+{"skeleton": [
+  {"type": "rectangle", "id": "s0", "x": 0, "y": 0,   "width": 170, "height": 60, "backgroundColor": "#a5d8ff", "fillStyle": "solid", "label": {"text": "0. sos:setup"}},
+  {"type": "rectangle", "id": "s1", "x": 0, "y": 140, "width": 170, "height": 60, "backgroundColor": "#ffec99", "fillStyle": "solid", "label": {"text": "1. sos:spec"}},
+  {"type": "rectangle", "id": "s2", "x": 0, "y": 280, "width": 170, "height": 60, "backgroundColor": "#ffec99", "fillStyle": "solid", "label": {"text": "2. sos:tc"}},
+  {"type": "rectangle", "id": "s3", "x": 0, "y": 420, "width": 170, "height": 60, "backgroundColor": "#a5d8ff", "fillStyle": "solid", "label": {"text": "3. sos:build"}},
+  {"type": "rectangle", "id": "s4", "x": 0, "y": 560, "width": 170, "height": 60, "backgroundColor": "#a5d8ff", "fillStyle": "solid", "label": {"text": "4. sos:done"}},
+  {"type": "rectangle", "id": "s5", "x": 0, "y": 700, "width": 170, "height": 60, "backgroundColor": "#ffec99", "fillStyle": "solid", "label": {"text": "5. sos:regress"}},
+  {"type": "rectangle", "id": "s6", "x": 0, "y": 840, "width": 170, "height": 60, "backgroundColor": "#b2f2bb", "fillStyle": "solid", "label": {"text": "6. sos:ship"}},
+
+  {"type": "arrow", "x": 85, "y": 61,  "points": [[0, 0], [0, 78]], "width": 0, "height": 78, "start": {"id": "s0"}, "end": {"id": "s1"}},
+  {"type": "arrow", "x": 85, "y": 201, "points": [[0, 0], [0, 78]], "width": 0, "height": 78, "start": {"id": "s1"}, "end": {"id": "s2"}},
+  {"type": "arrow", "x": 85, "y": 341, "points": [[0, 0], [0, 78]], "width": 0, "height": 78, "start": {"id": "s2"}, "end": {"id": "s3"}},
+  {"type": "arrow", "x": 85, "y": 481, "points": [[0, 0], [0, 78]], "width": 0, "height": 78, "start": {"id": "s3"}, "end": {"id": "s4"}},
+  {"type": "arrow", "x": 85, "y": 621, "points": [[0, 0], [0, 78]], "width": 0, "height": 78, "start": {"id": "s4"}, "end": {"id": "s5"}},
+  {"type": "arrow", "x": 85, "y": 761, "points": [[0, 0], [0, 78]], "width": 0, "height": 78, "start": {"id": "s5"}, "end": {"id": "s6"}},
+
+  {"type": "text", "x": 210, "y": 6,   "fontSize": 18, "text": "언어별 린터·포매터·훅·규칙을 깔고\n.dev-standards.manifest 를 남긴다"},
+  {"type": "text", "x": 210, "y": 146, "fontSize": 18, "text": "BRIEF·PLAN·SPEC(AC-01..)·DESIGN\n사람이 SPEC 을 승인한다"},
+  {"type": "text", "x": 210, "y": 286, "fontSize": 18, "text": "TC.md — 정상·경계·오류·회귀\n사람이 표를 승인한다"},
+  {"type": "text", "x": 210, "y": 426, "fontSize": 18, "text": "실패하는 테스트를 커밋(RED) → 잠금\n→ 통과하는 최소 코드(GREEN)"},
+  {"type": "text", "x": 210, "y": 566, "fontSize": 18, "text": "done.sh 를 쓰고 얼린 뒤\nexit 0 이 될 때까지 고친다"},
+  {"type": "text", "x": 210, "y": 706, "fontSize": 18, "text": "스펙과 부딪히는 옛 테스트를\nTEST-LEDGER 에 적고\n사람이 승인한 줄만 고치거나 내린다"},
+  {"type": "text", "x": 210, "y": 846, "fontSize": 18, "text": "전체 검사 + 테스트 약화 검사 + 독립 리뷰\n푸시·PR 직전에 사람에게 묻는다"},
+
+  {"type": "rectangle", "x": 0, "y": 940, "width": 26, "height": 22, "backgroundColor": "#ffec99", "fillStyle": "solid"},
+  {"type": "text", "x": 36, "y": 940, "fontSize": 16, "text": "사람이 승인하는 단계    (sos:ci 는 이 흐름 밖, 원할 때만)"}
+]}
