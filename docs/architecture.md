@@ -14,8 +14,8 @@
 플러그인 본체는 `plugins/sos/`에 있다.
 아래 경로는 ShipOrSink 저장소 기준이다.
 
-- `skills/`: `setup`, `spec`, `tc`, `build`, `done`, `regress`, `ship`, `ci`, `cycle`의 9개 스킬이다.
-- `hooks/`: Claude Code의 도구 실행 전 검사 등록과 테스트 잠금 훅이다.
+- `skills/`: `setup`, `spec`, `tc`, `build`, `done`, `regress`, `ship`, `ci`, `cycle`의 9개 단계 스킬과 플러그인을 올리는 `update` 스킬이다.
+- `hooks/`: 훅 등록 파일과 테스트 잠금 훅이다. 도구 실행 전 검사와 세션 시작 때의 업데이트 확인을 등록한다.
 - `scripts/`: 잠금 관리, ledger 해석, 테스트 약화 검사 코드다.
 - `references/`: 기획, TDD, 완료 판정, 디버깅, 검증 등의 상세 절차다.
 - `standards/`: 프로젝트에 적용하는 설정과 템플릿, 적용 스크립트다.

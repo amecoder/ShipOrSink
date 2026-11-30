@@ -4,9 +4,9 @@
 # relative reference links resolve.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
-EXPECTED="build ci cycle done regress setup ship spec tc"
+EXPECTED="build ci cycle done regress setup ship spec tc update"
 got="$(find "$PLUGIN/skills" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | tr '\n' ' ' | sed 's/ $//')"
-[ "$got" = "$EXPECTED" ] && ok "9 stage skills present" || bad "skills: '$got'"
+[ "$got" = "$EXPECTED" ] && ok "10 skills present (9 stage + update)" || bad "skills: '$got'"
 
 for d in "$PLUGIN"/skills/*/; do
   s="$(basename "$d")"

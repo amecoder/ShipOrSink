@@ -109,6 +109,35 @@ TC는 AC를 검증하기 위한 테스트 케이스다.
 `ci`는 기본 사이클 밖에 있으며 배포 파이프라인은 다루지 않는다.
 기획이나 스펙만 요청하면 `spec`에서 끝낸다.
 
+### 업데이트
+
+새 버전이 나오면 Claude Code를 새로 켤 때 Claude가 알려 준다.
+세션 시작 훅이 하루에 한 번 GitHub 릴리스 태그를 확인하고, 실패하면 조용히 넘어간다.
+알림이 필요 없으면 환경 변수 `SOS_UPDATE_CHECK=off`를 둔다.
+
+```text
+/sos:update
+```
+
+`sos:update`는 마켓플레이스를 새로 받고 sos를 올린 뒤 전후 버전을 보고한다.
+새 버전은 `/reload-plugins`를 치거나 새 세션을 열어야 적용된다.
+플러그인이 reload를 대신 할 수는 없다.
+
+자동으로 올리려면 Claude Code 내장 자동 업데이트를 켠다.
+서드파티 마켓플레이스는 기본으로 꺼져 있다.
+`/plugin`의 **Marketplaces**에서 shiporsink의 자동 업데이트를 켜거나, 설정 파일에 다음을 넣는다.
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "shiporsink": {
+      "source": { "source": "github", "repo": "amecoder/ShipOrSink" },
+      "autoUpdate": true
+    }
+  }
+}
+```
+
 ## 산출물은 어디에 남는가
 
 아래 경로는 플러그인을 사용하는 프로젝트를 기준으로 한다.
