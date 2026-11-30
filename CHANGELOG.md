@@ -7,7 +7,9 @@
 
 ## 다음 릴리스
 
-- 아직 없음
+- **#8** `252d275` 문서: README 보강과 설계 철학·구조 문서 추가
+  - README 63 → 197줄(빠른 시작·모드 비교·산출물 위치·승인 지점), `docs/philosophy.md`·`docs/architecture.md` 새로, Excalidraw 그림 2장
+  - 824줄로 PR 크기 상한(800)을 넘어 저장소 주인 승인으로 `large-pr-approved` 라벨을 붙였다
 
 ## 0.2.2 (2026-11-29)
 
