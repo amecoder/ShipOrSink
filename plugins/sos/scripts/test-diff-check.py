@@ -9,8 +9,8 @@ Findings per test file, compared as <base>...HEAD:
   deleted     the test file was removed
   skip        an added line introduces a skip/xfail/disable marker
   asserts     fewer assertion lines than before
-Each finding passes only if docs/TEST-LEDGER.md (at HEAD) has a
-human-approved row for that file. Exit 0 = clean, 1 = blocked, 2 = error.
+Each finding passes only if docs/TEST-LEDGER.md (read from the working tree,
+not from HEAD) has a human-approved row for that file. Exit 0 = clean, 1 = blocked, 2 = error.
 """
 
 import re
