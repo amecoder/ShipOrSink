@@ -10,8 +10,8 @@ ShipOrSink 는 Claude Code 플러그인 `sos` 의 저장소다. 기획부터 PR 
 
 ```
 plugins/sos/
-├── skills/        # 단계 스킬 9개 (setup·spec·tc·build·done·regress·ship·ci·cycle)
-├── hooks/ scripts/  # 테스트 잠금 훅 · ledger · test-diff-check
+├── skills/        # 단계 스킬 9개 (setup·spec·tc·build·done·regress·ship·ci·cycle) + update
+├── hooks/ scripts/  # 테스트 잠금 훅 · ledger · test-diff-check · 업데이트 확인(SessionStart)
 ├── references/    # 스킬이 읽는 참고 문서
 └── standards/     # 사용자 프로젝트에 깔리는 표준 — apply.sh · bootstrap.sh · 언어 10개 · common/
     └── common/    # rules 60개(상시 9) · skills 5개 · hooks · ci/security/github 템플릿 · quality-thresholds.yaml
