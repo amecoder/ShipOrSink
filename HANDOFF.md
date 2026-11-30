@@ -56,9 +56,7 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
 - architecture 그림은 다시 그리지 않는다 — 원래 그림은 autopilot 이 있던 옛 구조다. 구조 설명은 README·CLAUDE.md 로 충분하다
   - 2026-11-29 사용자 결정으로 바뀜: 옛 그림은 살리지 않고, 지금 구조로 새 그림 2장(`docs/assets/sos-flow`·`test-lock`)을 그려 `docs/architecture.md`·`docs/philosophy.md` 에 넣었다(PR #8 `252d275`). 공개 문서라 Obsidian 에는 복사하지 않는다
 
-### 플러그인 문서끼리 어긋난 곳 (PR #8 사실 대조에서 찾음 · 고칠지 결정 대기)
-- `skills/cycle/SKILL.md` 모드 표는 quick 도 3단계 `sos:build`(TDD)를 부른다고 쓰지만, `references/quick-mode.md` 는 quick 이 TDD 를 강제하지 않는다고 쓴다. 새 문서는 `quick-mode.md` 를 따랐다
-- `scripts/test-diff-check.py` 머리 주석은 장부를 HEAD 시점에서 읽는다고 쓰지만, 코드는 작업 트리의 `docs/TEST-LEDGER.md` 를 읽는다. 새 문서는 코드를 따랐다
+- PR #8 사실 대조에서 찾은 플러그인 설명의 어긋남 두 곳(`cycle` quick 행, `test-diff-check.py` 장부 위치 주석)은 PR #9(`f00c6fe`)에서 실제 동작에 맞췄다. 장부를 HEAD 에서 읽게 코드를 바꾸는 안은 `sos:ship` 흐름이 바뀌어 하지 않았다(2026-11-30 사용자 결정)
 
 ### 로컬 환경 메모
 - 이 머신의 Dart·Ruby 검사 10개 실패는 asdf 기본 버전이 없어서였다. `~/.tool-versions` 에 `dart 3.13.7`·`ruby 3.3.13` 을 더해 16/16 통과(2026-11-28)

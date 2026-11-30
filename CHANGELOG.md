@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#9** `f00c6fe` 문서: 플러그인 설명 두 곳을 실제 동작에 맞춤
+  - `cycle` 의 quick 행: `sos:build` 대신 "구현(TDD 강제 없음, 테스트 잠금 없음)"
+  - `test-diff-check.py` 머리 주석: 장부를 HEAD 가 아니라 작업 트리에서 읽는다
 - **#8** `252d275` 문서: README 보강과 설계 철학·구조 문서 추가
   - README 63 → 197줄(빠른 시작·모드 비교·산출물 위치·승인 지점), `docs/philosophy.md`·`docs/architecture.md` 새로, Excalidraw 그림 2장
   - 824줄로 PR 크기 상한(800)을 넘어 저장소 주인 승인으로 `large-pr-approved` 라벨을 붙였다
