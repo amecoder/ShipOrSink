@@ -19,3 +19,17 @@ Thumbs.db
 # Python 바이트코드 (hooklib.py 컴파일 검사 잔여물)
 __pycache__/
 *.pyc
+
+# Local home dotfiles that leak into this checkout (not part of the repo)
+.bash_profile
+.bashrc
+.zshrc
+.zprofile
+.profile
+.gitconfig
+.gitmodules
+.ripgreprc
+.mcp.json
+.idea
+.vscode
+/.claude/
