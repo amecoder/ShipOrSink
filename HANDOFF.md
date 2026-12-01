@@ -3,18 +3,17 @@
 <!-- open-tasks:start -->
 ## 직전 세션 열린 작업 — 세션이 끝날 때 자동 저장 (세션별 · 새로 저장한 목록이 위)
 
-<!-- open-tasks:session id=d48f7a25-3cfc-4caa-be38-019668a80478 saved=2026-12-01T16:40:06+09:00 -->
-### 세션 d48f7a25 · 2026-12-01 16:34 에 쓴 목록 · 2026-12-01 16:40 저장 (/clear)
+<!-- open-tasks:session id=1fafbd82-e20a-4b91-92d2-acfc3087a199 saved=2026-12-01T18:15:50+09:00 -->
+### 세션 1fafbd82 · 2026-12-01 17:08 에 쓴 목록 · 2026-12-01 18:15 저장 (/clear)
 
 열린 작업 (이 세션)
-  1. 0.4.0 묶음(출력 스타일, 되짚기 장치, 묶음 모양 검사)을 "플러그인 + 사용자 설정 스위치" 기준으로 계획 다시 쓰기 — `/clear` 뒤에 시작. 계획 파일을 써서 컨펌받는 데까지. 근거는 `HANDOFF.md` 「다음 작업」 (진행 중)
-  2. 개인 설정의 열린 작업 자동 저장 훅(`handoff-open-tasks.sh`)이 쓰는 제목을 `##`·`###` 로 바꿔 markdownlint MD001 을 막기 — claude-setting-sync 에서 할 일 (결정 대기)
-  3. 확인만 묻는 답에 표시 문장이 없어 다음 승인이 안 잡히는 문제 — 0.4.0 되짚기 장치 작업 때 함께 고침 (예정)
-  4. `/sos:update` 가 이미 최신이면 업데이트 명령을 건너뛰게 고치기 — 0.4.0 작업 때 함께 (예정)
-  5. GitHub Actions 다시 켜기 — 시점 미정, 명령은 `HANDOFF.md` 「GitHub Actions 멈춤」 (보류)
-  6. Docker 빌드·Trivy 단계 실제 실행 확인 (미확인)
-  7. ruleset (보류)
-  8. bats 잡 26.04 이전 (보류)
+  1. 개인 설정의 열린 작업 자동 저장 훅(`handoff-open-tasks.sh`)이 쓰는 제목을 `##`·`###` 로 바꿔 markdownlint MD001 을 막기 — claude-setting-sync 에서 할 일 (결정 대기)
+  2. 0.4.0 PR C 릴리스 — PR B 머지 뒤. 태그와 GitHub 릴리스는 따로 승인받아 (예정)
+  3. 실제 세션에서 플러그인 스위치와 출력 스타일이 닿는지 확인(H5) — 릴리스 뒤 (예정)
+  4. GitHub Actions 다시 켜기 — `HANDOFF.md` 「GitHub Actions 멈춤」 (보류)
+  5. Docker 빌드·Trivy 단계 실제 실행 확인 (미확인)
+  6. ruleset (보류)
+  7. bats 잡 26.04 이전 (보류)
 
 <!-- open-tasks:end -->
 
@@ -28,6 +27,8 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
 **PR #11 머지 (squash `b1b5f62`, 2026-12-01)** — `/sos:claude-promote` 승격 현황 스킬(슬래시 전용). 개인 설정 저장소의 원격 `main` 에 있는 `sos-promote.toml` 기능 목록을 읽어, 어느 기능이 sos 로 옮겨졌고 옮긴 뒤 또 바뀌었는지 보여 준다. 버전은 그대로이고 0.4.0 에 묶는다. 그전에는 이 저장소에서 `SOS_PROMOTE_REPO=<owner>/<repo> python3 plugins/sos/scripts/claude-promote.py status` 로 돌린다.
 
 **PR #13 머지 (squash `efc0ce4`, 2026-12-01)** — 0.4.0 PR A: 출력 스타일 `sos:beginner-friendly`, 묶음 모양 검사(플러그인 설정 `decision_shape`, 기본 꺼짐), `/sos:update` 최신이면 건너뛰기. 계획 정본은 `docs/plans/2026-12-01_sos-0.4.0-계획.md`(승인됨) — 다음은 PR B(되짚기 장치), PR C(릴리스 0.4.0). 이 머신에서는 개인 설정에 같은 훅이 있으니 sos 스위치를 켜지 않는다.
+
+**PR #14 머지 (squash `458826e`, 2026-12-01)** — 0.4.0 PR B: 되짚기 장치(플러그인 설정 `restate_gate`, 기본 꺼짐)와 승인하는 말 바꾸기(`approval_words`), 표시 문장 "진행할까". 원본 테스트 253건 가운데 개인 전용 26건을 빼고 옮겼고, 결과는 계획서 「진행 기록」에 있다. 다음은 PR C(릴리스 0.4.0) — 태그와 GitHub 릴리스는 따로 승인받는다.
 
 **PR #12 머지 (squash `5e0efde`, 2026-12-01)** — 설정 이식 전수조사 보고서 `docs/reports/2026-12-01_sos-설정-이식-전수조사.md`(개인 이름은 일반 말로 바꿈)와 `.gitignore` 의 홈 설정 파일 12개.
 
