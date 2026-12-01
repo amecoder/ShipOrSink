@@ -82,4 +82,8 @@ run_check
 if has '0.3.0'; then ok "remote read after corrupt cache"; else bad "corrupt cache broke the check: $OUT"; fi
 cleanup
 
+echo "U8 /sos:update skips the update commands when already latest"
+SKILL="$PLUGIN/skills/update/SKILL.md"
+if grep -q '이미 최신이면' "$SKILL" && grep -q '3단계를 건너뛰고' "$SKILL"; then ok "skill skips step 3 when latest"; else bad "skill has no skip-when-latest step"; fi
+
 summary

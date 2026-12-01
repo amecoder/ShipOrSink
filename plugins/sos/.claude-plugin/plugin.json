@@ -2,7 +2,24 @@
   "name": "sos",
   "version": "0.3.0",
   "description": "Ship Or Sink — 기획부터 PR 까지 단계별 개발 스킬. 완료는 done.sh 종료 코드로 판정하고, 잠긴 테스트는 사람이 승인한 TEST-LEDGER 줄로만 바꾼다",
-  "author": { "name": "amecoder" },
+  "author": {
+    "name": "amecoder"
+  },
   "license": "MIT",
-  "keywords": ["tdd", "spec", "test-case", "regression", "workflow", "dev-standards"]
+  "keywords": [
+    "tdd",
+    "spec",
+    "test-case",
+    "regression",
+    "workflow",
+    "dev-standards"
+  ],
+  "userConfig": {
+    "decision_shape": {
+      "type": "boolean",
+      "title": "정할 것 묶음 모양 검사",
+      "description": "직전 답이 결정을 묻는데 출력 스타일의 묶음(선택지·추천·다른 걸 고르면)이 빠졌으면 다음 답 직전에 알린다. 한국어 답에만 동작한다.",
+      "default": false
+    }
+  }
 }

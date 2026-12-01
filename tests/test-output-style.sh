@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# O: the bundled output style is a valid, opt-in, public style (plugins/sos/output-styles/).
+# shellcheck source=SCRIPTDIR/_lib.sh
+. "$(dirname "$0")/_lib.sh"
+STYLE="$PLUGIN/output-styles/beginner-friendly.md"
+[ -f "$STYLE" ] || { echo "  FAIL style missing: $STYLE"; echo "PASS=0 FAIL=1"; exit 1; }
+FRONT="$(awk 'NR==1 && $0=="---"{f=1; next} f && $0=="---"{exit} f' "$STYLE")"
+
+echo "O1 frontmatter: name matches the file, keeps the default coding instructions, has a description"
+printf '%s\n' "$FRONT" | grep -qx 'name: beginner-friendly' && ok "name" || bad "name is not beginner-friendly"
+printf '%s\n' "$FRONT" | grep -qx 'keep-coding-instructions: true' && ok "keep-coding-instructions" || bad "keep-coding-instructions missing"
+printf '%s\n' "$FRONT" | grep -q '^description: .\+' && ok "description" || bad "description missing"
+
+echo "O2 opt-in: the style never overrides the user's own choice"
+printf '%s\n' "$FRONT" | grep -q 'force-for-plugin' && bad "force-for-plugin is set" || ok "no force-for-plugin"
+
+echo "O3 public: no personal names, private document paths or dated personal decisions"
+hits="$(grep -n -E '자기야|f1rsthuman|docs/research/|사용자 결정|mark-color|hanlint|clear-resume' "$STYLE")"
+[ -z "$hits" ] && ok "no personal traces" || bad "personal traces: $hits"
+
+echo "O4 the decision-block lead lines the shape check reads are present"
+for lead in '고를 수 있는 건' '내 추천은' '다른 걸 고르면'; do
+  grep -q "$lead" "$STYLE" && ok "has '$lead'" || bad "missing '$lead'"
+done
+
+summary

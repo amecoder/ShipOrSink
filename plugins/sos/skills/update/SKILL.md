@@ -18,6 +18,7 @@ description: >-
 1. **지금 버전**: 이 스킬의 Base directory 에서 두 단계 위가 설치본(`SOS_ROOT`)이다. `$SOS_ROOT/.claude-plugin/plugin.json` 의 `version` 을 읽는다.
 2. **최신 버전**: `git ls-remote --tags --refs https://github.com/amecoder/ShipOrSink.git` 에서 `vX.Y.Z` 정식판 태그의 최댓값을 읽는다. 읽지 못하면 이유를 보고하고 업데이트는 그대로 진행한다.
    사용자가 최신인지 묻기만 했으면 여기서 두 버전을 보고하고 끝낸다.
+   **이미 최신이면**(지금 버전이 최신 버전과 같거나 더 높으면) 3단계를 건너뛰고 "sos 0.4.0, 이미 최신"처럼 보고하고 끝낸다. 최신 버전을 읽지 못했을 때만 3단계로 간다.
 3. **업데이트**: 아래 두 명령을 차례로 돌린다. 각 명령의 출력과 종료 코드를 그대로 확인한다.
    ```bash
    claude plugin marketplace update shiporsink    # marketplace catalog
