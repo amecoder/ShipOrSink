@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+- **#13** `efc0ce4` 기능: 출력 스타일과 정할 것 묶음 모양 검사 (0.4.0 A)
+  - 출력 스타일 `sos:beginner-friendly` 는 `/output-style` 에서 고를 때만 켜진다. 묶음 검사는 플러그인 설정 `decision_shape`(기본 꺼짐)를 켰을 때만 돈다
+  - `/sos:update` 가 이미 최신이면 업데이트 명령을 건너뛴다
+  - 계획: `docs/plans/2026-12-01_sos-0.4.0-계획.md`. CI 를 멈춘 상태라 로컬 bats 427건·셸 테스트로 확인하고 머지했다
 - **#12** `5e0efde` 문서: 설정 이식 전수조사 보고서와 홈 설정 파일 무시
   - CI 를 멈춘 상태(아래 HANDOFF)에서 로컬 markdownlint·`templates.bats`·`release.bats` 로 확인하고 머지했다
 - **#11** `b1b5f62` 기능: /sos:claude-promote 승격 현황 스킬
