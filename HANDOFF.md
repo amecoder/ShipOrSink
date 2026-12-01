@@ -97,9 +97,11 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
 
 ### 결정 대기
 - ruleset(main-protection-solo)은 보류(2026-11-28 사용자 결정) — 걸면 머지 뒤 main 직접 문서 커밋이 막힌다. 라벨 11개만 반영했다
+- 2026-12-01 다시 보류로 정했다 — Actions 를 멈춘 동안 걸면 필수 검사(`pr-policy`·`security-review`)가 돌지 않아 모든 PR 머지가 막힌다. Actions 를 다시 켤 때 main 직접 문서 커밋 방식과 함께 정한다
 
 ### 정한 것 (2026-11-28)
 - bats 잡의 26.04 이전은 미룬다 — GitHub 가 `ubuntu-24.04` 러너 종료를 공지하면 옮긴다. 할 일은 「나중에 할 것」의 SwiftLint 설치 방식·actionlint 버전 두 가지
+  - 2026-12-01 다시 미루기로 정했다 — Actions 가 멈춰 있어 고친 결과를 실제 26.04 러너에서 확인할 수 없다
 - architecture 그림은 다시 그리지 않는다 — 원래 그림은 autopilot 이 있던 옛 구조다. 구조 설명은 README·CLAUDE.md 로 충분하다
   - 2026-11-29 사용자 결정으로 바뀜: 옛 그림은 살리지 않고, 지금 구조로 새 그림 2장(`docs/assets/sos-flow`·`test-lock`)을 그려 `docs/architecture.md`·`docs/philosophy.md` 에 넣었다(PR #8 `252d275`). 공개 문서라 Obsidian 에는 복사하지 않는다
 
