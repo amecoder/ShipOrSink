@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Every sos skill has a name matching its folder, a description <= 1024 chars,
 # is model-invocable (sos:cycle calls stages via the Skill tool), and its
-# relative reference links resolve.
+# relative reference links resolve. SLASH_ONLY skills are not stages and must stay
+# slash-only, so they never step into another user's conversation.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
-EXPECTED="build ci cycle done regress setup ship spec tc update"
+EXPECTED="build ci claude-promote cycle done regress setup ship spec tc update"
+SLASH_ONLY="claude-promote"
 got="$(find "$PLUGIN/skills" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | tr '\n' ' ' | sed 's/ $//')"
-[ "$got" = "$EXPECTED" ] && ok "10 skills present (9 stage + update)" || bad "skills: '$got'"
+[ "$got" = "$EXPECTED" ] && ok "11 skills present (9 stage + update + claude-promote)" || bad "skills: '$got'"
 
 for d in "$PLUGIN"/skills/*/; do
   s="$(basename "$d")"
-  out="$(python3 - "$d/SKILL.md" "$s" <<'PY'
+  out="$(python3 - "$d/SKILL.md" "$s" "$SLASH_ONLY" <<'PY'
 import re, sys, pathlib
-path, folder = pathlib.Path(sys.argv[1]), sys.argv[2]
+path, folder, slash_only = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3].split()
 t = path.read_text()
 m = re.match(r"^---\n(.*?)\n---\n", t, re.S)
 if not m:
@@ -26,8 +28,11 @@ if not name or name.group(1) != folder:
 dlen = len(" ".join(desc.group(1).split())) if desc else -1
 if not 0 < dlen <= 1024:
     problems.append(f"desc={dlen}")
-if re.search(r"disable-model-invocation:\s*true", fm):
+disabled = bool(re.search(r"disable-model-invocation:\s*true", fm))
+if disabled and folder not in slash_only:
     problems.append("model-invocation-disabled")
+if not disabled and folder in slash_only:
+    problems.append("must-be-slash-only")
 for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", re.sub(r"```.*?```|`[^`\n]*`", "", t, flags=re.S)):
     if link.startswith(("http", "mailto")):
         continue
