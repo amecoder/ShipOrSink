@@ -23,4 +23,7 @@ for lead in '고를 수 있는 건' '내 추천은' '다른 걸 고르면'; do
   grep -q "$lead" "$STYLE" && ok "has '$lead'" || bad "missing '$lead'"
 done
 
+echo "O5 replies that ask for approval carry a marker the restate gate reads"
+grep -q '이해한 대로' "$STYLE" && grep -q '진행할까' "$STYLE" && ok "restatement and '진행할까'" || bad "approval marker guidance missing"
+
 summary

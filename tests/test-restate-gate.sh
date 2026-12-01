@@ -1,0 +1,409 @@
+#!/usr/bin/env bash
+# G: the restate gate (plugins/sos/hooks/restate-gate.sh + restate_gate.py) locks each new prompt,
+# unlocks on an approval word after a reply that asked for approval, and denies non-reading tools while
+# locked. It does nothing while the plugin option restate_gate is off.
+# G1~G22 are ported from the personal setup's tests (253 there, 224 here). Left out as personal-only (26):
+#   G9b alarm-script reads (11), agy reads (3), sync.sh status (1), CLAUDE_UNATTENDED (2),
+#   RESTATE_GATE_OFF (2, replaced by S1), unattended-script marks G18 (5), personal CLAUDE.md G19 (2).
+# The three settings.json checks (G14, G21) became hooks.json checks (S4). S1~S6 are new for the plugin.
+# shellcheck source=SCRIPTDIR/_lib.sh
+. "$(dirname "$0")/_lib.sh"
+HOOK="$PLUGIN/hooks/restate-gate.sh"
+[ -f "$HOOK" ] || { echo "  FAIL hook missing: $HOOK"; echo "PASS=0 FAIL=1"; exit 1; }
+bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; [ -n "${2:-}" ] && echo "       $2"; return 0; }
+R="$(mktemp -d "${TMPDIR:-/tmp}/sos-restate.XXXXXX")" || exit 99
+trap 'rm -rf "$R"' EXIT
+ST="$R/data/restate-gate"
+ERRF="$R/data/restate-gate.err"
+mkdir -p "$ST"
+
+# A transcript whose last assistant reply is $2. Args: file, reply text
+mk_transcript() {
+  python3 - "$1" "$2" <<'PYEOF'
+import json, sys
+rows = [
+    {"type": "user", "message": {"role": "user", "content": "앞 질문"}},
+    {"type": "assistant", "message": {"id": "msg_1", "content": [{"type": "text", "text": sys.argv[2]}]}},
+]
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+PYEOF
+}
+RESTATE='내가 이해한 의도는 이래. HANDOFF 의 날짜 줄을 고치는 거야. 이대로 할까?'
+BUNDLE=$'고를 수 있는 건 아래와 같아.\n- 지금 하기\n- 미루기\n\n내 추천은 "지금 하기"야.\n- 금방 끝나.'
+GRILL=$'1. 어느 파일을 고칠까?\n   추천: HANDOFF.md'
+REPORT='HANDOFF 를 고쳤어. 테스트 12개가 모두 통과했어.'
+ASK='HANDOFF 의 날짜 줄을 고칠게. 진행할까?'
+mk_transcript "$R/restate.jsonl" "$RESTATE"
+mk_transcript "$R/bundle.jsonl" "$BUNDLE"
+mk_transcript "$R/grill.jsonl" "$GRILL"
+mk_transcript "$R/report.jsonl" "$REPORT"
+mk_transcript "$R/ask.jsonl" "$ASK"
+
+GATE_ENV=(env CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_OPTION_RESTATE_GATE=true
+          CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= "CLAUDE_PLUGIN_DATA=$R/data")
+OUT="" RC=0
+# prompt <session> <prompt text> [transcript] [extra env assignment...]
+prompt() {
+  local s="$1" p="$2" t="${3:-$R/report.jsonl}"; shift 3 2>/dev/null || shift $#
+  # here-string, not a pipe: a hook that exits before reading stdin would SIGPIPE the writer
+  local in; in=$(jq -nc --arg s "$s" --arg p "$p" --arg t "$t" \
+      '{hook_event_name:"UserPromptSubmit",session_id:$s,prompt:$p,transcript_path:$t}')
+  OUT=$("${GATE_ENV[@]}" "$@" bash "$HOOK" prompt <<<"$in" 2>/dev/null); RC=$?
+}
+# tool <session> <tool name> [tool_input json] [extra env assignment...]
+tool() {
+  local s="$1" n="$2" i="${3:-}"; shift 3 2>/dev/null || shift $#
+  [ -n "$i" ] || i='{}'
+  local in; in=$(jq -nc --arg s "$s" --arg n "$n" --argjson i "$i" \
+      '{hook_event_name:"PreToolUse",session_id:$s,tool_name:$n,tool_input:$i}')
+  OUT=$("${GATE_ENV[@]}" "$@" bash "$HOOK" tool <<<"$in" 2>/dev/null); RC=$?
+}
+bash_tool() { tool "$1" Bash "$(jq -nc --arg c "$2" '{command:$c}')"; }
+state()  { jq -r '.state // "?"' "$ST/$1.json" 2>/dev/null || echo none; }
+denied() { [ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; }
+passed() { [ "$RC" -eq 0 ] && [ -z "$OUT" ]; }
+expect_state() { # <session> <want> <label>
+  local got; got=$(state "$1")
+  [ "$got" = "$2" ] && ok "$3" || bad "$3" "상태=$got (기대 $2) rc=$RC out=$OUT"
+}
+expect_bash() { # <session> <pass|deny> <command>
+  bash_tool "$1" "$3"
+  if [ "$2" = pass ]; then passed && ok "통과: $3" || bad "막힘(통과해야 함): $3" "rc=$RC out=$OUT"
+  else denied && ok "막힘: $3" || bad "통과(막혀야 함): $3" "rc=$RC out=$OUT"; fi
+}
+
+echo "[G1] 새 요청은 잠긴다 — 바꾸는 도구는 막히고 읽기는 통과한다"
+prompt g1 "HANDOFF 고쳐 줘"
+expect_state g1 locked "새 요청 뒤 상태는 잠김"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.hookEventName == "UserPromptSubmit" and (.hookSpecificOutput.additionalContext | contains("승인"))' >/dev/null 2>&1 \
+  && ok "잠겼을 때 Claude 에게 안내를 넣는다" || bad "잠김 안내 없음" "$OUT"
+tool g1 Edit '{"file_path":"/x/HANDOFF.md"}'; denied && ok "Edit 막힘" || bad "Edit 통과" "rc=$RC out=$OUT"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecisionReason | contains("승인")' >/dev/null 2>&1 \
+  && ok "막을 때 이유를 돌려준다" || bad "막는 이유 없음" "$OUT"
+tool g1 Write '{"file_path":"/x/a.md"}'; denied && ok "Write 막힘" || bad "Write 통과" "rc=$RC out=$OUT"
+tool g1 NotebookEdit; denied && ok "NotebookEdit 막힘" || bad "NotebookEdit 통과" "rc=$RC out=$OUT"
+tool g1 mcp__playwright__browser_click; denied && ok "브라우저 조작 도구 막힘" || bad "브라우저 조작 통과" "rc=$RC out=$OUT"
+for t in Read Grep Glob LSP ToolSearch WebSearch WebFetch Skill Agent mcp__context7__query-docs; do
+  tool g1 "$t"; passed && ok "$t 통과" || bad "$t 막힘" "rc=$RC out=$OUT"
+done
+tool g1 Edit '{"file_path":"/x/a.md"}' ; denied && ok "(기준) 부모의 Edit 막힘" || bad "부모 Edit 통과"
+OUT=$(jq -nc '{hook_event_name:"PreToolUse",session_id:"g1",tool_name:"Edit",tool_input:{},agent_id:"a1",agent_type:"Explore"}' \
+  | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
+denied && ok "하위 에이전트의 Edit 도 같은 상태로 막힘" || bad "하위 에이전트 Edit 통과" "rc=$RC out=$OUT"
+
+echo "[G2] 직전 답이 승인을 구하는 답이고 글이 승인하는 말이면 풀린다"
+prompt g2 "응" "$R/restate.jsonl"
+expect_state g2 unlocked "되짚기 뒤 \"응\" 은 풀림"
+[ -z "$OUT" ] && ok "풀렸을 때는 아무것도 넣지 않는다" || bad "풀림인데 출력 있음" "$OUT"
+tool g2 Edit '{"file_path":"/x/HANDOFF.md"}'; passed && ok "풀린 턴의 Edit 통과" || bad "풀린 턴 Edit 막힘" "rc=$RC out=$OUT"
+bash_tool g2 "git commit -m x"; passed && ok "풀린 턴의 git commit 통과" || bad "풀린 턴 commit 막힘" "rc=$RC out=$OUT"
+i=0
+for w in "승인" "진행해" "진행해줘" "진행해 줘" "진행하자" "응응" "맞아" "맞어" "좋아." "너 추천대로 하자" "추천 대로" "그렇게 하자" "응, 그렇게 해" \
+         "진행" "이대로 진행" "제안대로 진행" "추천 대로 진행"; do
+  i=$((i+1)); prompt "g2w$i" "$w" "$R/restate.jsonl"; expect_state "g2w$i" unlocked "승인하는 말: $w"
+done
+prompt g2b "응" "$R/bundle.jsonl";  expect_state g2b unlocked "표식 \"내 추천은\" 뒤 \"응\" 은 풀림"
+prompt g2c "응" "$R/grill.jsonl";   expect_state g2c unlocked "표식 \"추천:\" 뒤 \"응\" 은 풀림"
+prompt g2d $'1. 응\n\n2. 추천대로' "$R/bundle.jsonl"; expect_state g2d unlocked "모든 줄이 승인이면 풀림 (빈 줄은 세지 않음)"
+
+echo "[G2m] 승인과 다른 내용이 한 글에 섞이면 잠긴다"
+prompt g2m $'왜 안지키는지 다시 봐야해 일단 꼭 지키게 해줘 \n\n끝까지 하자' "$R/bundle.jsonl"
+expect_state g2m locked "새 지시 줄 + 승인 줄은 잠김"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("섞여")' >/dev/null 2>&1 \
+  && ok "섞였다는 이유를 알려 준다" || bad "섞임 이유 없음" "$OUT"
+prompt g2n $'1번은 응\n2번은 아니 그건 빼' "$R/bundle.jsonl"; expect_state g2n locked "승인 줄 + 거절 줄은 잠김"
+
+echo "[G3] 목록에 없는 말은 승인이 아니다"
+prompt g3 "복원해야해" "$R/restate.jsonl";       expect_state g3 locked "\"복원해야해\" 는 잠김"
+prompt g3b "진행해야 하나?" "$R/restate.jsonl";  expect_state g3b locked "\"진행해야 하나?\" 는 잠김"
+prompt g3c "좋아하는 방식으로 해" "$R/restate.jsonl"; expect_state g3c locked "\"좋아하는\" 은 잠김"
+# "진행" alone approves only as the whole line or right after "~대로" at the end
+prompt g3d "진행 상황 알려줘" "$R/restate.jsonl";     expect_state g3d locked "\"진행 상황 알려줘\" 는 잠김"
+prompt g3e "이대로 진행 상황 보여줘" "$R/restate.jsonl"; expect_state g3e locked "\"진행\" 이 끝에 없으면 잠김"
+prompt g3f "어떻게 진행" "$R/restate.jsonl";          expect_state g3f locked "\"~대로\" 없이 끝난 \"진행\" 은 잠김"
+
+echo "[G4] 직전 답에 승인을 구하는 표식이 없으면 \"좋아\" 가 있어도 잠긴다"
+prompt g4 "좋아 이것도 고쳐 줘" "$R/report.jsonl"; expect_state g4 locked "완료 보고 뒤 \"좋아 이것도 고쳐 줘\" 는 잠김"
+prompt g4b "응" "/nonexistent/none.jsonl";          expect_state g4b locked "세션 기록이 없으면 잠김"
+
+echo "[G5] 글에 \"확인 생략\" 이 있으면 바로 풀린다"
+prompt g5 "확인 생략 HANDOFF 날짜 고쳐 줘" "$R/report.jsonl"; expect_state g5 unlocked "\"확인 생략\" 은 풀림"
+tool g5 Edit '{"file_path":"/x/HANDOFF.md"}'; passed && ok "그 턴의 Edit 통과" || bad "Edit 막힘" "rc=$RC out=$OUT"
+
+echo "[G6] 승인하는 말과 부정하는 말이 같은 줄에 있으면 승인이 아니다"
+prompt g6 "응 아니야 그게 아니라" "$R/restate.jsonl";  expect_state g6 locked "\"응 아니야 그게 아니라\" 는 잠김"
+prompt g6b "좋아 말고 다른 걸로" "$R/restate.jsonl";    expect_state g6b locked "\"말고\" 가 있으면 잠김"
+prompt g6c "그건 하지 마 응?" "$R/restate.jsonl";       expect_state g6c locked "\"하지 마\" 가 있으면 잠김"
+prompt g6d "응 그건 안 해도 돼" "$R/restate.jsonl";     expect_state g6d locked "\"안 \" 이 있으면 잠김"
+
+echo "[G7] 낱말 속에 든 \"응\" 은 승인으로 치지 않는다"
+prompt g7 "반응이 느려" "$R/restate.jsonl";   expect_state g7 locked "\"반응\" 은 잠김"
+prompt g7b "응답해 줘" "$R/restate.jsonl";    expect_state g7b locked "\"응답\" 은 잠김"
+
+echo "[G8] 잠긴 턴의 셸 명령 — 읽기만 통과한다"
+prompt g8 "상태 보고 커밋해"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 pass "$c"; done <<'EOF'
+git status
+git status --short && git branch
+cd /tmp && git log --oneline -5
+git -C /tmp/repo diff --stat
+git show HEAD:README.md | head -20
+git branch --show-current
+git rev-list --count HEAD
+git fetch origin
+gh pr view 257
+gh pr list
+gh pr checks 257
+cat a.txt
+head -3 a.txt; tail -3 a.txt
+sed -n '10,20p' a.txt
+rg -n "a -> b" src
+grep -c x a.txt 2>/dev/null
+ls -la | wc -l
+jq '.a > 3' x.json
+fd -e md . docs
+diff a b
+cmp a b
+stat a.txt
+date +%F
+rg -o pat . | sort | uniq -c | head
+echo done >&2
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 deny "$c"; done <<'EOF'
+git commit -m x
+git push
+git status; rm -rf x
+git status && git add -A
+cat a > b
+cat a >> b
+echo hi > /tmp/x
+python3 - <<EOF2
+cat $(echo a)
+cat `echo a`
+git -c core.pager=evil log
+git diff --output=/tmp/x
+git fetch --upload-pack=evil origin
+git branch -D main
+git checkout main
+gh pr merge 1
+gh pr create
+./sync.sh export
+./sync.sh import
+sed -i s/a/b/ a.txt
+sed -n '1w /tmp/x' a.txt
+fd -e md -x rm
+rg --pre evil pat
+sort -o out in
+cat a | tee b
+(cd /tmp; rm x)
+FOO=1 git status
+npm test
+rm -rf x
+mkdir d
+touch f
+cp a b
+EOF
+bash_tool g8 $'git status\nrm -rf x'; denied && ok "막힘: 줄바꿈으로 이어 붙인 rm" || bad "통과(막혀야 함): 줄바꿈 뒤 rm" "rc=$RC out=$OUT"
+
+echo "[G9] 잠긴 턴에도 테스트 실행은 통과한다"
+expect_bash g8 pass "bash tests/test-x.sh"
+expect_bash g8 pass "python3 tests/test-x.py"
+expect_bash g8 pass "bash tests/test-x.sh | tail -1"
+expect_bash g8 deny "bash config/scripts/evil.sh"
+expect_bash g8 deny "bash -c 'rm -rf x'"
+expect_bash g8 deny "python3 -c 'import os'"
+
+echo "[G10] 상태 파일이 없는 세션은 통과한다"
+tool g10-none Edit '{"file_path":"/x/a.md"}'; passed && ok "상태 파일 없음 — Edit 통과" || bad "상태 파일 없는데 막힘" "rc=$RC out=$OUT"
+
+echo "[G12] 깨진 입력·없는 기록은 통과시키고 오류를 남긴다"
+: > "$ERRF"
+OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" prompt 2>/dev/null); RC=$?
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "글 훅: 깨진 입력에 exit 0·출력 없음" || bad "글 훅 깨진 입력 처리" "rc=$RC out=$OUT"
+OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "도구 훅: 깨진 입력에 exit 0·출력 없음" || bad "도구 훅 깨진 입력 처리" "rc=$RC out=$OUT"
+[ -s "$ERRF" ] && ok "오류 기록에 남는다" || bad "오류 기록이 비어 있음"
+printf '{"state":"locked", broken' > "$ST/g12.json"
+tool g12 Edit '{"file_path":"/x/a.md"}'
+[ "$RC" -eq 0 ] && ! denied && ok "깨진 상태 파일은 통과시킨다" || bad "깨진 상태 파일에서 막음" "rc=$RC out=$OUT"
+
+echo "[G13] 풀린 뒤 새 글이 승인 없이 오면 다시 잠긴다"
+prompt g13 "응" "$R/restate.jsonl";          expect_state g13 unlocked "먼저 풀림"
+prompt g13 "이것도 고쳐 줘" "$R/report.jsonl"; expect_state g13 locked "새 글 뒤 다시 잠김"
+tool g13 Edit '{"file_path":"/x/a.md"}'; denied && ok "다시 잠긴 턴의 Edit 막힘" || bad "Edit 통과" "rc=$RC out=$OUT"
+
+echo "[G15] 알림으로 시작한 턴(백그라운드 작업 완료)은 상태를 바꾸지 않는다"
+NOTE=$'<task-notification>\n<task-id>abc</task-id>\n<summary>Background command completed</summary>\n</task-notification>'
+prompt g15 "응" "$R/restate.jsonl";  prompt g15 "$NOTE" "$R/report.jsonl"
+expect_state g15 unlocked "풀린 세션은 알림 뒤에도 풀림"
+[ -z "$OUT" ] && ok "알림에는 아무것도 넣지 않는다" || bad "알림에 출력" "$OUT"
+prompt g15b "HANDOFF 고쳐 줘";       prompt g15b "$NOTE" "$R/restate.jsonl"
+expect_state g15b locked "잠긴 세션은 알림 뒤에도 잠김"
+prompt g15c "$NOTE" "$R/restate.jsonl"
+[ "$(state g15c)" = none ] && ok "새 세션의 알림은 상태 파일을 만들지 않는다 " || bad "알림이 상태 파일을 만듦" "state=$(state g15c)"
+
+echo "[G16] claude -p 세션(CLAUDE_CODE_ENTRYPOINT=sdk-*)에서는 두 훅 모두 아무것도 하지 않는다"
+prompt g16 "HANDOFF 고쳐 줘" "$R/report.jsonl" CLAUDE_CODE_ENTRYPOINT=sdk-cli
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$(state g16)" = none ] && ok "글 훅: 동작 없음" || bad "글 훅이 동작함" "rc=$RC out=$OUT state=$(state g16)"
+tool g1 Edit '{"file_path":"/x/a.md"}' CLAUDE_CODE_ENTRYPOINT=sdk-py
+passed && ok "도구 훅: 잠긴 세션이어도 통과" || bad "도구 훅이 막음" "rc=$RC out=$OUT"
+
+echo "[G20] gh search·gh repo view 는 통과하고, xargs 는 뒤에 붙은 명령으로 판정한다"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 pass "$c"; done <<'EOF'
+gh search repos restate --limit 5
+gh search code "def foo" --repo o/r
+gh repo view o/r
+gh repo view o/r --json name --jq .name
+ls | xargs grep x
+fd -e md | xargs -0 -n 1 cat
+fd -e md | xargs -I {} wc -l {}
+echo a | xargs
+rg -l x | xargs -P 4 -L 1 head -3
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 deny "$c"; done <<'EOF'
+gh repo delete o/r
+gh repo create o/r
+gh repo clone o/r
+gh repo edit o/r
+ls | xargs rm
+ls | xargs -I{} cp {} b
+ls | xargs -n 1 sh -c x
+ls | xargs -0 git commit -m x
+ls | xargs xargs rm
+ls | xargs -n
+EOF
+
+echo "[G21] 스킬이 불러오며 돌리는 셸 명령(PreSkillShellCommand)도 같은 기준으로 판정한다"
+# skill_cmd <session> <command> — the input Claude Code 2.1.332+ sends for a skill's injected command
+skill_cmd() {
+  local in; in=$(jq -nc --arg s "$1" --arg c "$2" \
+      '{hook_event_name:"PreSkillShellCommand",session_id:$s,tool_name:"Bash",tool_input:{command:$c},command_name:"x",command_source:"plugin",invoked_by:"claude"}')
+  OUT=$("${GATE_ENV[@]}" bash "$HOOK" tool <<<"$in" 2>/dev/null); RC=$?
+}
+skill_cmd g1 "rm -rf build"; denied && ok "잠긴 턴: 스킬 셸 rm 막힘" || bad "잠긴 턴 스킬 셸 rm 통과" "rc=$RC out=$OUT"
+skill_cmd g1 "git push origin main"; denied && ok "잠긴 턴: 스킬 셸 git push 막힘" || bad "잠긴 턴 스킬 셸 push 통과" "rc=$RC out=$OUT"
+skill_cmd g1 "git status --short"; passed && ok "잠긴 턴: 스킬 셸 git status 통과" || bad "잠긴 턴 스킬 셸 git status 막힘" "rc=$RC out=$OUT"
+skill_cmd g2 "rm -rf build"; passed && ok "풀린 턴: 스킬 셸 rm 통과" || bad "풀린 턴 스킬 셸 rm 막힘" "rc=$RC out=$OUT"
+skill_cmd g21-none "rm -rf build"; passed && ok "상태 파일 없는 세션: 통과" || bad "상태 없는데 막힘" "rc=$RC out=$OUT"
+
+echo "[G22] 잠긴 턴에 막혔던 읽기 명령은 통과하고, 같은 명령의 쓰기 꼴은 막힌다"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 pass "$c"; done <<'EOF'
+git stash list
+git stash show -p stash@{0}
+git worktree list
+git worktree list --porcelain
+git branch --list 'feat/claude-promote*' 'feat/sos-promote*'
+git branch -l
+git cat-file -p 8cc24d4:config/a.js
+git cat-file -t HEAD
+crontab -l
+command -v agy
+command -v ego-browser agy
+gh pr diff 272
+gh api repos/o/r/pulls/1
+gh api repos/o/r --jq .name
+gh api -H 'Accept: application/json' repos/o/r
+find ~/.gemini -maxdepth 3 -type d -name '*conversation*'
+find . -name '*.md' -newer a.md
+sed -n '/^## Current State/,/^## Blocked/p' HANDOFF.md
+sed -n '/open-tasks/p' HANDOFF.md
+sed -n '1,/^---$/p' a.md
+sed 's/\x1b\[[0-9;]*m//g' a.txt
+cat a.txt | sed 's/foo/bar/g'
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 deny "$c"; done <<'EOF'
+git stash
+git stash pop
+git stash drop
+git worktree add ../x
+git worktree remove x
+git branch -D x
+git branch --list -D x
+git cat-file --textconv HEAD:a
+git cat-file -p HEAD:a HEAD:b
+crontab -r
+crontab -e
+crontab jobs.txt
+command rm -rf x
+gh api -X DELETE repos/o/r
+gh api -XPOST repos/o/r/issues
+gh api --method POST repos/o/r/issues
+gh api repos/o/r/issues -f title=x
+gh api repos/o/r/issues -F title=x
+gh api repos/o/r/issues --field title=x
+gh api repos/o/r/issues --raw-field title=x
+gh api repos/o/r/issues --input body.json
+find . -delete
+find . -name x -exec rm {} \;
+find . -execdir rm {} +
+find . -ok rm {} \;
+find . -fprint out.txt
+find . -fls out.txt
+sed -n '/a/w /tmp/x' f
+sed -n '/a/,/b/{p;w x}' f
+sed 's/a/b/w /tmp/x' f
+sed 's/a/b/e' f
+sed -i 's/a/b/' f
+sed 's/a/b/' -i f
+sed 's/a/b/;w x' f
+agy conversations clean --older-than 30d
+agy conversations clean --yes
+agy conversations compact
+agy -p=x
+EOF
+
+echo "[S1] 스위치가 꺼져 있으면(빈 값·false·0·off) 잠긴 세션이어도 두 모드 모두 아무것도 하지 않는다"
+for v in "" false 0 off; do
+  prompt "s1$v" "HANDOFF 고쳐 줘" "$R/report.jsonl" "CLAUDE_PLUGIN_OPTION_RESTATE_GATE=$v"
+  [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$(state "s1$v")" = none ] && ok "글: 꺼짐 '$v'" || bad "글: 꺼짐 '$v'" "rc=$RC out=$OUT state=$(state "s1$v")"
+  tool g1 Edit '{"file_path":"/x/a.md"}' "CLAUDE_PLUGIN_OPTION_RESTATE_GATE=$v"
+  passed && ok "도구: 꺼짐 '$v'" || bad "도구: 꺼짐 '$v'" "rc=$RC out=$OUT"
+done
+for v in 1 yes on; do
+  tool g1 Edit '{"file_path":"/x/a.md"}' "CLAUDE_PLUGIN_OPTION_RESTATE_GATE=$v"
+  denied && ok "켜짐 '$v' 이면 막힘" || bad "켜짐 '$v' 인데 통과" "rc=$RC out=$OUT"
+done
+
+echo "[S2] 승인 말 바꾸기(approval_words)는 내장 목록을 대신한다"
+AW="CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=ㄱㄱ, 오케이 진행"
+prompt s2a "ㄱㄱ" "$R/restate.jsonl" "$AW";         expect_state s2a unlocked "바꾼 말 \"ㄱㄱ\" 은 풀림"
+prompt s2b "오케이 진행!" "$R/restate.jsonl" "$AW"; expect_state s2b unlocked "두 낱말짜리 \"오케이 진행\" 은 풀림"
+prompt s2c "응" "$R/restate.jsonl" "$AW";           expect_state s2c locked "바꾸면 내장 \"응\" 은 잠김"
+prompt s2d "오케이 그건 진행" "$R/restate.jsonl" "$AW"; expect_state s2d locked "낱말이 떨어져 있으면 잠김"
+prompt s2e "ㄱㄱ 아니 잠깐" "$R/restate.jsonl" "$AW"; expect_state s2e locked "부정하는 말이 있으면 잠김"
+prompt s2f "ㄱㄱ" "$R/report.jsonl" "$AW";          expect_state s2f locked "직전 답에 표식이 없으면 잠김"
+prompt s2g "새 일 해 줘" "$R/report.jsonl" "$AW"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("ㄱㄱ·오케이 진행")' >/dev/null 2>&1 \
+  && ok "잠김 안내에 바꾼 말을 적는다" || bad "안내에 바꾼 말 없음" "$OUT"
+
+echo "[S3] 직전 답의 \"진행할까\" 도 승인을 구하는 표식이다"
+prompt s3 "응" "$R/ask.jsonl"; expect_state s3 unlocked "\"진행할까?\" 뒤 \"응\" 은 풀림"
+prompt s3b "다른 거 해 줘" "$R/report.jsonl"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | (contains("진행할까") and contains("사용자가") and (contains("자기야") | not))' >/dev/null 2>&1 \
+  && ok "잠김 안내가 \"진행할까\" 와 \"사용자\" 를 쓴다" || bad "잠김 안내 문구" "$OUT"
+
+echo "[S4] hooks.json 에 세 자리로 등록되고, plugin.json 은 두 스위치를 꺼진 기본값으로 선언한다"
+HJ="$PLUGIN/hooks/hooks.json"; PJ="$PLUGIN/.claude-plugin/plugin.json"
+jq -e '[.hooks.UserPromptSubmit[].hooks[].command | select(contains("restate-gate.sh\" prompt"))] | length == 1' "$HJ" >/dev/null \
+  && ok "UserPromptSubmit 에 prompt 모드" || bad "UserPromptSubmit 등록 없음"
+jq -e '[.hooks.PreToolUse[] | select(.matcher == "") | .hooks[].command | select(contains("restate-gate.sh\" tool"))] | length == 1' "$HJ" >/dev/null \
+  && ok "PreToolUse 에 모든 도구 대상 tool 모드" || bad "PreToolUse 등록 없음"
+jq -e '[.hooks.PreSkillShellCommand[]? | select(.matcher == "Bash|PowerShell") | .hooks[] | select((.command | contains("restate-gate.sh\" tool")) and .onFailure == "block")] | length == 1' "$HJ" >/dev/null \
+  && ok "PreSkillShellCommand 에 Bash|PowerShell · onFailure block" || bad "PreSkillShellCommand 등록 없음"
+[ "$(jq -r '.userConfig.restate_gate | "\(.type) \(.default)"' "$PJ")" = "boolean false" ] \
+  && ok "userConfig.restate_gate 는 boolean, 기본 false" || bad "userConfig.restate_gate"
+[ "$(jq -r '.userConfig.approval_words | "\(.type) [\(.default)]"' "$PJ")" = "string []" ] \
+  && ok "userConfig.approval_words 는 string, 기본 빈 값" || bad "userConfig.approval_words"
+
+echo "[S5] 상태는 플러그인 데이터 폴더에 두고, 그 폴더를 모르면 아무것도 막지 않는다"
+prompt s5 "HANDOFF 고쳐 줘"
+[ -f "$ST/s5.json" ] && ok "CLAUDE_PLUGIN_DATA/restate-gate/<세션>.json 에 저장" || bad "상태 파일 위치"
+prompt s5b "HANDOFF 고쳐 줘" "$R/report.jsonl" CLAUDE_PLUGIN_DATA=
+[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "글: 데이터 폴더 없음 — 출력 없이 통과" || bad "글: 데이터 폴더 없음" "rc=$RC out=$OUT"
+tool g1 Edit '{"file_path":"/x/a.md"}' CLAUDE_PLUGIN_DATA=
+passed && ok "도구: 데이터 폴더 없음 — 통과" || bad "도구: 데이터 폴더 없음" "rc=$RC out=$OUT"
+
+echo "[S6] 스위치를 켜도 잠긴 턴의 PowerShell 명령은 읽기 목록에 없으면 막힌다"
+tool g1 PowerShell '{"command":"Remove-Item x"}'; denied && ok "PowerShell 쓰기 막힘" || bad "PowerShell 통과" "rc=$RC out=$OUT"
+
+summary
