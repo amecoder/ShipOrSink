@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#12** `5e0efde` 문서: 설정 이식 전수조사 보고서와 홈 설정 파일 무시
+  - CI 를 멈춘 상태(아래 HANDOFF)에서 로컬 markdownlint·`templates.bats`·`release.bats` 로 확인하고 머지했다
 - **#11** `b1b5f62` 기능: /sos:claude-promote 승격 현황 스킬
   - 개인 Claude Code 설정 저장소(`SOS_PROMOTE_REPO`)의 원격 `main` 만 읽어, `sos-promote.toml` 기능 목록의 상태와 반영 뒤 변경, 미분류 파일을 보여 준다. 슬래시 전용
   - 버전은 올리지 않았다. 0.4.0 에서 출력 스타일 묶음과 함께 릴리스한다

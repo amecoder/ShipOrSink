@@ -26,6 +26,14 @@ sos 를 원래 저장소(비공개 dev-standards) 없이 혼자 운영할 수 �
 
 **PR #11 머지 (squash `b1b5f62`, 2026-12-01)** — `/sos:claude-promote` 승격 현황 스킬(슬래시 전용). 개인 설정 저장소의 원격 `main` 에 있는 `sos-promote.toml` 기능 목록을 읽어, 어느 기능이 sos 로 옮겨졌고 옮긴 뒤 또 바뀌었는지 보여 준다. 버전은 그대로이고 0.4.0 에 묶는다. 그전에는 이 저장소에서 `SOS_PROMOTE_REPO=<owner>/<repo> python3 plugins/sos/scripts/claude-promote.py status` 로 돌린다.
 
+**PR #12 머지 (squash `5e0efde`, 2026-12-01)** — 설정 이식 전수조사 보고서 `docs/reports/2026-12-01_sos-설정-이식-전수조사.md`(개인 이름은 일반 말로 바꿈)와 `.gitignore` 의 홈 설정 파일 12개.
+
+### GitHub Actions 멈춤 (2026-12-01 사용자 결정)
+- 워크플로 6개(`ci`·`pr-checks`·`security-review`·`ai-ready-guard`·`renovate`·`template-freshness`)를 `gh workflow disable` 로 멈췄다. 파일은 그대로다. 다시 켤 시점은 정하지 않았다
+- 멈춘 동안 PR 은 로컬에서 `bats --jobs 8 tests/*.bats`, `tests/test-*.sh`, `npx markdownlint-cli2@<ci.yml 의 버전> "**/*.md"` 로 확인하고 머지한다. Gradle 테스트는 샌드박스 밖에서 돌린다(`~/.gradle` 잠금 파일)
+- 다시 켤 때: `for w in ci pr-checks security-review ai-ready-guard renovate template-freshness; do gh workflow enable "$w.yml" --repo amecoder/ShipOrSink; done`
+- 주의: 열린 작업 자동 저장 훅이 이 파일 맨 위에 쓰는 제목 단계가 markdownlint MD001 에 걸린다(#12 에서 손으로 고침). 훅이 다시 쓰면 또 걸리니, 개인 설정의 그 훅 제목 단계를 고쳐야 한다
+
 ### 최종 그림 (2026-12-01 사용자 결정)
 - 글로벌 Claude Code 설정의 좋은 기능을 하나씩 sos 에 옮겨, **sos 플러그인 하나만 설치하면** 그 기능을 쓸 수 있게 한다. 프로젝트마다 복사하는 설치는 없다
 - 옮긴 현황은 `/sos:claude-promote` 가 장부다. 실험은 개인 설정에서 하고, 써 본 것만 옮긴다("섞기")
