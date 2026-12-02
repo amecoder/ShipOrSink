@@ -145,12 +145,14 @@ RUFF_BIN=""
 [[ -x "$VENV_DIR/bin/ruff" ]] && RUFF_BIN="$VENV_DIR/bin/ruff"
 command -v ruff &>/dev/null && RUFF_BIN="ruff"
 
-if [[ -n "$RUFF_BIN" ]] && ask "  ruff --fix 를 실행할까요? (auto-fix 적용)"; then
-    SRC_DIRS=""
-    [[ -d "src" ]]   && SRC_DIRS="$SRC_DIRS src/"
-    [[ -d "tests" ]] && SRC_DIRS="$SRC_DIRS tests/"
-    [[ -z "$SRC_DIRS" ]] && SRC_DIRS="."
+SRC_DIRS=""
+[[ -d "src" ]]   && SRC_DIRS="$SRC_DIRS src/"
+[[ -d "tests" ]] && SRC_DIRS="$SRC_DIRS tests/"
 
+if [[ -z "$SRC_DIRS" ]]; then
+    # 저장소 전체(.)를 고치면 sos 가 깐 .claude/hooks 까지 바뀐다 — 고칠 대상이 없으면 건너뛴다
+    info "src/·tests/ 가 없어 ruff 자동 수정을 건너뜁니다 (고칠 코드가 아직 없다)."
+elif [[ -n "$RUFF_BIN" ]] && ask "  ruff --fix 를 실행할까요? (auto-fix 적용)"; then
     # shellcheck disable=SC2086
     $RUFF_BIN check --fix $SRC_DIRS && success "ruff: 위반 없음" \
         || warn "ruff: 수동 수정이 필요한 위반이 남아 있습니다. 'ruff check src/' 로 확인하세요."

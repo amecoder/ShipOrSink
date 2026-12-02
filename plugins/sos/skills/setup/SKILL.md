@@ -53,6 +53,8 @@ bash "$SOS_ROOT/standards/apply.sh" --dry-run --yes --level <레벨> --lang <언
 
 사용자가 미리보기를 보고 승인하면 같은 옵션에서 `--dry-run` 만 빼고 실행한다. 그다음 `--check` 가 exit 0 인지 확인하고, `git status --short` 로 새로 생긴 파일을 보여 준다. 커밋은 사용자가 원할 때 한다.
 
+**python 이면 import-linter 자리값을 정한다.** 템플릿의 `[tool.importlinter]` 는 `root_package = "app"` 이라, 그대로 두면 `sos:ci` 가 붙이는 `lint-imports` 단계가 실패한다. 최상위 패키지(`src/<이름>/` 또는 `<이름>/__init__.py`)를 찾아 그 이름으로 바꿀지 묻는다. 패키지가 아직 없으면 `[tool.importlinter]` 와 그 아래 `[[tool.importlinter.contracts]]` 를 빼자고 제안한다 — 계층이 생긴 뒤 템플릿에서 다시 가져오면 된다. 질문 예: "2. import-linter — `root_package` 를 `slugkit` 으로 바꿀까? 추천 답: 응. `src/slugkit/` 이 최상위 패키지야."
+
 ## 끝나는 조건
 
 `apply.sh --check` exit 0, 또는 사용자가 셋업을 건너뛰기로 했다.

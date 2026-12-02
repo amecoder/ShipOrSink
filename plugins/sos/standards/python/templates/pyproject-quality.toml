@@ -8,6 +8,7 @@
 target-version = "py311"    # 프로젝트 Python 버전에 맞게 수정
 src = ["src", "tests"]      # 소스 루트 (isort 기준)
 line-length = 99
+extend-exclude = [".claude", ".githooks"]   # sos 가 까는 훅 — 프로젝트 코드가 아니라 검사하지 않는다
 
 [tool.ruff.lint]
 select = [

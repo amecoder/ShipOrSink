@@ -31,5 +31,10 @@ bash "$APPLY" --yes --level slim --lang python --target "$R" </dev/null >/dev/nu
 bash "$APPLY" --check --target "$R" </dev/null >/dev/null 2>&1
 expect "--check exit 0 right after apply" 0 "$?"
 
+echo "S4 setup skill asks about the import-linter placeholder for python (B9)"
+SKILL="$PLUGIN/skills/setup/SKILL.md"
+grep -q 'root_package = "app"' "$SKILL" && ok "skill names the placeholder" || bad "skill does not mention root_package placeholder"
+grep -q '\[tool.importlinter\]' "$SKILL" && ok "skill offers removing [tool.importlinter]" || bad "skill does not offer removing [tool.importlinter]"
+
 rm -rf "$R"
 summary
