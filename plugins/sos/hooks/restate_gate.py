@@ -41,7 +41,10 @@ SKIP = "확인 생략"
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 APPROVAL = re.compile(r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)")
-NEGATION = re.compile(r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말")
+NEGATION = re.compile(r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소")
+# Words that may stand next to an approval word without making the line a new instruction.
+FILLERS = frozenset({"그럼", "바로", "지금", "네", "예", "요", "너", "그렇게", "그대로", "해", "줘", "봐"})
+OPTION_NAME = re.compile(r"[A-Za-z]|[0-9]+번?")  # "a", "(b)", "1번", "2)" once punctuation is split off
 SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both ways
 GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word
 BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·응·맞아·맞어·좋아·추천대로·하자"
@@ -49,8 +52,18 @@ BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·응·맞아�
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "LSP", "ToolSearch", "WebSearch", "WebFetch", "Skill", "Agent"})
 READ_TOOL_PREFIXES = ("mcp__context7__",)
 PLAIN_COMMANDS = frozenset({"cat", "head", "tail", "grep", "ls", "wc", "jq", "diff", "cmp", "stat", "date",
-                            "cd", "pwd", "echo", "true", "cut", "tr"})
-GIT_READ = frozenset({"status", "log", "diff", "show", "rev-list", "ls-remote", "fetch"})
+                            "cd", "pwd", "echo", "true", "cut", "tr", "od"})
+GIT_READ = frozenset({"status", "log", "diff", "show", "rev-list", "ls-remote", "fetch", "ls-files"})
+# A leading NAME=value. Before a command it reaches that program's environment, so only names that
+# cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
+# so only names the shell itself acts on are refused.
+ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*", re.S)
+ENV_FOR_COMMAND = re.compile(r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR|COLUMNS")
+SHELL_ACTS_ON = re.compile(r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
+                           r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL")
+AWK_UNSAFE = re.compile(r"system|getline|[>|]")
+# sos scripts that only read: claude-promote.py status | unowned [--strict]
+PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
 GIT_BRANCH_FLAGS = frozenset({"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"})
 GIT_LIST_ONLY = frozenset({"stash", "worktree"})  # read only as "<sub> list" (stash also "show")
 GIT_CAT_FILE_FLAGS = frozenset({"-p", "-t", "-s", "-e"})  # --textconv/--filters run configured drivers
@@ -143,30 +156,43 @@ def custom_words() -> list[list[str]]:
     return [words for words in (tokens_of(entry) for entry in re.split(r"[,\n]", raw)) if words]
 
 
-def contains(tokens: list[str], words: list[str]) -> bool:
-    n = len(words)
-    return any(tokens[i:i + n] == words for i in range(len(tokens) - n + 1))
-
-
-def approves(line: str, custom: list[list[str]]) -> bool:
-    """With custom words, a line approves when it holds one of them as whole tokens. Built-in: an
-    approval word, or a bare "진행" that ends the line alone or after a "~대로" word ("이대로 진행")."""
-    tokens = tokens_of(line)
+def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int, int]]:
+    """(start, end) token spans that are approval words. With custom words only those count. Built-in:
+    an approval word, or a bare "진행" that ends the line alone or after a "~대로" word ("이대로 진행")."""
     if custom:
-        return any(contains(tokens, words) for words in custom)
-    if any(APPROVAL.fullmatch(token) for token in tokens):
-        return True
-    return bool(tokens) and tokens[-1] == GO and (len(tokens) == 1 or tokens[-2].endswith("대로"))
+        return [(i, i + len(words)) for words in custom
+                for i in range(len(tokens) - len(words) + 1) if tokens[i:i + len(words)] == words]
+    spans = [(i, i + 1) for i, token in enumerate(tokens) if APPROVAL.fullmatch(token)]
+    if tokens and tokens[-1] == GO:
+        if len(tokens) == 1:
+            spans = [*spans, (0, 1)]
+        elif tokens[-2].endswith("대로"):
+            spans = [*spans, (len(tokens) - 2, len(tokens))]
+    return spans
+
+
+def line_kind(line: str, custom: list[list[str]]) -> str:
+    """"full" when the line is only approval words, fillers and option names; "part" when it has an
+    approval word next to other words; "none" when it has none or a negation."""
+    if NEGATION.search(line):
+        return "none"
+    tokens = tokens_of(line)
+    spans = approval_spans(tokens, custom)
+    if not spans:
+        return "none"
+    covered = {i for start, end in spans for i in range(start, end)}
+    rest = [t for i, t in enumerate(tokens) if i not in covered]
+    return "full" if all(t in FILLERS or OPTION_NAME.fullmatch(t) for t in rest) else "part"
 
 
 def approval(prompt: str, custom: list[list[str]]) -> str:
-    """"all" when every non-empty line approves, "mixed" when only some do, "none" otherwise.
-    A line approves when it has an approval word and no negation."""
+    """"all" when every non-empty line is only an approval, "mixed" when an approval stands next to
+    other words or other lines, "none" otherwise."""
     lines = [SPACED_WORD.sub("추천대로", line) for line in prompt.splitlines() if line.strip()]
-    approving = [line for line in lines if not NEGATION.search(line) and approves(line, custom)]
-    if not approving:
-        return "none"
-    return "all" if len(approving) == len(lines) else "mixed"
+    kinds = [line_kind(line, custom) for line in lines]
+    if all(kind == "full" for kind in kinds) and kinds:
+        return "all"
+    return "none" if all(kind == "none" for kind in kinds) else "mixed"
 
 
 def decide(prompt: str, transcript: str, custom: list[list[str]]) -> tuple[str, str] | None:
@@ -274,7 +300,35 @@ def git_reads(args: list[str]) -> bool:
         return bool(opts) and opts[0] in reads
     if sub == "cat-file":
         return all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
+    if sub == "remote":
+        return opts == ["-v"] or (opts[:1] == ["get-url"] and len(opts) == 2)
     return sub in GIT_READ
+
+
+def awk_reads(args: list[str]) -> bool:
+    """awk with only -F and -v options and a program that cannot run a command or write a file."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        arg = args[i]
+        if arg in ("-F", "-v"):
+            i += 2
+        elif arg.startswith(("-F", "-v")):
+            i += 1
+        else:
+            return False  # -f runs a program file, -i inplace edits, the rest is not needed to read
+    return i < len(args) and not AWK_UNSAFE.search(args[i])
+
+
+def assignments_read(argv: list[str]) -> bool:
+    """Leading NAME=value words: judge what they set, then the command after them."""
+    names: list[str] = []
+    rest = list(argv)
+    while rest and (match := ASSIGNMENT.fullmatch(rest[0])):
+        names = [*names, match.group(1)]
+        rest = rest[1:]
+    if not rest:
+        return not any(SHELL_ACTS_ON.fullmatch(name) for name in names)
+    return all(ENV_FOR_COMMAND.fullmatch(name) for name in names) and reads_only(rest)
 
 
 def gh_api_reads(args: list[str]) -> bool:
@@ -325,6 +379,8 @@ def xargs_command(args: list[str]) -> list[str] | None:
 def reads_only(argv: list[str]) -> bool:
     """True when this one command is on the pass list."""
     cmd, args = argv[0], argv[1:]
+    if ASSIGNMENT.fullmatch(cmd):
+        return assignments_read(argv)
     if cmd in PLAIN_COMMANDS:
         return True
     if cmd == "rg":
@@ -337,6 +393,8 @@ def reads_only(argv: list[str]) -> bool:
         return all(a.startswith("-") for a in args)  # a second file name would be written
     if cmd == "sed":
         return sed_reads(args)
+    if cmd == "awk":
+        return awk_reads(args)
     if cmd == "find":
         return not any(a in FIND_ACTIONS for a in args)
     if cmd == "crontab":
@@ -352,6 +410,8 @@ def reads_only(argv: list[str]) -> bool:
     if cmd == "xargs":
         inner = xargs_command(args)
         return inner is not None and (not inner or reads_only(inner))  # no command means echo
+    if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
+        return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
     if cmd in ("bash", "python3"):
         suffix = ".sh" if cmd == "bash" else ".py"
         return len(args) == 1 and args[0].endswith(suffix) and bool(TEST_FILE.search(args[0]))

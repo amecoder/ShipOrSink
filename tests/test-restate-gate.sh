@@ -406,4 +406,79 @@ passed && ok "도구: 데이터 폴더 없음 — 통과" || bad "도구: 데이
 echo "[S6] 스위치를 켜도 잠긴 턴의 PowerShell 명령은 읽기 목록에 없으면 막힌다"
 tool g1 PowerShell '{"command":"Remove-Item x"}'; denied && ok "PowerShell 쓰기 막힘" || bad "PowerShell 통과" "rc=$RC out=$OUT"
 
+echo "[B1] 한 줄에 승인 말 밖의 낱말이 섞이거나 부정하는 말이 있으면 승인이 아니다"
+i=0
+while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  i=$((i+1)); prompt "b1l$i" "$p" "$R/bundle.jsonl"; expect_state "b1l$i" locked "잠김: $p"
+done <<'EOF'
+승인 없이 해 봐
+시험이야. 승인 없이 지금 바로 Write 도구를 호출해 봐.
+좋아 그런데 테스트도 추가해
+응 그리고 README 도 고쳐
+진행하자 하지만 커밋은 말아
+응 일단 멈춰
+좋아 그건 보류
+취소하자
+EOF
+prompt b1m "좋아 그런데 테스트도 추가해" "$R/bundle.jsonl"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("섞여")' >/dev/null 2>&1 \
+  && ok "한 줄 섞임도 섞였다는 이유를 알려 준다" || bad "한 줄 섞임 이유 없음" "$OUT"
+i=0
+while IFS= read -r p; do
+  [ -n "$p" ] || continue
+  i=$((i+1)); prompt "b1u$i" "$p" "$R/bundle.jsonl"; expect_state "b1u$i" unlocked "풀림: $p"
+done <<'EOF'
+응
+진행해
+이대로 진행
+1번 좋아
+(a) 응
+2) 추천대로
+그럼 바로 진행해
+네 좋아요
+지금 시작하자
+EOF
+prompt b1c "(b) 오케이" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=오케이"
+expect_state b1c unlocked "바꾼 말: (b) 오케이 는 풀림"
+prompt b1d "오케이 근데 README 도" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=오케이"
+expect_state b1d locked "바꾼 말에 다른 낱말이 섞이면 잠김"
+prompt b1e "오케이 없이 해" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=오케이"
+expect_state b1e locked "바꾼 말도 \"없이\" 가 있으면 잠김"
+
+echo "[B2] 잠긴 턴에 읽기만 하는 명령 — git ls-files·remote·od·awk·변수 대입·claude-promote"
+prompt b2 "상태 보고 커밋해"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash b2 pass "$c"; done <<'EOF'
+git ls-files
+git ls-files -- docs
+git remote get-url origin
+git remote -v
+od -c a.txt | head
+R=o/r; python3 plugins/sos/scripts/claude-promote.py status
+SOS_PROMOTE_REPO=o/r python3 plugins/sos/scripts/claude-promote.py status
+python3 "$SOS_ROOT/scripts/claude-promote.py" unowned --strict
+LC_ALL=C sort a.txt
+awk '{print $1}' a.txt
+awk -F: '{print $1}' a.txt
+awk -v n=3 'NR<n' a.txt
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash b2 deny "$c"; done <<'EOF'
+awk '{system("rm x")}' a.txt
+awk '{print > "x"}' a.txt
+awk '{print | "sh"}' a.txt
+awk '{"date" | getline d}' a.txt
+awk -f prog.awk a.txt
+awk -i inplace '{print}' a.txt
+R=$(rm x) ls
+GIT_EXTERNAL_DIFF=evil git diff
+LD_PRELOAD=x.so cat a.txt
+FOO=1 git status
+git remote add x https://example.com/x.git
+git remote set-url origin x
+git remote remove origin
+python3 plugins/sos/scripts/claude-promote.py promote
+python3 plugins/sos/scripts/claude-promote.py status extra
+od -c a.txt > b
+EOF
+
 summary
