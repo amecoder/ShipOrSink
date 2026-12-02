@@ -1,3 +1,6 @@
+# sos 가 까는 훅(.claude/, .githooks/)은 프로젝트 코드가 아니다 — 모든 훅에서 뺀다. 고치면 apply.sh --check 가 MODIFIED 로 본다
+exclude: ^(\.claude|\.githooks)/
+
 repos:
   # ── 파일 위생 ──────────────────────────────────────────────────────────────
   - repo: https://github.com/pre-commit/pre-commit-hooks

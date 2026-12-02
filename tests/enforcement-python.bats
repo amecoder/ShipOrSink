@@ -193,3 +193,72 @@ py_coverage_gate() { # covered-count
         | (has("if") or has("continue-on-error") or (.run | test("\\|\\| *true|; *true"))) | not' "$CI_PY"
     [ "$status" -eq 0 ] || { echo "size step can be skipped or ignored: $output"; return 1; }
 }
+
+# ─── 셋업 직후 첫 커밋 (B6 · B7) ─────────────────────────────────────────
+
+# The shipped templates; PY_TPL is swapped for broken copies by the falsification test above.
+PY_TPL_PRISTINE="$REPO_ROOT/python/templates"
+
+# A repo set up like `apply.sh --lang python`: sos hooks + the template pyproject and pre-commit config.
+py_setup_repo() {
+    local dir
+    dir="$(mktemp -d -p "$BATS_TEST_TMPDIR")"
+    git -C "$dir" init -q
+    bash "$REPO_ROOT/apply.sh" --yes --level slim --lang python --only hooks --target "$dir" </dev/null >/dev/null 2>&1 \
+        || { echo "apply.sh --only hooks failed" >&2; return 1; }
+    cp "$PY_TPL_PRISTINE/pyproject-quality.toml" "$dir/pyproject.toml"
+    cp "$PY_TPL_PRISTINE/.pre-commit-config.yaml" "$dir/.pre-commit-config.yaml"
+    echo "$dir"
+}
+
+@test "python: 셋업 직후 ruff check·format 을 저장소 전체에 돌려도 sos 가 깐 .claude·.githooks 는 검사하지 않는다 (B7)" {
+    require_tool uvx
+    local d ver out
+    d="$(py_setup_repo)"
+    ver="$(ruff_version)"
+    out="$(cd "$d" && uvx --from "ruff==$ver" ruff check --no-cache . 2>&1)" || { echo "ruff check: $out"; return 1; }
+    out="$(cd "$d" && uvx --from "ruff==$ver" ruff format --check --no-cache . 2>&1)" || { echo "ruff format: $out"; return 1; }
+    cmp -s "$d/.claude/hooks/hooklib.py" "$REPO_ROOT/common/hooks/hooklib.py" || { echo "hooklib.py changed"; return 1; }
+}
+
+@test "python: pre-commit 의 맨 위 exclude 가 .claude·.githooks 파일을 모든 훅에서 뺀다 (B7)" {
+    require_tool pre-commit
+    local d out
+    d="$(py_setup_repo)"
+    # keep the template's top-level exclude, replace the repos with one local hook that fails on any sos file it gets
+    yq '{"exclude": (.exclude // "^$"), "repos": [{"repo": "local", "hooks": [{"id": "seen", "name": "seen",
+        "entry": "sh -c '\''echo SEEN \"$@\"; exit 1'\'' --", "language": "system", "files": "^\\.(claude|githooks)/"}]}]}' \
+        "$PY_TPL_PRISTINE/.pre-commit-config.yaml" > "$d/.pre-commit-config.yaml"
+    out="$(cd "$d" && git add -A && PRE_COMMIT_HOME="$d/.cache/pre-commit" pre-commit run seen --all-files 2>&1)" \
+        || { echo "sos files reached the hooks: $out"; return 1; }
+}
+
+# Fake pip/python3/ruff on PATH: bootstrap runs without installing anything; ruff records its arguments.
+py_bootstrap() { # dir
+    local stub="$BATS_TEST_TMPDIR/stub"
+    mkdir -p "$stub"
+    printf '#!/bin/sh\nexit 0\n' > "$stub/pip"
+    printf '#!/bin/sh\n[ "$2" = detect_secrets ] && echo "{}"\nexit 0\n' > "$stub/python3"
+    printf '#!/bin/sh\n[ "$1" = --version ] && { echo "ruff 0.14.14"; exit 0; }\necho "$*" >> "%s/ruff.log"\nexit 0\n' \
+        "$BATS_TEST_TMPDIR" > "$stub/ruff"
+    chmod +x "$stub/pip" "$stub/python3" "$stub/ruff"
+    : > "$BATS_TEST_TMPDIR/ruff.log"
+    run env PATH="$stub:/usr/bin:/bin" "$BASH" "$REPO_ROOT/python/bootstrap.sh" --target "$1" < <(printf 'y\ny\ny\n')
+}
+
+@test "python: bootstrap 은 src·tests 가 없으면 ruff --fix 를 건너뛰고, 있으면 그 폴더만 고친다 (B6)" {
+    local d
+    d="$(py_setup_repo)"
+    rm -f "$d/pyproject.toml" "$d/.pre-commit-config.yaml"
+    py_bootstrap "$d"
+    [ "$status" -eq 0 ] || { echo "bootstrap failed: $output"; return 1; }
+    ! grep -q 'check' "$BATS_TEST_TMPDIR/ruff.log" || { echo "ruff ran without src/tests: $(cat "$BATS_TEST_TMPDIR/ruff.log")"; return 1; }
+    [[ "$output" == *"고칠 코드가 아직 없다"* ]] || { echo "no skip message: $output"; return 1; }
+    cmp -s "$d/.claude/hooks/hooklib.py" "$REPO_ROOT/common/hooks/hooklib.py" || { echo "hooklib.py changed"; return 1; }
+
+    mkdir -p "$d/src"
+    rm -f "$d/.pre-commit-config.yaml"
+    py_bootstrap "$d"
+    [ "$status" -eq 0 ] || { echo "bootstrap failed: $output"; return 1; }
+    grep -qx 'check --fix src/' "$BATS_TEST_TMPDIR/ruff.log" || { echo "ruff args: $(cat "$BATS_TEST_TMPDIR/ruff.log")"; return 1; }
+}
