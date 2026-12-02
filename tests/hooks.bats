@@ -337,6 +337,42 @@ run_guard()    { run bash "$HOOKS_DIR/pre-tool-use-guard.sh" <<< "$(pre_tool_jso
     done
 }
 
+@test "guard: 실행되지 않는 글(데이터 여기 문서 본문 · # 주석)의 push 낱말은 위임 실행을 막지 않는다 (B8)" {
+    for c in $'cat > ci.yml <<\'EOF\'\non:\n  push:\n    branches: [main]\nEOF\npython3 -c \'print(1)\'' \
+             $'tee ci.yml > /dev/null <<-EOF\n\ton:\n\t  push:\n\tEOF\nbash -c true' \
+             $'cat > ci.yml <<\'EOF\'\non: [push, pull_request]\npush:\nEOF\npython3 -c \'print(1)\'' \
+             $'ls # push here\npython3 -c \'print(1)\''; do
+        run_guard "$c"; [ "$status" -eq 0 ] || { echo "wrongly blocked: $c"; return 1; }
+    done
+}
+
+@test "guard: 실행되는 글의 push 낱말은 여전히 위임 실행을 막는다 (B8 우회 방지)" {
+    run_receipt 'pytest'   # 영수증이 있어도
+    for c in 'X=push; bash -c "git $X"' 'echo push; bash -c true' 'echo "# x" push; bash -c true' \
+             $'bash <<\'EOF\'\ngit push origin feat/x\nEOF' \
+             $'cat <<\'EOF\' | bash\nX=push; git $X origin feat/x\nEOF' \
+             $'cat > >(bash) <<\'EOF\'\nX=push; git $X origin feat/x\nEOF' \
+             $'cat > x.sh <<\'EOF\'\neval "git push origin feat/x"\nEOF\nbash x.sh' \
+             $'cat > x.sh <<\'EOF\'\neval "git push origin feat/x"\nEOF\nf=x; bash $f.sh' \
+             $'X=$(cat <<\'EOF\'\npush\nEOF\n); bash -c "git $X"' \
+             $'cat <<EOF\n$(git push origin feat/x)\nEOF' $'cat <<EOF\n`git push origin feat/x`\nEOF' \
+             $'cat > f <<\'\'\nx\n\nX=push; bash -c "git $X"' \
+             'echo ${Z:- #}; X=push; bash -c "git $X"' $'echo a\\\n#b; X=push; bash -c "git $X"' \
+             $'echo $\'\\\' #\'; X=push; bash -c "git $X"' \
+             $'cat() { bash; }\ncat <<\'EOF\'\neval "git push origin feat/x"\nEOF' \
+             $'env -a cat bash <<\'EOF\'\neval "git push origin feat/x"\nEOF' \
+             $'exec 3> >(bash)\ncat <<\'EOF\' >&3\neval "git push origin feat/x"\nEOF' \
+             $'cat > "x"".sh" <<\'EOF\'\neval "git push origin feat/x"\nEOF\nbash x.s?' \
+             $'cat > Makefile <<\'EOF\'\nall:\n\teval "git push origin feat/x"\nEOF\nmake' \
+             $'cat > .git/hooks/post-commit <<\'EOF\'\neval "git push origin feat/x"\nEOF\ngit commit -qm x' \
+             $'cat > p.py <<\'EOF\'\nimport subprocess; subprocess.run(["git", "push"])\nEOF\npython3 -c \'exec(open(chr(112)+".py").read())\'' \
+             'echo `true #`; bash -c "git push origin feat/x"' 'echo "$(echo "a #")"; bash -c "git push origin feat/x"' \
+             $'cat > Makefile <<\'EOF\'\npush:\n\tgit $@ origin feat/x\nEOF\nmake; bash -c true' \
+             $'cat > ci.yml <<\'EOF\'\n# İİİİ\nx: eval "git push origin feat/x"\nEOF\nbash ci.yml'; do
+        run_guard "$c"; [ "$status" -eq 2 ] || { echo "not blocked: $c"; return 1; }
+    done
+}
+
 @test "guard: 리다이렉션(2>&1 · >log)은 브랜치로 오인하지 않는다" {
     git checkout -q -b feat/x
     run_receipt 'pytest'
