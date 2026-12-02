@@ -57,10 +57,41 @@ echo "T6 pending row does not unlock"
 printf '%s\n%s\n' "$LEDGER_HEAD" "$PENDING" > "$R/docs/TEST-LEDGER.md"
 expect "pending row keeps lock" 2 "$(run_hook "$(edit_json Edit "$R/tests/test_auth.py")")"
 
-echo "T7 human-approved row unlocks that file only"
-printf '%s\n%s\n' "$LEDGER_HEAD" "$NEW_ROW" > "$R/docs/TEST-LEDGER.md"
+echo "T7 human-approved row with empty commit unlocks that file only"
+OPEN_ROW='| TC-001-1 | tests/test_auth.py | AC-001 | AC-004 | rewrite | spec change | INTENDED | me | 2026-11-26 |  | TC-004-1 |'
+printf '%s\n%s\n' "$LEDGER_HEAD" "$OPEN_ROW" > "$R/docs/TEST-LEDGER.md"
 expect "approved file editable" 0 "$(run_hook "$(edit_json Edit "$R/tests/test_auth.py")")"
 expect "other locked file still blocked" 2 "$(run_hook "$(edit_json Write "$R/tests/test_new.py")")"
+
+# ledger_edit_json <old row> <new row> -> Edit JSON on the ledger
+ledger_edit_json() {
+  python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[1]+"/docs/TEST-LEDGER.md","old_string":sys.argv[2],"new_string":sys.argv[3]}}))' "$R" "$1" "$2"
+}
+
+echo "T9 agent may fill only the commit cell of an approved row (B5)"
+DONE_ROW='| TC-001-1 | tests/test_auth.py | AC-001 | AC-004 | rewrite | spec change | INTENDED | me | 2026-11-26 | abc1234 | TC-004-1 |'
+expect "commit cell filled with hash allowed" 0 "$(run_hook "$(ledger_edit_json "$OPEN_ROW" "$DONE_ROW")")"
+FORGED='| TC-001-1 | tests/test_auth.py | AC-001 | AC-004 | rewrite | spec change | INTENDED | bot | 2026-11-26 | abc1234 | TC-004-1 |'
+expect "commit fill plus approved_by change blocked" 2 "$(run_hook "$(ledger_edit_json "$OPEN_ROW" "$FORGED")")"
+NOT_HASH='| TC-001-1 | tests/test_auth.py | AC-001 | AC-004 | rewrite | spec change | INTENDED | me | 2026-11-26 | done | TC-004-1 |'
+expect "non-hash commit value blocked" 2 "$(run_hook "$(ledger_edit_json "$OPEN_ROW" "$NOT_HASH")")"
+
+echo "T10 a used approval (commit filled) locks the file again (B3)"
+printf '%s\n%s\n' "$LEDGER_HEAD" "$DONE_ROW" > "$R/docs/TEST-LEDGER.md"
+expect "Edit after commit filled blocked" 2 "$(run_hook "$(edit_json Edit "$R/tests/test_auth.py")")"
+expect "redirect after commit filled blocked" 2 "$(run_hook "$(bash_json "echo x > tests/test_auth.py")")"
+printf '%s\n' "$LEDGER_HEAD" > "$R/docs/TEST-LEDGER.md"
+expect "no row still blocked" 2 "$(run_hook "$(edit_json Edit "$R/tests/test_auth.py")")"
+
+echo "T11 fd redirects are not writes; real write targets still blocked (B4)"
+expect "cat locked 2>&1 allowed" 0 "$(run_hook "$(bash_json "cat tests/test_auth.py 2>&1")")"
+expect "wc locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_json "wc -l tests/test_auth.py 2>&1 | tail -1")")"
+expect "ls ledger 2>&1 allowed" 0 "$(run_hook "$(bash_json "ls docs/TEST-LEDGER.md 2>&1")")"
+expect "pytest locked 2>/dev/null allowed" 0 "$(run_hook "$(bash_json "pytest tests/test_auth.py 2>/dev/null")")"
+expect "echo > locked blocked" 2 "$(run_hook "$(bash_json "echo x > tests/test_auth.py")")"
+expect "cat a > locked 2>&1 blocked" 2 "$(run_hook "$(bash_json "cat src/app.py > tests/test_auth.py 2>&1")")"
+expect "attached redirect >locked blocked" 2 "$(run_hook "$(bash_json "echo x >tests/test_auth.py")")"
+expect "sed -i locked blocked" 2 "$(run_hook "$(bash_json "sed -i s/a/b/ tests/test_auth.py")")"
 
 echo "T8 malformed input"
 printf 'not json' | python3 "$HOOK" >/dev/null 2>&1
