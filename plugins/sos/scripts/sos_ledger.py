@@ -87,6 +87,23 @@ def approved_files(text: str) -> frozenset[str]:
     return frozenset(r.get("file") for r in parse_ledger(text) if r.approved)
 
 
+def open_approved_files(text: str) -> frozenset[str]:
+    """Files with an approved row whose `commit` cell is still empty.
+
+    Filling `commit` marks the approval as used, so the file locks again.
+    """
+    return frozenset(
+        r.get("file")
+        for r in parse_ledger(text)
+        if r.approved and r.get("commit") in EMPTY_CELLS
+    )
+
+
+def approved_rows(text: str) -> tuple[LedgerRow, ...]:
+    """Ledger rows that a human approved."""
+    return tuple(r for r in parse_ledger(text) if r.approved)
+
+
 def approved_row_keys(text: str) -> frozenset[tuple[str, ...]]:
     """Identity of approved rows, used to detect newly added approvals."""
     return frozenset(
