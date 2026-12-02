@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#19** `708cff3` 수정: 되짚기 장치 승인 판정과 읽기 목록 (B1·B2)
+  - "좋아 그런데 테스트도 추가해"처럼 승인 말 옆에 다른 지시가 붙거나 "승인 없이"처럼 부정하는 말이 있으면 풀리지 않는다. "1번 좋아"처럼 선택지 이름은 붙여도 된다
+  - 잠긴 턴에서 `git ls-files`, `git remote -v`·`get-url`, `od`, `awk`(실행·쓰기 없는 프로그램), `claude-promote.py status|unowned` 가 된다. 명령 앞 변수 대입은 `SOS_*`·`LC_*` 같은 안전한 이름만 허용한다
 - **#18** `6cf6fd8` 수정: 파이썬 표준 셋업 직후 첫 커밋이 막힘 (B6·B7·B9)
   - ruff 와 pre-commit 이 sos 가 깐 `.claude`·`.githooks` 를 건너뛴다. bootstrap 은 `src/`·`tests/` 가 없으면 `ruff --fix` 를 건너뛰고, `/sos:setup` 은 import-linter 패키지 이름을 묻는다
   - 이미 깐 저장소는 `pyproject.toml` 의 `[tool.ruff]` 에 `extend-exclude = [".claude", ".githooks"]` 를, `.pre-commit-config.yaml` 맨 위에 `exclude: ^(\.claude|\.githooks)/` 를 직접 넣는다
