@@ -21,7 +21,7 @@ tests/             # bats(표준 검사) + test-*.sh(스킬·훅 검사) — 플
 
 ## 개발 규칙
 
-- **고친 뒤 검사**: `bash scripts/install-dev-tools.sh` 로 도구를 깔고, 변경 후 `bats --jobs 8 tests/*.bats` 와 `tests/test-*.sh` 를 통과시킨다. 전체 bats 는 약 6분이다
+- **고친 뒤 검사**: `bash scripts/install-dev-tools.sh` 로 도구를 깔고, 변경 후 `bats --jobs 8 tests/*.bats` 와 `tests/test-*.sh` 를 통과시킨다. 전체 bats 는 약 6분이다. Gradle·uv 를 쓰는 bats(`enforcement-archunit`·`enforcement-coverage*`)는 `~/.gradle`·`~/.local/share/uv` 에 써야 해서 샌드박스 밖에서 돌린다
 - **테스트의 두 루트**: `tests/helpers.bash` 의 `REPO_ROOT` 는 `plugins/sos/standards`(템플릿), `PROJECT_ROOT` 는 저장소 루트(운영 파일)다. 새 테스트는 대상에 맞는 쪽을 쓴다
 - **이 저장소에는 sos 설정을 깔지 않는다**: `.claude/`·`.githooks/` 를 루트에 두지 않는다. `.github/` 의 협업 파일은 이 저장소용이라 템플릿(`plugins/sos/standards/common/github-templates/`)과 같게 유지한다 — `tests/templates.bats` 의 dogfooding 테스트가 차이를 잡는다
 - **프로그램이 읽는 이름은 유지**: `.dev-standards.manifest`, `dev-standards:issue-gate` 는 이미 표준을 적용한 프로젝트와의 호환을 위해 바꾸지 않는다

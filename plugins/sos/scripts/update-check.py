@@ -86,7 +86,7 @@ def latest_version(data_dir: Path, remote: str) -> Version | None:
 def notice(latest: Version, installed: Version) -> str:
     new, old = ".".join(map(str, latest)), ".".join(map(str, installed))
     context = (
-        f"sos 플러그인의 새 버전 {new} 이 나와 있다. 설치된 버전은 {old} 다. "
+        f"sos 플러그인 새 버전 {new} 이 나왔다(설치된 버전: {old}). "
         "사용자가 /sos:update 로 올릴 수 있고, 올린 뒤에는 /reload-plugins 나 새 세션이 필요하다."
     )
     return json.dumps(

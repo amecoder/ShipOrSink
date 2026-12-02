@@ -37,6 +37,8 @@ setup 0.2.2 v0.2.1 v0.2.2 v0.3.0
 run_check
 expect "exit 0" 0 "$RC"
 if has '"additionalContext"' && has '0.3.0' && has '0.2.2' && has '/sos:update'; then ok "notice names both versions and /sos:update"; else bad "notice missing: $OUT"; fi
+# N1: no particle right after a version number ("0.2.2 다" reads wrong)
+if has '새 버전 0.3.0 이 나왔다(설치된 버전: 0.2.2).'; then ok "notice sentence reads naturally"; else bad "notice sentence: $OUT"; fi
 cleanup
 
 echo "U2 same version is silent"
