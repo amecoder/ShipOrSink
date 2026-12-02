@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#18** `6cf6fd8` 수정: 파이썬 표준 셋업 직후 첫 커밋이 막힘 (B6·B7·B9)
+  - ruff 와 pre-commit 이 sos 가 깐 `.claude`·`.githooks` 를 건너뛴다. bootstrap 은 `src/`·`tests/` 가 없으면 `ruff --fix` 를 건너뛰고, `/sos:setup` 은 import-linter 패키지 이름을 묻는다
+  - 이미 깐 저장소는 `pyproject.toml` 의 `[tool.ruff]` 에 `extend-exclude = [".claude", ".githooks"]` 를, `.pre-commit-config.yaml` 맨 위에 `exclude: ^(\.claude|\.githooks)/` 를 직접 넣는다
 - **#17** `d3e8022` 수정: 테스트 잠금이 다 쓴 승인과 2>&1 에서 잘못 판정 (B3·B4·B5)
   - 승인 줄의 `commit` 칸이 채워지면 그 테스트는 다시 잠긴다. 에이전트는 빈 `commit` 칸에 커밋 해시만 적을 수 있다. `2>&1`·`2>/dev/null` 이 붙은 읽기 명령은 막히지 않는다
 - **#16** `59dfc59` 문서: sos 전체 기능 시험 결과와 수정 계획
