@@ -1069,6 +1069,213 @@ def strip_prefixes(toks: list[str]) -> list[str]:
         toks = nxt
 
 
+# Commands whose heredoc body is only data (copied to stdout or a file, never run).
+HEREDOC_DATA_SINKS = {"cat", "tee"}
+HEREDOC_RE = re.compile(
+    r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|(\\?)([A-Za-z0-9_][\w.-]*))"
+)
+COMMENT_START_PREV = set(" \t;|&()<>")
+# Shell text that makes comment/heredoc parsing uncertain or can route a data
+# body into an executor: parameter expansion, ANSI-C quotes, line joins,
+# function or alias definitions, fd plumbing, process substitution.
+UNCERTAIN_SHELL_RE = re.compile(
+    r"\$\{|\$'|\$\"|\\$|\(\s*\)|(?<![\w-])(function|alias|exec|coproc|mkfifo)(?![\w-])"
+    r"|[<>]&\s*[03-9]|[<>]\(|/dev/fd|/proc/",
+    re.MULTILINE,
+)
+GLOB_CHARS = set("*?[")
+DATA_FILE_EXTS = (".yml", ".yaml")
+KEY_AFTER_RE = re.compile(r"""["']?[ \t]*:""")
+LIST_AFTER_RE = re.compile(r"[ \t]*[,\]]")
+
+
+class _Uncertain(Exception):
+    """Parsing is not sure what runs — search the whole command instead."""
+
+
+def _scan_line(line: str, quote: str) -> tuple[str, str, list[tuple[bool, str, bool]]]:
+    """Drop a trailing # comment outside quotes and find heredoc operators.
+
+    Returns (kept text, quote state at line end, [(strip_tabs, word, quoted)]).
+    """
+    out: list[str] = []
+    docs: list[tuple[bool, str, bool]] = []
+    i, n = 0, len(line)
+    while i < n:
+        c = line[i]
+        if quote == "'":
+            quote = "" if c == "'" else quote
+        elif c == "\\" and i + 1 < n:
+            out.append(line[i : i + 2])
+            i += 2
+            continue
+        elif quote == '"':
+            quote = "" if c == '"' else quote
+        elif c in ("'", '"'):
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1] in COMMENT_START_PREV):
+            if "`" in line or "$(" in line:
+                raise _Uncertain  # quotes inside a substitution are not tracked
+            break  # comment to end of line — never executed
+        elif line.startswith("<<<", i):
+            out.append("<<<")
+            i += 3
+            continue
+        elif line.startswith("<<", i):
+            m = HEREDOC_RE.match(line, i)
+            if not m:
+                raise _Uncertain  # heredoc operator we cannot read
+            word = m.group(2) if m.group(2) is not None else m.group(3)
+            quoted = word is not None or bool(m.group(4))
+            word = word if word is not None else m.group(5)
+            if not word:
+                raise _Uncertain  # <<'' ends at the first empty line
+            docs.append((m.group(1) == "-", word, quoted))
+            out.append(m.group(0))
+            i = m.end()
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), quote, docs
+
+
+def _heredoc_sink(shell_line: str) -> tuple[bool, list[str]]:
+    """Whether the one heredoc on this line feeds plain cat/tee, and the files it writes.
+
+    The command must start with cat or tee itself (no wrapper, no assignment)
+    and its output must not go on to a pipe or another fd.
+    """
+    if shell_line.rstrip().endswith(("|", "&&", "||")) or "`" in shell_line:
+        return False, []
+    if "$(" in shell_line:
+        return False, []
+    segs = split_segments(shell_line)
+    idx = [k for k, (_, s) in enumerate(segs) if "<<" in s.replace("<<<", "")]
+    if len(idx) != 1:
+        return False, []
+    k = idx[0]
+    if k + 1 < len(segs) and segs[k + 1][0] == "|":
+        return False, []
+    raw = tokens_of(segs[k][1])
+    if not raw or raw == ["__UNPARSEABLE__"]:
+        return False, []
+    if basename_cmd(raw[0]) not in HEREDOC_DATA_SINKS:
+        return False, []
+    targets: list[str] = []
+    for j, t in enumerate(raw):
+        m = re.match(r"^\d*(>>|>\||>|&>)(.*)$", t)
+        if m:
+            target = m.group(2) or (raw[j + 1] if j + 1 < len(raw) else "")
+            if not target or target.startswith("&"):
+                return False, []  # >&N — into another fd
+            targets.append(target)
+    if basename_cmd(raw[0]) == "tee":
+        targets.extend(t for t in strip_redirections(raw)[1:] if not t.startswith("-"))
+    # Only YAML files (CI workflows) or the screen: a Makefile, hook or script
+    # whose body says `push:` can still be run by another tool.
+    if not all(t == "/dev/null" or t.lower().endswith(DATA_FILE_EXTS) for t in targets):
+        return False, []
+    return True, targets
+
+
+def _may_run_written_file(shell: str, targets: list[str]) -> bool:
+    """A dropped body may still run: the written file is named again, names are
+    built at run time ($, globs), or something runs a script file or a path."""
+    if "$" in shell or any(c in shell for c in GLOB_CHARS):
+        return True
+    if any(shell.count(os.path.basename(t)) > 1 for t in targets):
+        return True
+    for _, seg in split_segments(shell.replace("\n", " ; ")):
+        toks = strip_redirections(strip_prefixes(tokens_of(seg)))
+        if not toks:
+            continue
+        head = basename_cmd(toks[0])
+        if "/" in toks[0] or head in ("eval", "xargs", "exec"):
+            return True
+        if head in SCRIPT_SHELLS or head in INDIRECT_LANGS:
+            if not any(t in ("-c", "-e") for t in toks[1:]):
+                return True
+    return False
+
+
+def _push_only_as_data_key(text: str) -> bool:
+    """Every push word in the body is a config key (`push:`, `"push":`) or a bare
+    flow-list item (`[push, pull_request]`), not a command or a string argument.
+    A body that names push any other way is searched even when it looks like data:
+    another tool in the command (make, a git hook, `python3 -c 'exec(open(...))'`)
+    could still run it."""
+    low = text.lower()  # match and offsets on one string: lower() can change length
+    for m in PUSH_WORD_RE.finditer(low):
+        before = low[m.start() - 1] if m.start() else ""
+        as_key = KEY_AFTER_RE.match(low, m.end()) and (
+            before in ("", " ", "\t", "\n", '"', "'", "-")
+        )
+        as_list_item = before in ("[", " ", ",", "\n") and LIST_AFTER_RE.match(
+            low, m.end()
+        )
+        if not (as_key or as_list_item):
+            return False
+    return True
+
+
+def _split_executed(command: str) -> str:
+    lines = command.replace("\r", "").split("\n")
+    shell_parts: list[str] = []
+    raw_shell: list[str] = []
+    dropped: list[tuple[str, list[str]]] = []  # (body, written files)
+    quote = ""
+    i = 0
+    while i < len(lines):
+        raw_shell.append(lines[i])
+        kept, quote, docs = _scan_line(lines[i], quote)
+        shell_parts.append(kept)
+        i += 1
+        if docs and quote:
+            raise _Uncertain
+        if not docs:
+            continue
+        is_sink, targets = _heredoc_sink(kept)
+        for strip_tabs, word, quoted in docs:
+            body: list[str] = []
+            closed = False
+            while i < len(lines):
+                ln = lines[i]
+                i += 1
+                if (ln.lstrip("\t") if strip_tabs else ln) == word:
+                    closed = True
+                    break
+                body.append(ln)
+            if not closed:
+                raise _Uncertain
+            text = "\n".join(body)
+            runs_inside = not quoted and ("$" in text or "`" in text)
+            if is_sink and not runs_inside and _push_only_as_data_key(text):
+                dropped.append((text, targets))
+            else:
+                shell_parts.append(text)
+    if quote or UNCERTAIN_SHELL_RE.search("\n".join(raw_shell)):
+        raise _Uncertain
+    shell = "\n".join(shell_parts)
+    for text, targets in dropped:
+        if PUSH_WORD_RE.search(text.lower()) and _may_run_written_file(shell, targets):
+            shell += "\n" + text
+    return shell
+
+
+def executed_text(command: str) -> str:
+    """The command with text the shell never runs removed: # comments and the
+    bodies of heredocs that only feed cat/tee. Used to look for push words, so
+    `cat > ci.yml <<'EOF'` with `on: push:` does not taint an unrelated `python3 -c`.
+
+    Anything uncertain returns the whole command — removing text can only open
+    the guard, so it is done only when the parse is sure.
+    """
+    try:
+        return _split_executed(command)
+    except _Uncertain:
+        return command
+
+
 def analyze_guard(
     data: dict[str, Any],
     depth: int = 0,
@@ -1095,9 +1302,10 @@ def analyze_guard(
     if is_compound(joined):
         flags.add("COMPOUND")
     base_dir = cwd or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    lowered = joined.lower()
     # 'pre-push' · 'pushed' 같은 파일명·단어는 제외 — push 가 독립 단어로 나올 때만 (하이픈도 경계로 보지 않는다)
-    has_push_word = bool(PUSH_WORD_RE.search(lowered))
+    # 맨 위 명령은 실행되지 않는 글(주석 · cat/tee 로 가는 여기 문서 본문)을 빼고 찾는다
+    searched = executed_text(command) if depth == 0 else joined
+    has_push_word = bool(PUSH_WORD_RE.search(searched.lower()))
     if depth == 0 and ("$(" in command or "`" in command) and has_push_word:
         flags.add("INDIRECT")
 
