@@ -40,7 +40,7 @@ SKIP = "확인 생략"
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
 # The same markers when the reply is written in English, matched without case.
-EN_MARKERS = ("i understand", "i understood", "my recommendation is", "recommended:", "shall i proceed")
+EN_MARKERS = re.compile(r"\b(?:i understand|i understood|my recommendation is|recommended:|shall i proceed)", re.I)
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 APPROVAL = re.compile(r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)")
 NEGATION = re.compile(r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소")
@@ -216,7 +216,7 @@ def decide(prompt: str, transcript: str, custom: list[list[str]]) -> tuple[str, 
     if kind != "all":
         return "locked", "mixed" if kind == "mixed" else "new-prompt"
     reply = last_reply(transcript)
-    if any(marker in reply for marker in MARKERS) or any(m in reply.lower() for m in EN_MARKERS):
+    if any(marker in reply for marker in MARKERS) or EN_MARKERS.search(reply):
         return "unlocked", "approved"
     return "locked", "no-marker"
 
@@ -296,7 +296,7 @@ def short_flag(arg: str, letters: str) -> bool:
 
 def git_reads(args: list[str]) -> bool:
     rest = list(args)
-    while rest and (rest[0] in ("-C", "--no-pager", *GIT_LOCATION) or rest[0].startswith(GIT_LOCATION)):
+    while rest and (rest[0] in ("-C", "--no-pager", *GIT_LOCATION) or rest[0].split("=", 1)[0] in GIT_LOCATION):
         rest = rest[2:] if rest[0] in ("-C", *GIT_LOCATION) else rest[1:]
     if not rest:
         return False

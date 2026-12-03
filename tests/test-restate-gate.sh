@@ -504,6 +504,7 @@ gh issue view 3
 gh issue list
 gh run view 123 --log
 gh run list
+git rev-parse --git-path hooks/x
 EOF
 while IFS= read -r c; do [ -n "$c" ] && expect_bash g23 deny "$c"; done <<'EOF'
 python3 --version > v.txt
@@ -523,6 +524,9 @@ gh issue create --title x
 gh run rerun 123
 gh run cancel 123
 test -x a > b
+git --git-dir=.git --work-tree=. checkout main
+git --git-dir
+git --git-dirx=.git log
 EOF
 
 echo "[S7] 0.4.2 C4: 영어로 쓴 답의 되짚기·추천·진행 질문도 승인을 구하는 표식이다"
@@ -536,6 +540,10 @@ prompt s7b "응" "$R/en-understood.jsonl"; expect_state s7b unlocked "소문자 
 prompt s7c "응" "$R/en-bundle.jsonl"; expect_state s7c unlocked "\"My recommendation is\" 뒤 \"응\" 은 풀림"
 prompt s7d "응" "$R/en-grill.jsonl"; expect_state s7d unlocked "\"Recommended:\" 뒤 \"응\" 은 풀림"
 prompt s7e "응" "$R/en-report.jsonl"; expect_state s7e locked "표식 없는 영어 보고 뒤 \"응\" 은 잠김"
+mk_transcript "$R/en-upper.jsonl" "I UNDERSTAND. SHALL I PROCEED?"
+mk_transcript "$R/en-inside.jsonl" "Ohi understand-ish note: tests pass."
+prompt s7g "응" "$R/en-upper.jsonl"; expect_state s7g unlocked "대문자 영어 표식 뒤 \"응\" 은 풀림"
+prompt s7h "응" "$R/en-inside.jsonl"; expect_state s7h locked "낱말 속 \"hi understand\" 는 표식이 아님"
 prompt s7f "다른 거 해 줘" "$R/report.jsonl"
 printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("My recommendation is")' >/dev/null 2>&1 \
   && ok "잠김 안내가 영어 표식을 적는다" || bad "잠김 안내에 영어 표식 없음" "$OUT"
