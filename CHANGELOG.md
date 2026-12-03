@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#26** `2135aad` 수정: 되짚기 장치의 읽기 명령과 영어 표식 (C3·C4)
+  - 잠긴 턴에서 `test`·`[`, 도구의 `--version`, `git --git-dir=… ls-tree`·`rev-parse`, `gh release|issue|run` 의 `view|list` 가 된다
+  - 직전 답에 "I understand"·"My recommendation is"·"Recommended:"·"Shall I proceed" 가 있으면 다음 승인을 받는다
 - **#25** `02ab54f` 수정: 잠금 훅이 상대 경로를 셸 폴더 기준으로 읽기 (C1·C2)
   - 테스트 잠금 훅이 명령 속 상대 경로를 셸의 현재 폴더 기준으로 읽는다. 앱이 하위 폴더에 있는 저장소에서 하위 폴더의 `docs/TEST-LEDGER.md` 를 sos 장부로 막던 일과 `../tests/…` 를 놓치던 일이 없어진다
   - 명령 안의 `cd`·서브셸·`git -C`·`env -C` 를 따라가고, 따라가지 못하면 이전처럼 저장소 맨 위 기준도 본다. 계획 `docs/plans/2026-12-03_sos-0.4.2-계획.md`
