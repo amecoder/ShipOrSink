@@ -39,10 +39,10 @@ j_actionlint() {
 }
 
 j_python() {
-    local targets=(plugins/sos/standards/common/hooks/hooklib.py)
+    local targets=(plugins/sos/standards/common/hooks/hooklib.py plugins/sos/hooks/*.py plugins/sos/scripts/*.py)
     uvx "ruff==$RUFF_VERSION" check "${targets[@]}" &&
         uvx "ruff==$RUFF_VERSION" format --check "${targets[@]}" &&
-        uvx "mypy==$MYPY_VERSION" --strict --python-version 3.12 "${targets[@]}"
+        MYPYPATH=plugins/sos/scripts uvx "mypy==$MYPY_VERSION" --strict --python-version 3.12 "${targets[@]}"
 }
 
 j_zizmor() {

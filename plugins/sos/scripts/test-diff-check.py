@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-"""sos:ship gate — reject test weakening since <base> without ledger approval.
-
-Usage (from the repo root): test-diff-check.py <base-ref>
-
-Findings per test file, compared as <base>...HEAD:
-  deleted     the test file was removed
-  skip        an added line introduces a skip/xfail/disable marker
-  asserts     fewer assertion lines than before
-Each finding passes only if docs/TEST-LEDGER.md (read from the working tree,
-not from HEAD) has a human-approved row for that file. Exit 0 = clean, 1 = blocked, 2 = error.
-"""
+# sos:ship gate — reject test weakening since <base> without ledger approval.
+#
+# Usage (from the repo root): test-diff-check.py <base-ref>
+#
+# Findings per test file, compared as <base>...HEAD:
+#   deleted     the test file was removed
+#   skip        an added line introduces a skip/xfail/disable marker
+#   asserts     fewer assertion lines than before
+# Each finding passes only if docs/TEST-LEDGER.md (read from the working tree,
+# not from HEAD) has a human-approved row for that file. Exit 0 = clean, 1 = blocked, 2 = error.
 
 import re
 import sys
@@ -44,8 +43,16 @@ def file_findings(root: Path, base: str, rel: str, status: str) -> list[str]:
     if status.startswith("D"):
         return ["deleted"]
     diff = git(root, "diff", "-U0", f"{base}...HEAD", "--", rel) or ""
-    added = [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
-    removed = [ln[1:] for ln in diff.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    added = [
+        ln[1:]
+        for ln in diff.splitlines()
+        if ln.startswith("+") and not ln.startswith("+++")
+    ]
+    removed = [
+        ln[1:]
+        for ln in diff.splitlines()
+        if ln.startswith("-") and not ln.startswith("---")
+    ]
     found: list[str] = []
     if any(SKIP_RE.search(ln) for ln in added):
         found.append("skip")
@@ -75,7 +82,11 @@ def main(argv: list[str]) -> int:
         print("git diff failed", file=sys.stderr)
         return 2
     ledger = root / LEDGER_REL
-    allowed = approved_files(ledger.read_text(encoding="utf-8")) if ledger.is_file() else frozenset()
+    allowed = (
+        approved_files(ledger.read_text(encoding="utf-8"))
+        if ledger.is_file()
+        else frozenset()
+    )
 
     blocked: list[str] = []
     checked = 0

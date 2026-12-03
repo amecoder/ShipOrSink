@@ -145,12 +145,13 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install --quiet "ruff==${RUFF_VERSION}" "mypy==${MYPY_VERSION}"
 
-      # 배포용 템플릿(python/·*/templates/)은 대상이 아니다 — 사용자 프로젝트에 훅으로 깔리는 hooklib.py 만 본다
+      # 배포용 템플릿(python/·*/templates/)은 대상이 아니다 — 사용자 프로젝트에 깔리는 hooklib.py 와 플러그인 훅·스크립트를 본다
       - name: ruff check · ruff format --check · mypy --strict
         run: |
           export PATH="$RUNNER_TEMP/py/bin:$PATH"
           python3 --version
-          targets=(plugins/sos/standards/common/hooks/hooklib.py)
+          targets=(plugins/sos/standards/common/hooks/hooklib.py plugins/sos/hooks/*.py plugins/sos/scripts/*.py)
+          export MYPYPATH=plugins/sos/scripts   # 훅이 sys.path 로 불러오는 sos_ledger 를 mypy 도 찾게
           ruff check "${targets[@]}"
           ruff format --check "${targets[@]}"
           mypy --strict --python-version 3.12 "${targets[@]}"   # 러너(ubuntu-latest) 기준 — 로컬 버전과 무관하게 같은 판정

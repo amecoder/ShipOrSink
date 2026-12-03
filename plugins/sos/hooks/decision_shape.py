@@ -8,14 +8,18 @@ sub-heading follows the block, the model is told before its next reply. The prev
 Off unless the user turned on the plugin option `decision_shape` (decision-shape.sh checks it).
 Fails open: any error ends with exit 0 and no output.
 """
+
 from __future__ import annotations
 
 import json
 import os
 import re
 import sys
+from typing import Any
 
-TAIL_BYTES = 4 * 1024 * 1024  # transcripts reach tens of MB; the last reply is near the end
+TAIL_BYTES = (
+    4 * 1024 * 1024
+)  # transcripts reach tens of MB; the last reply is near the end
 MIN_REPLY_CHARS = 40
 HANGUL = re.compile(r"[가-힣]")
 # Output-style lines that are short by design; the open-tasks list may say "정해 줘" without asking.
@@ -30,7 +34,12 @@ GRILL_ANSWER = re.compile(r"^\s*추천:", re.M)
 DECISION_PARTS = (
     ("선택지 목록", re.compile(r"고를 수 있는|선택지는"), 2, ()),
     ("추천과 사유", re.compile(r"추천은"), 1, ()),
-    ("다른 선택지의 장단점", re.compile(r"다른 (?:걸|것을|선택지를|대안을) 고르면"), 1, ("장점", "단점")),
+    (
+        "다른 선택지의 장단점",
+        re.compile(r"다른 (?:걸|것을|선택지를|대안을) 고르면"),
+        1,
+        ("장점", "단점"),
+    ),
 )
 # The block ends the reply: after it only the status line and the open-tasks list follow.
 SUBHEAD = re.compile(r"^\s*\*\*[^*\n]+\*\*\s*$")
@@ -53,7 +62,11 @@ def last_reply(transcript: str) -> str:
         if not isinstance(entry, dict) or entry.get("type") != "assistant":
             continue
         msg = entry.get("message") or {}
-        parts = [c.get("text", "") for c in msg.get("content") or [] if isinstance(c, dict) and c.get("type") == "text"]
+        parts = [
+            c.get("text", "")
+            for c in msg.get("content") or []
+            if isinstance(c, dict) and c.get("type") == "text"
+        ]
         if not any(p.strip() for p in parts):
             continue
         mid = msg.get("id") or str(len(order))
@@ -82,7 +95,7 @@ def prose_only(text: str) -> str:
 
 def bullets_after(lines: list[str], start: int) -> list[str]:
     items: list[str] = []
-    for line in lines[start + 1:]:
+    for line in lines[start + 1 :]:
         if not line.strip():
             if items:
                 break
@@ -100,7 +113,7 @@ def subhead_after_block(lines: list[str]) -> str | None:
     if last is None:
         return None
     fenced = False
-    for line in lines[last + 1:]:
+    for line in lines[last + 1 :]:
         if FENCE.match(line):
             fenced = not fenced
         elif not fenced and SUBHEAD.match(line):
@@ -108,31 +121,45 @@ def subhead_after_block(lines: list[str]) -> str | None:
     return None
 
 
-def decision_shape(text: str) -> list[dict]:
+def decision_shape(text: str) -> list[dict[str, Any]]:
     lines = text.splitlines()
     ask = next((line.strip() for line in lines if DECISION_ASK.search(line)), None)
     if ask is None or len(GRILL_ANSWER.findall(text)) >= 2:
         return []
     missing = []
     for name, lead, need, words in DECISION_PARTS:
-        lists = ["\n".join(bullets_after(lines, i)) for i, line in enumerate(lines) if lead.search(line)]
-        if not any(found.count("\n") + 1 >= need and found and all(w in found for w in words) for found in lists):
+        lists = [
+            "\n".join(bullets_after(lines, i))
+            for i, line in enumerate(lines)
+            if lead.search(line)
+        ]
+        if not any(
+            found.count("\n") + 1 >= need and found and all(w in found for w in words)
+            for found in lists
+        ):
             missing.append(name)
     if missing:
-        why = (f"사용자에게 정해 달라는 답인데 {', '.join(missing)}이 없다. 답의 끝에 출력 스타일 "
-               "「정할 것을 물을 때」 묶음을 그 순서대로 쓴다")
+        why = (
+            f"사용자에게 정해 달라는 답인데 {', '.join(missing)}이 없다. 답의 끝에 출력 스타일 "
+            "「정할 것을 물을 때」 묶음을 그 순서대로 쓴다"
+        )
         return [{"rule": "decisionShape", "quote": ask, "why": why}]
     tail = subhead_after_block(lines)
     if tail is None:
         return []
-    why = ("정할 것 묶음 뒤에 소제목 절이 있다. 묶음으로 답을 끝내고 뒤에는 상태 줄과 열린 작업만 둔다. "
-           "고르는 데 필요한 이유는 추천 사유에 넣고 그 밖의 배경은 다음 답으로 미룬다")
+    why = (
+        "정할 것 묶음 뒤에 소제목 절이 있다. 묶음으로 답을 끝내고 뒤에는 상태 줄과 열린 작업만 둔다. "
+        "고르는 데 필요한 이유는 추천 사유에 넣고 그 밖의 배경은 다음 답으로 미룬다"
+    )
     return [{"rule": "decisionTail", "quote": tail, "why": why}]
 
 
 def main() -> None:
     payload = json.load(sys.stdin)
-    if not isinstance(payload, dict) or payload.get("hook_event_name") != "UserPromptSubmit":
+    if (
+        not isinstance(payload, dict)
+        or payload.get("hook_event_name") != "UserPromptSubmit"
+    ):
         return
     transcript = payload.get("transcript_path")
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
@@ -144,8 +171,16 @@ def main() -> None:
     if not findings:
         return
     head = "[sos 묶음 모양 검사] 직전 답에서 찾은 것이다. 직전 답은 다시 쓰지 않고, 이번 답에서 같은 모양을 피한다."
-    body = "\n".join(f"- [{f['rule']}] {' '.join(f['quote'].split())[:80]} — {f['why']}" for f in findings)
-    out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": head + "\n" + body}}
+    body = "\n".join(
+        f"- [{f['rule']}] {' '.join(f['quote'].split())[:80]} — {f['why']}"
+        for f in findings
+    )
+    out = {
+        "hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": head + "\n" + body,
+        }
+    }
     sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
 

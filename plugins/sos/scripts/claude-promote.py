@@ -24,6 +24,7 @@ Commands:
 Exit 2: missing SOS_PROMOTE_REPO or a broken catalog. Exit 3: the remote could not be fetched.
 Skill: skills/claude-promote/SKILL.md · Test: tests/test-claude-promote.sh
 """
+
 from __future__ import annotations
 
 import json
@@ -32,6 +33,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from typing import Any
 
 REF = "main"
 CATALOG = "sos-promote.toml"
@@ -55,8 +57,10 @@ class Repo:
     def __init__(self, git_dir: str) -> None:
         self.git_dir = git_dir
 
-    def run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-        r = subprocess.run(["git", f"--git-dir={self.git_dir}", *args], capture_output=True, text=True)
+    def run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        r = subprocess.run(
+            ["git", f"--git-dir={self.git_dir}", *args], capture_output=True, text=True
+        )
         if check and r.returncode != 0:
             raise CatalogError(f"git {' '.join(args)}: {r.stderr.strip()}")
         return r
@@ -71,7 +75,9 @@ def remote_url(repo: str) -> str:
 
 
 def cache_dir(repo: str) -> str:
-    base = os.environ.get("SOS_PROMOTE_CACHE") or os.path.expanduser("~/.cache/sos/promote")
+    base = os.environ.get("SOS_PROMOTE_CACHE") or os.path.expanduser(
+        "~/.cache/sos/promote"
+    )
     return os.path.join(base, re.sub(r"[^\w.-]+", "_", repo.strip("/")) + ".git")
 
 
@@ -80,13 +86,28 @@ def fetch(repo: str) -> Repo:
     url, path = remote_url(repo), cache_dir(repo)
     if not os.path.isdir(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        r = subprocess.run(["git", "init", "-q", "--bare", path], capture_output=True, text=True)
+        r = subprocess.run(
+            ["git", "init", "-q", "--bare", path], capture_output=True, text=True
+        )
         if r.returncode != 0:
             raise FetchError(f"캐시를 만들지 못했다: {r.stderr.strip()}")
-    r = subprocess.run(["git", f"--git-dir={path}", "fetch", "-q", "--prune", url, f"+refs/heads/{REF}:refs/heads/{REF}"],
-                       capture_output=True, text=True)
+    r = subprocess.run(
+        [
+            "git",
+            f"--git-dir={path}",
+            "fetch",
+            "-q",
+            "--prune",
+            url,
+            f"+refs/heads/{REF}:refs/heads/{REF}",
+        ],
+        capture_output=True,
+        text=True,
+    )
     if r.returncode != 0:
-        raise FetchError(f"{url} 의 {REF} 를 받지 못했다: {r.stderr.strip() or 'git fetch 실패'}")
+        raise FetchError(
+            f"{url} 의 {REF} 를 받지 못했다: {r.stderr.strip() or 'git fetch 실패'}"
+        )
     return Repo(path)
 
 
@@ -95,9 +116,9 @@ def parse_piece(piece: str) -> tuple[str, str, str]:
     if "::" in piece:
         path, sel = piece.split("::", 1)
         if sel.startswith("hooks~"):
-            return path, "hooks", sel[len("hooks~"):]
+            return path, "hooks", sel[len("hooks~") :]
         if sel.startswith("key="):
-            return path, "key", sel[len("key="):]
+            return path, "key", sel[len("key=") :]
         raise CatalogError(f"모르는 선택자: {piece}")
     if "#" in piece:
         path, heading = piece.split("#", 1)
@@ -111,7 +132,7 @@ def section(text: str, prefix: str) -> str | None:
         m = HEADING.match(line)
         if m and m.group(2).startswith(prefix):
             level, body = len(m.group(1)), [line]
-            for nxt in lines[i + 1:]:
+            for nxt in lines[i + 1 :]:
                 h = HEADING.match(nxt)
                 if h and len(h.group(1)) <= level:
                     break
@@ -136,14 +157,22 @@ def key_value(text: str, dotted: str) -> str | None:
     value = json.loads(text)
     for part in dotted.split("."):
         value = value.get(part) if isinstance(value, dict) else None
-    return None if value is None else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return (
+        None if value is None else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    )
 
 
 def extract(repo: Repo, rev: str, piece: str) -> str | None:
     """Content of one piece at a revision; None when the file, directory, heading or entry is not there."""
     path, kind, arg = parse_piece(piece)
     if kind == "dir":
-        names = [n for n in repo.run("ls-tree", "-r", "--name-only", rev, "--", path).stdout.split() if not SKIP.search(n)]
+        names = [
+            n
+            for n in repo.run(
+                "ls-tree", "-r", "--name-only", rev, "--", path
+            ).stdout.split()
+            if not SKIP.search(n)
+        ]
         return "\n".join(f"{n}\n{repo.show(rev, n)}" for n in names) if names else None
     text = repo.show(rev, path)
     if text is None:
@@ -157,19 +186,23 @@ def extract(repo: Repo, rev: str, piece: str) -> str | None:
     return text
 
 
-def changed_commits(repo: Repo, feature: dict) -> int:
+def changed_commits(repo: Repo, feature: dict[str, Any]) -> int:
     """Commits after `synced` (up to main) that changed at least one piece of the feature."""
     paths = sorted({parse_piece(p)[0] for p in feature["pieces"]})
-    revs = repo.run("rev-list", "--reverse", f"{feature['synced']}..{REF}", "--", *paths).stdout.split()
+    revs = repo.run(
+        "rev-list", "--reverse", f"{feature['synced']}..{REF}", "--", *paths
+    ).stdout.split()
     count = 0
     for rev in revs:
         parent = repo.run("rev-parse", f"{rev}^").stdout.strip()
-        if any(extract(repo, rev, p) != extract(repo, parent, p) for p in feature["pieces"]):
+        if any(
+            extract(repo, rev, p) != extract(repo, parent, p) for p in feature["pieces"]
+        ):
             count += 1
     return count
 
 
-def load(repo: Repo) -> tuple[dict, list[dict]]:
+def load(repo: Repo) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     text = repo.show(REF, CATALOG)
     if text is None:
         raise CatalogError(f"{REF} 에 {CATALOG} 가 없다")
@@ -185,7 +218,9 @@ def load(repo: Repo) -> tuple[dict, list[dict]]:
             raise CatalogError(f"{fid}: id 가 두 번 나온다")
         seen.add(fid)
         if f.get("state") not in STATES:
-            raise CatalogError(f"{fid}: 상태 '{f.get('state')}' 는 {', '.join(STATES)} 가운데 하나가 아니다")
+            raise CatalogError(
+                f"{fid}: 상태 '{f.get('state')}' 는 {', '.join(STATES)} 가운데 하나가 아니다"
+            )
         if not f.get("pieces"):
             raise CatalogError(f"{fid}: pieces 가 비어 있다")
         if f["state"] == "승격됨" and not f.get("synced"):
@@ -196,7 +231,7 @@ def load(repo: Repo) -> tuple[dict, list[dict]]:
     return data.get("meta") or {}, features
 
 
-def status(repo: Repo, features: list[dict]) -> None:
+def status(repo: Repo, features: list[dict[str, Any]]) -> None:
     print("| id | 기능 | 상태 | sos 위치 | 반영 뒤 |")
     print("|---|---|---|---|---|")
     for f in features:
@@ -205,15 +240,28 @@ def status(repo: Repo, features: list[dict]) -> None:
             since = "최신" if n == 0 else f"{n}커밋"
         else:
             since = "—"
-        print(f"| {f['id']} | {f.get('name', '')} | {f['state']} | {f.get('sos', '') or '—'} | {since} |")
+        print(
+            f"| {f['id']} | {f.get('name', '')} | {f['state']} | {f.get('sos', '') or '—'} | {since} |"
+        )
 
 
-def unowned(repo: Repo, meta: dict, features: list[dict], strict: bool) -> int:
+def unowned(
+    repo: Repo, meta: dict[str, Any], features: list[dict[str, Any]], strict: bool
+) -> int:
     roots = meta.get("roots") or []
-    files = [x for x in repo.run("ls-tree", "-r", "--name-only", REF, "--", *roots).stdout.splitlines()
-             if not SKIP.search(x)]
+    files = [
+        x
+        for x in repo.run(
+            "ls-tree", "-r", "--name-only", REF, "--", *roots
+        ).stdout.splitlines()
+        if not SKIP.search(x)
+    ]
     covered = [parse_piece(p)[0] for f in features for p in f["pieces"]]
-    left = [x for x in files if not any(x == c or (c.endswith("/") and x.startswith(c)) for c in covered)]
+    left = [
+        x
+        for x in files
+        if not any(x == c or (c.endswith("/") and x.startswith(c)) for c in covered)
+    ]
     for x in left:
         print(f"미분류: {x}")
     print(f"미분류 {len(left)}개 (검사한 파일 {len(files)}개)")
@@ -227,8 +275,11 @@ def main(argv: list[str]) -> int:
         return 2
     repo_name = os.environ.get("SOS_PROMOTE_REPO", "").strip()
     if not repo_name:
-        print("SOS_PROMOTE_REPO 가 없다. 개인 설정 저장소를 settings.json 의 env 에 "
-              '"SOS_PROMOTE_REPO": "<owner>/<repo>" 로 적는다', file=sys.stderr)
+        print(
+            "SOS_PROMOTE_REPO 가 없다. 개인 설정 저장소를 settings.json 의 env 에 "
+            '"SOS_PROMOTE_REPO": "<owner>/<repo>" 로 적는다',
+            file=sys.stderr,
+        )
         return 2
     repo = fetch(repo_name)
     head = repo.run("rev-parse", "--short", REF).stdout.strip()
