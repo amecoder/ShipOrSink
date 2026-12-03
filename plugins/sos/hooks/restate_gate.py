@@ -46,6 +46,21 @@ EN_MARKERS = re.compile(
     r"\b(?:i understand|i understood|my recommendation is|recommended:|shall i proceed)",
     re.I,
 )
+# Markers count only where an approval request sits: the first HEAD_LINES lines (a restatement opens
+# the reply), the last TAIL_LINES lines (a decision block or "진행할까?" closes it), and open-task lines
+# still waiting for a decision. A marker in the middle of a long report, or on any other open-task line,
+# does not ask for approval. Lines are counted without blank lines and without the open-task list.
+HEAD_LINES = 10
+TAIL_LINES = 20
+WAITING = "결정 대기"
+# The list head is a line of its own: "열린 작업 (이 세션)", "열린 작업: 없음", "Open tasks (this session)",
+# matched after dropping markdown emphasis and a heading mark ("**열린 작업** (이 세션)", "## 열린 작업").
+OPEN_TASKS = re.compile(
+    r"^(?:#+\s*)?(?:열린 작업|open tasks)\s*(?:\([^)]*\)|:\s*(?:없음|none)?)?\.?$", re.I
+)
+EMPHASIS = re.compile(r"[*_]")
+# Lines of the list under the head: blank, indented, numbered or bulleted.
+LIST_ITEM = re.compile(r"^(?:\s*$|\s+\S|\s*(?:\d+[.)]|[-*•])\s)")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 APPROVAL = re.compile(
     r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)"
@@ -232,7 +247,7 @@ LOCKED_NOTICE = (
     "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
     "나머지 도구는 막힌다. 바꾸는 일이 필요하면 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
     '그 답에 되짚는 문장("이해한"·"이해했어"), 정할 것 묶음의 "내 추천은", 번호 질문의 "추천:", "진행할까" 가운데 '
-    '하나가 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
+    '하나가 답 앞 10줄이나 끝 20줄(열린 작업 목록은 빼고 세며, 목록에서는 "결정 대기" 줄만 본다) 안에 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
     '"Shall I proceed"). 사용자가 {words} 로 답하면 풀린다. '
     '승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 "이해한 대로 진행할까?"라고 묻는다. '
     "바꾸는 것이 없는 질문과 조회에는 바로 답한다."
@@ -291,6 +306,29 @@ def last_reply(transcript: str) -> str:
             last_id, texts = mid, []
         texts = [*texts, *parts]
     return "".join(texts)
+
+
+def marker_zone(reply: str) -> str:
+    """The parts of the reply where an approval marker counts (see HEAD_LINES)."""
+    body: list[str] = []
+    waiting: list[str] = []
+    in_list = False
+    for line in reply.splitlines():
+        if OPEN_TASKS.match(EMPHASIS.sub("", line).strip()):
+            in_list = True
+            continue
+        if in_list and LIST_ITEM.match(line):
+            waiting = [*waiting, line] if WAITING in line else waiting
+            continue
+        in_list = False
+        body = [*body, line]
+    lines = [line for line in body if line.strip()]
+    return "\n".join(lines[:HEAD_LINES] + lines[HEAD_LINES:][-TAIL_LINES:] + waiting)
+
+
+def asks_approval(reply: str) -> bool:
+    zone = marker_zone(reply)
+    return any(marker in zone for marker in MARKERS) or bool(EN_MARKERS.search(zone))
 
 
 def tokens_of(text: str) -> list[str]:
@@ -369,8 +407,7 @@ def decide(
     kind = approval(prompt, custom)
     if kind != "all":
         return "locked", "mixed" if kind == "mixed" else "new-prompt"
-    reply = last_reply(transcript)
-    if any(marker in reply for marker in MARKERS) or EN_MARKERS.search(reply):
+    if asks_approval(last_reply(transcript)):
         return "unlocked", "approved"
     return "locked", "no-marker"
 
