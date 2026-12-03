@@ -9,6 +9,8 @@
 
 ## 0.4.2 (2026-12-03)
 
+- **#27** `10a3843` 빌드: sos 0.4.2 릴리스
+  - `plugin.json` 0.4.2. 태그 `v0.4.2` 와 GitHub 릴리스는 따로 승인받아 만든다
 - **#26** `2135aad` 수정: 되짚기 장치의 읽기 명령과 영어 표식 (C3·C4)
   - 잠긴 턴에서 `test`·`[`, 도구의 `--version`, `git --git-dir=… ls-tree`·`rev-parse`, `gh release|issue|run` 의 `view|list` 가 된다
   - 직전 답에 "I understand"·"My recommendation is"·"Recommended:"·"Shall I proceed" 가 있으면 다음 승인을 받는다
