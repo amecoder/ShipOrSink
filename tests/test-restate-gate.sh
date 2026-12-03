@@ -548,4 +548,92 @@ prompt s7f "다른 거 해 줘" "$R/report.jsonl"
 printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("My recommendation is")' >/dev/null 2>&1 \
   && ok "잠김 안내가 영어 표식을 적는다" || bad "잠김 안내에 영어 표식 없음" "$OUT"
 
+echo "[S8] 0.4.3 D2: 표식은 답 앞 10줄과 끝 20줄, 열린 작업의 결정 대기 줄에서만 찾는다 (빈 줄·목록은 세지 않음)"
+# N report lines, each without a marker. Args: count
+filler() { local i; for i in $(seq 1 "$1"); do printf '확인한 내용 %s 번째 줄이야.\n\n' "$i"; done; }
+OPEN=$'---\n\n열린 작업 (이 세션)\n  1. 이해한 대로 고치기 (진행 중)\n  2. 내 추천은 나중에 정하기 (자기야)\n  3. 추천: 문서 정리 (예정)'
+mk_transcript "$R/d2-mid.jsonl" "$(filler 10)
+이해한 대로 고칠게.
+$(filler 20)"
+mk_transcript "$R/d2-mid-tail.jsonl" "$(filler 10)
+이해한 대로 고칠게.
+$(filler 19)"
+mk_transcript "$R/d2-head10.jsonl" "$(filler 9)
+이해한 대로 고칠게.
+$(filler 25)"
+mk_transcript "$R/d2-restate-top.jsonl" "**이렇게 이해했어**
+$(filler 40)
+$OPEN"
+mk_transcript "$R/d2-waiting.jsonl" "$(filler 40)
+$OPEN
+  4. 새 결함을 0.4.1 에 넣을지. 추천: 0.4.2 로 미루기 (결정 대기)"
+mk_transcript "$R/d2-open.jsonl" "$REPORT
+$OPEN"
+mk_transcript "$R/d2-tail-open.jsonl" "$(filler 30)
+$BUNDLE
+
+상태: 커밋 ✗ (승인 전)
+
+$OPEN
+  4. 하나 더
+  5. 또 하나
+  6. 마지막"
+mk_transcript "$R/d2-open-colon.jsonl" "$(filler 25)
+HANDOFF 를 고칠게. 진행할까?
+
+열린 작업: 없음"
+mk_transcript "$R/d2-en-open.jsonl" "$(filler 25)
+Shall I proceed?
+
+Open tasks (this session)
+  1. fix it"
+mk_transcript "$R/d2-en-open-only.jsonl" "I fixed it.
+
+Open tasks (this session)
+  1. My recommendation is to wait (pending)"
+mk_transcript "$R/d2-mid-open.jsonl" "열린 작업 (이 세션) 을 정리했어.
+$(filler 3)
+진행할까?"
+prompt s8a "응" "$R/d2-mid.jsonl";       expect_state s8a locked "표식이 앞 11번째·끝 21번째 줄에만 있으면 잠김"
+prompt s8b "응" "$R/d2-mid-tail.jsonl";  expect_state s8b unlocked "표식이 끝에서 20번째 줄에 있으면 풀림"
+prompt s8q "응" "$R/d2-head10.jsonl";    expect_state s8q unlocked "표식이 앞에서 10번째 줄에 있으면 풀림"
+prompt s8r "응" "$R/d2-restate-top.jsonl"; expect_state s8r unlocked "맨 위 되짚기 뒤 긴 본문과 목록이 와도 풀림"
+prompt s8c "응" "$R/d2-open.jsonl";      expect_state s8c locked "표식이 결정 대기 아닌 열린 작업 줄에만 있으면 잠김"
+prompt s8s "응" "$R/d2-waiting.jsonl";   expect_state s8s unlocked "열린 작업의 결정 대기 줄의 \"추천:\" 은 표식"
+prompt s8d "응" "$R/d2-tail-open.jsonl"; expect_state s8d unlocked "긴 열린 작업 목록 위 묶음의 \"내 추천은\" 은 표식"
+prompt s8e "응" "$R/d2-open-colon.jsonl"; expect_state s8e unlocked "\"열린 작업: 없음\" 위 \"진행할까\" 는 표식"
+prompt s8f "응" "$R/d2-en-open.jsonl";   expect_state s8f unlocked "영어 \"Open tasks\" 위 \"Shall I proceed\" 는 표식"
+prompt s8g "응" "$R/d2-en-open-only.jsonl"; expect_state s8g locked "영어 열린 작업 목록에만 있는 표식은 잠김"
+prompt s8h "응" "$R/d2-mid-open.jsonl";  expect_state s8h unlocked "문장 속 \"열린 작업 (\" 은 목록 머리가 아님"
+# Review findings: decorated heads, a sentence that starts like a head, and a list that is not last.
+mk_transcript "$R/d2-bold.jsonl" "$REPORT
+**열린 작업** (이 세션)
+  1. 내 추천은 나중에 정하기"
+mk_transcript "$R/d2-bold2.jsonl" "$REPORT
+**열린 작업 (이 세션)**
+1. 추천: 나중에"
+mk_transcript "$R/d2-h2.jsonl" "$REPORT
+## 열린 작업
+- 이해한 대로 고치기"
+mk_transcript "$R/d2-upper.jsonl" "I fixed it.
+OPEN TASKS:
+  1. Shall I proceed later"
+mk_transcript "$R/d2-fake-colon.jsonl" "열린 작업: 이걸 먼저 하자
+진행할까?"
+mk_transcript "$R/d2-list-mid.jsonl" "열린 작업 (이 세션)
+1. a
+
+내 추천은 A 야. 진행할까?"
+mk_transcript "$R/d2-crlf.jsonl" $'HANDOFF 를 고쳤어.\r\n열린 작업 (이 세션)\r\n  1. 내 추천은 나중에\r\n'
+prompt s8j "응" "$R/d2-bold.jsonl";       expect_state s8j locked "굵게 쓴 머리 \"**열린 작업** (이 세션)\" 아래 표식은 잠김"
+prompt s8k "응" "$R/d2-bold2.jsonl";      expect_state s8k locked "통째로 굵게 쓴 머리 아래 표식은 잠김"
+prompt s8l "응" "$R/d2-h2.jsonl";         expect_state s8l locked "제목 머리 \"## 열린 작업\" 아래 표식은 잠김"
+prompt s8m "응" "$R/d2-upper.jsonl";      expect_state s8m locked "대문자 \"OPEN TASKS:\" 아래 표식은 잠김"
+prompt s8n "응" "$R/d2-fake-colon.jsonl"; expect_state s8n unlocked "\"열린 작업: 이걸 먼저 하자\" 는 머리가 아니라 뒤 \"진행할까\" 가 표식"
+prompt s8o "응" "$R/d2-list-mid.jsonl";   expect_state s8o unlocked "목록 뒤에 이어진 문장의 표식은 살아 있음"
+prompt s8p "응" "$R/d2-crlf.jsonl";       expect_state s8p locked "CRLF 답에서도 목록 속 표식은 잠김"
+prompt s8i "다른 거 해 줘" "$R/report.jsonl"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | (contains("앞 10줄") and contains("끝 20줄") and contains("결정 대기"))' >/dev/null 2>&1 \
+  && ok "잠김 안내가 앞 10줄·끝 20줄·결정 대기 기준을 알린다" || bad "잠김 안내에 표식 범위 기준 없음" "$OUT"
+
 summary
