@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#23** `1c22036` 수정: Docker CI 템플릿의 Trivy 버전 고정과 SARIF 주석
+  - `ci-docker.yml` 의 두 Trivy 단계가 `TRIVY_VERSION`(v0.76.2)을 쓴다. 이전에는 trivy-action 기본값 v0.70.0 이 돌아 Renovate 가 올리지 못했다
+  - SARIF 결과는 지금처럼 아티팩트로만 올린다. Security 탭에 올리려면 무엇이 필요한지 주석에 적었다
 - **#22** `4eafaf7` 문서: 0.4.1 재측정 결과
   - 빈 환경에서 결함 재현 11건이 모두 고쳐졌고, slugkit `/sos:cycle` 의 사람 손 횟수는 6회에서 1회로 줄었다
 - **#21** `1b2b08b` 수정: 업데이트 안내 문장과 샌드박스 밖 bats 안내 (N1·N2)
