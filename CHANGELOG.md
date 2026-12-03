@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+## 0.4.1 (2026-12-03)
+
 - **#23** `1c22036` 수정: Docker CI 템플릿의 Trivy 버전 고정과 SARIF 주석
   - `ci-docker.yml` 의 두 Trivy 단계가 `TRIVY_VERSION`(v0.76.2)을 쓴다. 이전에는 trivy-action 기본값 v0.70.0 이 돌아 Renovate 가 올리지 못했다
   - SARIF 결과는 지금처럼 아티팩트로만 올린다. Security 탭에 올리려면 무엇이 필요한지 주석에 적었다
