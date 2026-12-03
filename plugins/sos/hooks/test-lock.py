@@ -21,6 +21,7 @@ from __future__ import annotations
 #   a commit hash.
 # Unparseable input passes (nothing to judge).
 
+import fnmatch
 import json
 import re
 import sys
@@ -109,19 +110,26 @@ class Repo:
         """True when `rel` is a locked file (the 0.4.2 match, no directory names)."""
         return matches(rel, self.patterns) and rel not in self.allowed
 
-    def holds_locked(self, rel: str) -> str | None:
-        """Why removing directory `rel` would touch locked state, or None."""
-        if rel == ".":
+    def holds_locked(self, rel: str, pattern: str = "") -> str | None:
+        """Why removing directory `rel` would touch locked state, or None.
+
+        With `pattern` (a glob too large to expand) only paths it matches count.
+        """
+
+        def hit(r: str) -> bool:
+            return not pattern or fnmatch.fnmatch(str(self.root / r), pattern)
+
+        if rel == "." and not pattern:
             return "저장소 맨 위"
-        prefix = rel + "/"
-        if LEDGER_REL.startswith(prefix):
+        prefix = "" if rel == "." else rel + "/"
+        if LEDGER_REL.startswith(prefix) and hit(LEDGER_REL):
             return LEDGER_REL
         for d in self.pattern_dirs:
-            if (d + "/").startswith(prefix):
+            if (d + "/").startswith(prefix) and hit(d):
                 return d
         files = git(self.root, "ls-files", "-co", "--exclude-standard", "--", rel)
         for f in (files or "").splitlines():
-            if matches(f, self.patterns) and f not in self.allowed:
+            if matches(f, self.patterns) and f not in self.allowed and hit(f):
                 return f
         return None
 
@@ -250,7 +258,7 @@ def check_shell_target(t: Target, repos: Repos, home: Repo | None) -> None:
         )
     if repo.locked(rel) if not t.file_only else repo.locked_file(rel):
         block(f"{shown} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
-    reason = repo.holds_locked(rel) if t.ancestor else None
+    reason = repo.holds_locked(rel, t.glob) if t.ancestor else None
     if reason:
         block(
             f"{shown} 를 통째로 지우거나 옮기거나 그 안에 풀면 {reason} 까지 바뀌어. 잠긴 동안은 안 돼."

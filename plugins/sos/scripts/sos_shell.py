@@ -15,7 +15,15 @@ import shlex
 from dataclasses import replace
 from pathlib import Path
 
-from sos_shell_cmds import FIND_EXEC, Call, Target, literal_dir, moved, targets
+from sos_shell_cmds import (
+    FIND_EXEC,
+    Call,
+    Target,
+    expand,
+    literal_dir,
+    moved,
+    targets,
+)
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
 
 MAX_DEPTH = 3
@@ -33,6 +41,7 @@ HEREDOC_RE = re.compile(r"^\d*<<")
 DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
 SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&"})
 CD_WORDS = frozenset({"cd", "pushd"})
+PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/", "~+/")
 SHELL_WORDS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
 # Any word that may change the shell directory, wherever it appears in the command
 DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
@@ -232,7 +241,12 @@ def dir_operands(tokens: list[str], depth: int = 0) -> list[str]:
             while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-":
                 j += 1
             if j < len(tokens):
-                names.append(re.split(r"[;&|)]", tokens[j])[0])
+                name = tokens[j]
+                for prefix in PWD_PREFIXES:
+                    name = (
+                        "./" + name[len(prefix) :] if name.startswith(prefix) else name
+                    )
+                names.append(re.split(r"[;&|)]", name)[0])
         elif t == "--chdir" or (
             t == "-C" and "env" in map(word, tokens[max(0, k - 4) : k])
         ):
@@ -248,10 +262,15 @@ def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]
     """Literal directory operands of the command, read from cwd and root."""
     out: list[Path] = []
     for n in dir_operands(tokens):
-        for prefix in ("$PWD/", "${PWD}/", "$(pwd)/"):
+        for prefix in PWD_PREFIXES:
             n = n[len(prefix) :] if n.startswith(prefix) else n
-        if literal_dir(n):
-            out += [(b / n).resolve() for b in (cwd, root)]
+        for b in (cwd, root):
+            if literal_dir(n):
+                out.append((b / n).resolve())
+            elif n and not set(n) & set("$`~&|;()<>"):
+                # `cd t*`, `cd te{sts,x}`: every directory the pattern names
+                names = expand(n, b) or []
+                out += [(b / x).resolve() for x in names if (b / x).is_dir()]
     return tuple(dict.fromkeys(out))
 
 
@@ -309,24 +328,34 @@ def segments(tokens: list[str]) -> list[list[int]]:
     """Token indexes of each simple command, split at operators, `;` and parens."""
     out: list[list[int]] = []
     cur: list[int] = []
-    in_exec = False  # inside find -exec ... ; where `;` ends the -exec, not the command
+    # Inside find -exec, shlex makes `\;` and a bare `;` the same token. Read it
+    # both ways: as the end of -exec (the find keeps going) and as a command
+    # separator (the tokens after it are a command of their own).
+    in_exec, tail = False, -1
+
+    def close() -> None:
+        nonlocal cur, tail
+        out.append(cur)
+        if tail >= 0:
+            out.append(cur[tail:])
+        cur, tail = [], -1
+
     for i, raw in enumerate(tokens):
         if in_exec and raw in (";", "+"):
             cur.append(i)
             in_exec = False
+            tail = len(cur) if raw == ";" and tail < 0 else tail
             continue
         if raw in FIND_EXEC and any(word(tokens[j]) == "find" for j in cur):
             in_exec = True
         if raw in SEPARATORS:
-            out.append(cur)
-            cur = []
+            close()
             continue
         if raw.strip("({") != "":
             cur.append(i)
         if raw.endswith(";") or closers(raw):
-            out.append(cur)
-            cur = []
-    out.append(cur)
+            close()
+    close()
     return [s for s in out if s]
 
 

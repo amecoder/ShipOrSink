@@ -370,8 +370,35 @@ echo "cd tests" ; rm -f out.log
 make -C tests check && rm -f build.log $X
 pytest tests && rm -f .coverage
 ls tests; rm -rf build
-find . -type f -exec sed -n 1p {} \;
 cp -r evildir docs/
+EOF
+
+echo "T25 third review: bare ; after find -exec, cd into a glob, large root globs"
+check 2 "$R" <<'EOF'
+find src -name x -exec echo {} ; tar xf a.tar -C tests
+find src -exec echo {} ; patch -p1 < p-src.diff.missing
+find src -exec echo {} ; python3 -c "open('tests/a','w')"
+find src -exec echo {} ; bash -c 'echo > tests/a'
+find src -exec sed -n 'w tests/test_auth.py' {} \;
+cd t* && echo x > test_auth.py
+cd te?ts && echo x > test_auth.py
+cd [t]ests && echo x > test_auth.py
+cd te{sts,x} && echo x > test_auth.py
+cd $(pwd)/tests && echo x > test_auth.py
+cd ~+/tests && echo x > test_auth.py
+EOF
+mkdir -p "$R/many"; (cd "$R" && for i in $(seq 300); do : > "f$i.tmp"; : > "many/g$i.log"; done)
+check 0 "$R" <<'EOF'
+rm -f *.tmp
+chmod 644 *.tmp
+touch *.tmp
+mv *.tmp many/
+rm -f many/*.log
+find src -exec echo {} \; -print
+EOF
+check 2 "$R" <<'EOF'
+rm -rf *
+rm -f */*.js
 EOF
 
 rm -rf "$R" "$R2" "$O"

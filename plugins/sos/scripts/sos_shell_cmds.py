@@ -31,12 +31,12 @@ FIND_FILE_OUT = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
 READONLY_WORDS = frozenset(
     {"cat", "grep", "egrep", "fgrep", "rg", "wc", "ls", "head", "tail", "file", "stat"}
     | {"md5sum", "sha1sum", "sha256sum", "echo", "printf", "basename", "dirname", "du"}
-    | {"sed", "jq", "diff", "cmp", "readlink", "realpath", "test", "["}
+    | {"jq", "diff", "cmp", "readlink", "realpath", "test", "["}
 )
 GLOB_CHARS = frozenset("*?[")
 EXPAND_MAX = 256  # brace or glob names judged one by one
 BRACE_RE = re.compile(r"\{([^{}]*,[^{}]*)\}")
-PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/")
+PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/", "~+/")
 INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
 INPLACE_BUNDLE_RE = re.compile(r"^(?:--in-place|-[A-Za-z]*i)")
 # commands whose every argument may be a file they change
@@ -78,6 +78,7 @@ class Target:
     unknown: bool = False  # changes files the reader cannot name
     source: bool = False  # a file the command reads to decide (a patch file)
     file_only: bool = False  # 0.4.2 rule: judge as a file, not as a locked dir name
+    glob: str = ""  # with `ancestor`: only files below matching this pattern count
 
 
 @dataclass(frozen=True)
@@ -166,8 +167,10 @@ def targets(
     for t in (t for t in tokens if t):
         for b in bases:
             names = expand(t, b)
-            if names is None:  # too many names: everything under their directory
-                out.append(Target(_resolve(b / unexpanded_dir(t)), ancestor=True))
+            if names is None:  # too many names: judge their directory by the pattern
+                whole = "" if BRACE_RE.search(t) else str(b / t)
+                d = _resolve(b / unexpanded_dir(t))
+                out.append(Target(d, ancestor=True, glob=whole))
             else:
                 out += [Target(_resolve(b / x), ancestor=ancestor) for x in names]
     return out
