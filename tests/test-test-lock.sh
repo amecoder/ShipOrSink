@@ -93,6 +93,41 @@ expect "cat a > locked 2>&1 blocked" 2 "$(run_hook "$(bash_json "cat src/app.py 
 expect "attached redirect >locked blocked" 2 "$(run_hook "$(bash_json "echo x >tests/test_auth.py")")"
 expect "sed -i locked blocked" 2 "$(run_hook "$(bash_json "sed -i s/a/b/ tests/test_auth.py")")"
 
+echo "T12 relative paths resolve against the shell cwd, not the repo root (0.4.2 bug 1)"
+mkdir -p "$R/sub/tests" "$R/sub/docs"
+echo 'test("x", () => {})' > "$R/sub/tests/x.test.js"
+printf '%s\n' "$LEDGER_HEAD" > "$R/sub/docs/TEST-LEDGER.md"
+printf 'tests/\nsub/tests/*.test.js\n' > "$GITDIR/sos/test-lock"
+S="$R/sub"
+# bash_in <cwd> <command> / edit_in <cwd> <tool> <path> -> hook JSON
+bash_in() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$1" "$2"; }
+edit_in() { python3 -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[2],"cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[3],"old_string":"a","new_string":"b"}}))' "$1" "$2" "$3"; }
+expect "sub: append to sub ledger is not the sos ledger" 0 "$(run_hook "$(bash_in "$S" "echo row >> docs/TEST-LEDGER.md")")"
+expect "sub: sed -i locked sub test blocked" 2 "$(run_hook "$(bash_in "$S" "sed -i s/a/b/ tests/x.test.js")")"
+expect "sub: redirect into locked sub test blocked" 2 "$(run_hook "$(bash_in "$S" "echo x > tests/x.test.js")")"
+expect "sub: Edit with relative path to locked sub test blocked" 2 "$(run_hook "$(edit_in "$S" Edit "tests/x.test.js")")"
+expect "sub: rm ../tests (root locked) blocked" 2 "$(run_hook "$(bash_in "$S" "rm ../tests/test_auth.py")")"
+expect "sub: cat ../tests allowed" 0 "$(run_hook "$(bash_in "$S" "cat ../tests/test_auth.py")")"
+expect "sub: absolute path still blocked" 2 "$(run_hook "$(bash_in "$S" "rm $R/tests/test_auth.py")")"
+(cd "$R" && printf '{"tool_name":"Bash","tool_input":{"command":"rm tests/test_auth.py"}}' | python3 "$HOOK" >/dev/null 2>&1)
+expect "root: no cwd field falls back to the process cwd" 2 "$?"
+
+echo "T13 cd and git -C inside the command move the base"
+expect "root: cd sub && append to sub ledger allowed" 0 "$(run_hook "$(bash_in "$R" "cd sub && echo row >> docs/TEST-LEDGER.md")")"
+expect "root: cd sub && sed -i sub test blocked" 2 "$(run_hook "$(bash_in "$R" "cd sub && sed -i s/a/b/ tests/x.test.js")")"
+expect "sub: cd .. && rm tests/test_auth.py blocked" 2 "$(run_hook "$(bash_in "$S" "cd .. && rm tests/test_auth.py")")"
+expect "root: subshell cd does not leak" 2 "$(run_hook "$(bash_in "$R" "(cd sub && true); rm tests/test_auth.py")")"
+expect "sub: unknown cd target checks every base" 2 "$(run_hook "$(bash_in "$S" "cd \"\$D\" && rm tests/x.test.js")")"
+expect "sub: unknown cd target still sees cwd-relative lock" 2 "$(run_hook "$(bash_in "$R" "cd \"\$D\" && rm tests/test_auth.py")")"
+expect "root: git -C sub checkout sub test blocked" 2 "$(run_hook "$(bash_in "$R" "git -C sub checkout -- tests/x.test.js")")"
+expect "sub: git -C .. checkout root test blocked" 2 "$(run_hook "$(bash_in "$S" "git -C .. checkout -- tests/test_auth.py")")"
+expect "root: git -C sub checkout sub ledger is not the sos ledger" 0 "$(run_hook "$(bash_in "$R" "git -C sub checkout -- docs/TEST-LEDGER.md")")"
+
+echo "T14 redirects alone do not make a command a write (0.4.2 bug 2 regression)"
+expect "git add locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_in "$R" "git add tests/test_auth.py 2>&1 | tail -1")")"
+expect "sub: git add locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_in "$S" "git add tests/x.test.js 2>&1 | tail -1")")"
+printf 'tests/\n' > "$GITDIR/sos/test-lock"
+
 echo "T8 malformed input"
 printf 'not json' | python3 "$HOOK" >/dev/null 2>&1
 expect "garbage stdin passes (no repo to check)" 0 "$?"
