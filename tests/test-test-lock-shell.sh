@@ -1,0 +1,405 @@
+#!/usr/bin/env bash
+# D1 (0.4.3): shell forms the test-lock hook did not read before —
+# bash -c / eval, interpreter code, archives, patches, more mutating words,
+# whole-directory removal, and targets outside the shell's repository.
+# shellcheck source=SCRIPTDIR/_lib.sh
+. "$(dirname "$0")/_lib.sh"
+HOOK="$PLUGIN/hooks/test-lock.py"
+[ -f "$HOOK" ] || { echo "  FAIL $HOOK missing: $HOOK"; echo "PASS=0 FAIL=1"; exit 1; }
+
+R="$(mk_repo)"
+mkdir -p "$R/tests" "$R/src" "$R/docs" "$R/sub/tests" "$R/sub/src"
+echo 'def test_a(): assert 1 == 1' > "$R/tests/test_auth.py"
+echo 'x = 1' > "$R/src/app.py"
+echo 'test("x", () => {})' > "$R/sub/tests/x.test.js"
+echo 'module.exports = 1' > "$R/sub/src/m.js"
+printf '| test_id | file | approved_by | approved_at | commit |\n|---|---|---|---|---|\n' > "$R/docs/TEST-LEDGER.md"
+git -C "$R" add -A && git -C "$R" commit -qm init
+GITDIR="$(git -C "$R" rev-parse --absolute-git-dir)"
+mkdir -p "$GITDIR/sos" && printf 'tests/\nsub/tests/*.test.js\n' > "$GITDIR/sos/test-lock"
+# untracked locked file: the lock still covers it
+echo 'test("y", () => {})' > "$R/sub/tests/y.test.js"
+
+# patch files (untracked, outside the locked directories)
+printf -- '--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n@@ -1 +1 @@\n-a\n+b\n' > "$R/p-test.diff"
+printf -- '--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-a\n+b\n' > "$R/p-src.diff"
+printf -- 'diff --git a/x.test.js b/x.test.js\n--- a/x.test.js\n+++ b/x.test.js\n' > "$R/p-sub.diff"
+
+O="$(mktemp -d "${TMPDIR:-/tmp}/sos-out.XXXXXX")"   # not a git repository
+R2="$(mk_repo)"                                     # a repository without a lock
+mkdir -p "$R2/tests" && echo 'x' > "$R2/tests/test_free.py"
+git -C "$R2" add -A && git -C "$R2" commit -qm init
+
+run_hook() { printf '%s' "$1" | python3 "$HOOK" >/dev/null 2>&1; echo $?; }
+bash_in() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$1" "$2"; }
+edit_in() { python3 -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[2],"cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[3],"old_string":"a","new_string":"b"}}))' "$1" "$2" "$3"; }
+
+# check <expected exit> <cwd> <<'EOF' (one command per line; @R@ @R2@ @O@ expand) EOF
+check() {
+  local want="$1" where="$2" c
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    c="${c//@R2@/$R2}"; c="${c//@R@/$R}"; c="${c//@O@/$O}"
+    expect "$(basename "$where"): $([ "$want" = 2 ] && echo blocked || echo allowed): $c" "$want" "$(run_hook "$(bash_in "$where" "$c")")"
+  done
+}
+
+echo "T16 removing a directory that holds locked tests"
+check 2 "$R" <<'EOF'
+rm -rf tests
+rm -r tests/
+rm -rf sub
+rm -rf .
+rm -rf ./
+rmdir tests
+mv tests old-tests
+mv sub elsewhere
+find . -name '*.pyc' -delete
+find tests -name '*.py' -exec rm {} +
+find sub -execdir rm {} ;
+git rm -r -q tests
+git rm -r sub
+rm -rf docs
+EOF
+check 2 "$R/sub" <<'EOF'
+rm -rf ..
+rm -rf ../tests
+rm -rf tests
+EOF
+check 0 "$R" <<'EOF'
+rm -rf src
+rm -r sub/src
+find src -name '*.pyc' -delete
+find tests -name '*.py'
+find . -name '*.py' -print
+mv src/app.py src/main.py
+cp src/app.py .
+EOF
+
+echo "T17 bash -c and eval strings are read like the outer command"
+check 2 "$R" <<'EOF'
+bash -c 'rm tests/test_auth.py'
+sh -c "echo x > tests/test_auth.py"
+bash -lc 'sed -i s/a/b/ tests/test_auth.py'
+zsh -c 'rm -rf tests'
+dash -c 'cd sub && rm tests/x.test.js'
+bash -o pipefail -c 'rm tests/test_auth.py'
+sudo bash -c 'rm tests/test_auth.py'
+timeout 10 bash -c 'rm tests/test_auth.py'
+bash -c "bash -c 'rm tests/test_auth.py'"
+eval 'rm tests/test_auth.py'
+eval rm tests/test_auth.py
+eval "echo x >> docs/TEST-LEDGER.md"
+true && bash -c 'rm tests/test_auth.py'
+EOF
+check 2 "$R/sub" <<'EOF'
+bash -c 'cd .. && rm tests/test_auth.py'
+EOF
+check 0 "$R" <<'EOF'
+bash -c 'cat tests/test_auth.py'
+bash -c 'rm src/app.py'
+sh -c 'pytest -q tests'
+eval 'ls tests'
+bash scripts/run.sh -c tests/test_auth.py
+EOF
+
+echo "T18 interpreter code naming a locked path is blocked"
+check 2 "$R" <<'EOF'
+python3 -c "open('tests/test_auth.py', 'w').write('')"
+python3 -c "import shutil; shutil.rmtree('tests')"
+python -c "import os; os.remove('tests/test_auth.py')"
+python3 -c "print(open('tests/test_auth.py').read())"
+node -e "require('fs').unlinkSync('tests/test_auth.py')"
+node -p "require('fs').rmSync('sub/tests', {recursive: true})"
+node --eval "require('fs').writeFileSync('tests/test_auth.py', '')"
+perl -e 'unlink "tests/test_auth.py"'
+perl -pi -e 's/a/b/' tests/test_auth.py
+perl -ne 'print' tests/test_auth.py
+ruby -e 'File.delete("tests/test_auth.py")'
+sed -Ei s/a/b/ tests/test_auth.py
+EOF
+NL=$'\n'
+expect "R: blocked: python3 heredoc writing a locked test" 2 "$(run_hook "$(bash_in "$R" "python3 - <<'EOF'${NL}open('tests/test_auth.py', 'w')${NL}EOF")")"
+expect "R: allowed: python3 heredoc touching src" 0 "$(run_hook "$(bash_in "$R" "python3 - <<'EOF'${NL}open('src/app.py', 'w')${NL}EOF")")"
+check 0 "$R" <<'EOF'
+python3 -c "print(1)"
+python3 -m pytest -c pytest.ini tests/
+python3 -W ignore -m pytest tests
+node -e "console.log(1)"
+node scripts/x.js -e tests/test_auth.py
+perl -Mstrict -e 'print 1'
+ruby -rjson -e 'puts 1'
+python3 tests/test_auth.py
+EOF
+
+echo "T19 archives extracted into a directory that holds locked tests"
+check 2 "$R" <<'EOF'
+tar xf a.tar
+tar -xzf a.tgz
+tar --extract -f a.tar
+tar -xf a.tar -C tests
+tar -xf a.tar -C sub
+tar -xf a.tar --directory=sub/tests
+bsdtar -xf a.tar
+unzip a.zip
+unzip -o a.zip -d sub
+unzip a.zip -dtests
+7z x a.7z
+7z x a.7z -osub
+cpio -idv < a.cpio
+cpio -pdm sub < list.txt
+gunzip tests/test_auth.py.gz
+tar -xf a.tar -C "$D"
+EOF
+check 2 "$R/sub" <<'EOF'
+tar xf ../a.tar
+EOF
+check 0 "$R" <<'EOF'
+tar -xf a.tar -C src
+tar cf a.tar tests
+tar -tf a.tar
+tar -czf out.tgz tests sub
+unzip a.zip -d src
+unzip -l a.zip
+7z x a.7z -osrc
+7z l a.7z
+cpio -o < list.txt > a.cpio
+gunzip src/app.py.gz
+EOF
+check 0 "$R/src" <<'EOF'
+tar xf ../a.tar
+unzip ../a.zip
+EOF
+
+echo "T20 patches are judged by the paths inside them"
+check 2 "$R" <<'EOF'
+patch -p1 < p-test.diff
+patch -p1 -i p-test.diff
+patch -p1 --input=p-test.diff
+patch -p0 -d sub/tests < p-sub.diff
+git apply p-test.diff
+git apply --index p-test.diff
+git am p-test.diff
+cat p-test.diff | patch -p1
+patch -p1
+patch -p1 < missing.diff
+git apply missing.diff
+git apply
+git am --continue
+patch tests/test_auth.py p-src.diff
+EOF
+check 0 "$R" <<'EOF'
+patch -p1 < p-src.diff
+patch -p1 -i p-src.diff
+git apply p-src.diff
+git apply --check p-test.diff
+git apply --stat p-test.diff
+git apply --numstat p-test.diff
+git am --abort
+EOF
+
+echo "T21 more commands that change files"
+check 2 "$R" <<'EOF'
+chmod +x tests/test_auth.py
+chown me tests/test_auth.py
+touch tests/test_new.py
+ln -sf ../src/app.py tests/test_auth.py
+rsync -a src/ tests/
+rsync -a --delete src/ sub/
+EOF
+check 0 "$R" <<'EOF'
+chmod +x src/app.py
+touch src/new.py
+ln -s ../src/app.py src/link.py
+rsync -a src/ out/
+EOF
+
+echo "T22 targets outside the shell's repository use their own repository's lock"
+check 2 "$O" <<'EOF'
+rm @R@/tests/test_auth.py
+echo x > @R@/tests/test_auth.py
+cd @R@ && rm tests/test_auth.py
+echo row >> @R@/docs/TEST-LEDGER.md
+rm -rf @R@/sub
+rm -rf @R@
+bash -c 'rm @R@/tests/test_auth.py'
+EOF
+check 2 "$R2" <<'EOF'
+rm @R@/tests/test_auth.py
+cp tests/test_free.py @R@/tests/test_auth.py
+EOF
+check 0 "$R" <<'EOF'
+rm @R2@/tests/test_free.py
+rm -rf @R2@/tests
+EOF
+check 0 "$O" <<'EOF'
+rm tests/test_auth.py
+rm -rf x
+cat @R@/tests/test_auth.py
+EOF
+expect "O: blocked: Edit absolute locked path from outside any repo" 2 "$(run_hook "$(edit_in "$O" Edit "$R/tests/test_auth.py")")"
+expect "R2: blocked: Write absolute locked path from another repo" 2 "$(run_hook "$(edit_in "$R2" Write "$R/sub/tests/x.test.js")")"
+expect "O: allowed: Edit unlocked repo file from outside" 0 "$(run_hook "$(edit_in "$O" Edit "$R2/tests/test_free.py")")"
+expect "R: allowed: Edit source file still allowed" 0 "$(run_hook "$(edit_in "$R" Edit "$R/src/app.py")")"
+expect "R: blocked: Edit untracked locked file" 2 "$(run_hook "$(edit_in "$R" Edit "$R/sub/tests/y.test.js")")"
+
+echo "T23 independent review of D1: globs, copies into the ledger dir, patch outputs, crashes"
+printf -- '--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n' > "$R/evil.diff"
+echo 'a.test.js placeholder' > "$R/src/a.test.js"
+printf 'tests/\nsub/tests/*.test.js\n*.test.js\n' > "$GITDIR/sos/test-lock"
+check 2 "$R" <<'EOF'
+rm docs/*
+rm -rf docs/*
+rm docs/TEST-L*
+rm docs/TEST-LEDGER.m?
+rm -rf tes?s
+rm -rf [t]ests
+rm -rf te{sts,x}
+rm src/a.test.j?
+rm -rf ../*
+rm -rf $PWD/tests
+rm -rf ${PWD}/tests
+cp ../TEST-LEDGER.md docs/
+mv ../TEST-LEDGER.md docs/
+cp -t docs ../TEST-LEDGER.md
+install ../TEST-LEDGER.md docs/
+patch -o tests/test_auth.py src/app.py < p-src.diff
+patch -p1 -o tests/out < p-src.diff
+patch -r tests/rej < p-src.diff
+patch --reject-file=tests/rej < p-src.diff
+cp evil.diff p-src.diff && patch -p1 < p-src.diff
+mv evil.diff p-src.diff; git apply p-src.diff
+cat evil.diff > p-src.diff; git apply p-src.diff
+builtin cd tests; echo x > test_auth.py
+command cd tests; echo x > test_auth.py
+eval "cd tests"; echo x > test_auth.py
+if true; then cd tests; fi; echo x > test_auth.py
+cd tests&&echo x > test_auth.py
+cd tests||exit; echo x > test_auth.py
+env -C tests sh -c 'echo > test_auth.py'
+env -C tests python3 -c "open('test_auth.py','w')"
+env --chdir=tests tee test_auth.py
+python3 -W ignore -c "open('tests/a','w')"
+python3 -X dev -c "open('tests/a','w')"
+node -r x -e "require('fs').writeFileSync('tests/a','')"
+perl -I lib -e 'open F,">tests/a"'
+nice -n 5 bash -c 'echo > tests/a'
+nice -n 5 tar xf a.tar -C tests
+timeout -s KILL 5 bash -c 'echo > tests/a'
+setsid bash -c 'echo > tests/a'
+stdbuf -oL bash -c 'echo > tests/a'
+ionice -c3 tar xf a.tar -C tests
+su -c 'rm tests/test_auth.py'
+bash --rcfile /dev/null -c 'echo > tests/a'
+find src -fprint tests/test_auth.py
+find src -fls tests/test_auth.py
+find src -exec sh -c 'echo > tests/test_auth.py' \;
+tar -C src -C ../tests -xf a.tar
+git checkout HEAD~1 -- .
+git checkout main -- tests
+git restore --source=HEAD~1 .
+git restore -s main -SW :/
+git checkout HEAD~1 -- '*.py'
+echo x>tests/test_auth.py
+echo x |tee tests/test_auth.py
+echo x >| tests/test_auth.py
+dd of=tests/test_auth.py if=/dev/null
+sort -o tests/test_auth.py src/app.py
+gzip tests/test_auth.py
+curl -o tests/test_auth.py https://example.invalid/x
+EOF
+check 0 "$R" <<'EOF'
+rm -f *.log
+rm -rf src/*.pyc
+cp src/app.py docs/
+cp src/app.py src/copy.py
+patch -p1 -o src/out.py < p-src.diff
+git apply p-src.diff
+find . -name '*.md' -exec cat {} \;
+find . -name '*.py' -exec grep -l foo {} +
+find . -type f -exec wc -l {} \;
+find -L src -name '*.py' -exec grep foo {} +
+git checkout -- .
+git checkout main
+git checkout -b feature
+git restore --staged src/app.py
+nice -n 5 make build
+sort -o out.txt src/app.py
+mkdir -p tests/__pycache__
+git checkout HEAD -- .
+git checkout HEAD -- '*.py'
+git restore --source=HEAD .
+EOF
+BIG="$R/big.diff"; head -c 9000000 /dev/zero | tr '\0' 'x' > "$BIG"; printf '\n--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n' >> "$BIG"
+expect "R: blocked: patch larger than the read limit" 2 "$(run_hook "$(bash_in "$R" "patch -p1 < big.diff")")"
+NULJ="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":"echo x > tests/test_auth.py\u0000b"}}))' "$R")"
+expect "R: blocked: NUL inside a redirect target (no crash)" 2 "$(run_hook "$NULJ")"
+NULE="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","cwd":sys.argv[1],"tool_input":{"file_path":"tests/test_auth.py\u0000x","old_string":"a","new_string":"b"}}))' "$R")"
+expect "R: blocked: NUL inside an Edit path (no crash)" 2 "$(run_hook "$NULE")"
+BADJ="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"MultiEdit","cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[1]+"/docs/TEST-LEDGER.md","edits":[None]}}))' "$R")"
+expect "R: blocked: malformed MultiEdit fails closed, not a crash" 2 "$(run_hook "$BADJ")"
+
+echo "T24 second review: find -exec ... \\; -delete, nested stale patches, brace bombs, cp -r d/."
+mkdir -p "$R/evildir" && echo x > "$R/evildir/TEST-LEDGER.md"
+check 2 "$R" <<'EOF'
+find tests -name '*.pyc' -exec echo {} \; -delete
+find tests -exec grep -q x {} \; -delete
+find tests -name x -exec cat {} \; -fprint tests/a
+find tests -exec sed -i s/a/b/ {} \;
+bash -c 'cp evil.diff p-src.diff; patch -p1 < p-src.diff'
+eval "cp evil.diff p-src.diff; patch -p1 < p-src.diff"
+sh -c 'cat evil.diff > p-src.diff && git apply p-src.diff'
+cp -r evildir/. docs/
+cp -a evildir/. docs
+cp -rT evildir docs
+cp -r --no-target-directory evildir docs
+cd docs && cp -r ../evildir/. .
+cd $PWD/tests && echo x > test_auth.py
+doas bash -c 'rm tests/test_auth.py'
+EOF
+BOMB="rm -f $(printf '{a,b}%.0s' $(seq 21)) tests/test_auth.py"
+START=$(date +%s)
+expect "R: blocked: brace bomb still judges the locked path" 2 "$(run_hook "$(bash_in "$R" "$BOMB")")"
+ELAPSED=$(( $(date +%s) - START ))
+expect "R: brace bomb is judged within 5 seconds (took ${ELAPSED}s)" 1 "$([ "$ELAPSED" -le 5 ] && echo 1 || echo 0)"
+check 0 "$R" <<'EOF'
+cp *.md docs/
+cp src/*.py docs/
+git commit -m "docs: run cd tests first" && rm -f out.log
+echo "cd tests" ; rm -f out.log
+make -C tests check && rm -f build.log $X
+pytest tests && rm -f .coverage
+ls tests; rm -rf build
+cp -r evildir docs/
+EOF
+
+echo "T25 third review: bare ; after find -exec, cd into a glob, large root globs"
+check 2 "$R" <<'EOF'
+find src -name x -exec echo {} ; tar xf a.tar -C tests
+find src -exec echo {} ; patch -p1 < p-src.diff.missing
+find src -exec echo {} ; python3 -c "open('tests/a','w')"
+find src -exec echo {} ; bash -c 'echo > tests/a'
+find src -exec sed -n 'w tests/test_auth.py' {} \;
+cd t* && echo x > test_auth.py
+cd te?ts && echo x > test_auth.py
+cd [t]ests && echo x > test_auth.py
+cd te{sts,x} && echo x > test_auth.py
+cd $(pwd)/tests && echo x > test_auth.py
+cd ~+/tests && echo x > test_auth.py
+EOF
+mkdir -p "$R/many"; (cd "$R" && for i in $(seq 300); do : > "f$i.tmp"; : > "many/g$i.log"; done)
+check 0 "$R" <<'EOF'
+rm -f *.tmp
+chmod 644 *.tmp
+touch *.tmp
+mv *.tmp many/
+rm -f many/*.log
+find src -exec echo {} \; -print
+EOF
+check 2 "$R" <<'EOF'
+rm -rf *
+rm -f */*.js
+EOF
+
+rm -rf "$R" "$R2" "$O"
+summary

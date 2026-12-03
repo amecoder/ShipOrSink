@@ -4,21 +4,29 @@ from __future__ import annotations
 # PreToolUse hook: keep locked tests read-only during sos:build / sos:done.
 #
 # Lock file: <git dir>/sos/test-lock (one pattern per line, `dir/` or glob).
-# - No lock -> allow everything (exit 0).
+# Every path a tool may change is judged by the repository it lies in, so a
+# shell outside the repo or a path into another repo is checked too.
+# - No lock in that repo -> the path passes.
 # - Locked test file edits (Edit/Write/MultiEdit/NotebookEdit or a Bash
 #   command that writes it) -> exit 2, unless docs/TEST-LEDGER.md has a
 #   human-approved row for that file whose `commit` cell is still empty.
 #   Once `commit` is filled the approval is used and the file locks again.
+# - Removing, moving or extracting into a directory that holds locked tests
+#   (or the ledger, or the repo root) -> exit 2.
+# - A command that changes files the reader cannot name (patch from stdin,
+#   an unreadable patch file, an unknown extract directory) -> exit 2.
 # - Any agent edit that adds an approved row to the ledger -> exit 2.
 #   Approval columns are filled by a human outside the agent. The one
 #   exception: filling only the empty `commit` cell of an approved row with
 #   a commit hash.
-# Unparseable input or a cwd outside git passes (nothing to protect).
+# Unparseable input passes (nothing to judge).
 
+import fnmatch
 import json
 import re
-import shlex
 import sys
+from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -29,40 +37,18 @@ from sos_ledger import (  # noqa: E402  # pyright: ignore[reportMissingImports]
     LedgerRow,
     approved_row_keys,
     approved_rows,
+    git,
     lock_patterns,
     matches,
     open_approved_files,
-    relative,
     repo_paths,
 )
+from sos_shell import write_targets  # noqa: E402  # pyright: ignore[reportMissingImports]
+from sos_shell_cmds import Target  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
-MUTATING_WORDS = frozenset(
-    {"rm", "mv", "cp", "truncate", "tee", "dd", "install", "unlink", "shred"}
-)
-INPLACE_FLAGS = ("-i", "--in-place")
-INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
-GIT_MUTATING = frozenset({"rm", "mv", "checkout", "restore", "apply"})
-# [fd or &] > or >> [&] [target]; group 3 "&" means a fd duplication like 2>&1
-REDIRECT_RE = re.compile(r"^(\d*|&)(>>?)(&?)(.*)$")
-DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
 COMMIT_HASH_RE = re.compile(r"^[0-9a-f]{7,40}$")
-SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&"})
-CD_WORDS = frozenset({"cd", "pushd"})
-# Any word that may change the shell directory, wherever it appears in the command
-DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
-UNSAFE_DIR_CHARS = frozenset("$`~*?[&|;()<>{}")
-# A command name built at run time ($x, `...`, eval) may be a cd the parser cannot see
-DYNAMIC_RE = re.compile(r"[$`]|(?<![\w./-])eval(?![\w./-])")
-# git and env options that take the next token as their value
-GIT_VALUE_OPTS = frozenset(
-    {"-C", "-c", "--namespace", "--super-prefix", "--config-env"}
-    | {"--git-dir", "--work-tree", "--exec-path"}
-)
-ENV_VALUE_OPTS = frozenset(
-    {"-u", "--unset", "-a", "--argv0", "-S", "--split-string", "-C", "--chdir"}
-)
-ENV_MOVES = ("-C", "--chdir", "-S", "--split-string")  # -S may hide a cd in its string
+GLOB_CHARS = frozenset("*?[")
 
 
 def block(msg: str) -> None:
@@ -75,6 +61,109 @@ def read_text(path: Path) -> str:
         return path.read_text(encoding="utf-8")
     except OSError:
         return ""
+
+
+@dataclass(frozen=True)
+class Repo:
+    """A locked repository: its root, lock patterns and open approvals."""
+
+    root: Path
+    patterns: tuple[str, ...]
+
+    @property
+    def ledger(self) -> Path:
+        return self.root / LEDGER_REL
+
+    @cached_property
+    def allowed(self) -> frozenset[str]:
+        return open_approved_files(read_text(self.ledger))
+
+    @cached_property
+    def pattern_dirs(self) -> frozenset[str]:
+        """Directory part of each pattern: `tests/` and `sub/t/*.js` -> tests, sub/t."""
+        out: set[str] = set()
+        for p in self.patterns:
+            cut = min((p.index(c) for c in GLOB_CHARS if c in p), default=len(p))
+            head = p[:cut].rsplit("/", 1)[0] if "/" in p[:cut] else ""
+            if head:
+                out.add(head)
+        return frozenset(out)
+
+    def rel(self, path: Path) -> str | None:
+        """Repo-relative POSIX path ("." for the root), or None when outside."""
+        try:
+            return path.relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+
+    def locked(self, rel: str) -> bool:
+        """True when `rel` is a locked file or a locked directory itself."""
+        if rel in self.allowed:
+            return False
+        return (
+            matches(rel, self.patterns)
+            or matches(rel + "/", self.patterns)
+            or rel in self.pattern_dirs
+        )
+
+    def locked_file(self, rel: str) -> bool:
+        """True when `rel` is a locked file (the 0.4.2 match, no directory names)."""
+        return matches(rel, self.patterns) and rel not in self.allowed
+
+    def holds_locked(self, rel: str, pattern: str = "") -> str | None:
+        """Why removing directory `rel` would touch locked state, or None.
+
+        With `pattern` (a glob too large to expand) only paths it matches count.
+        """
+
+        def hit(r: str) -> bool:
+            return not pattern or fnmatch.fnmatch(str(self.root / r), pattern)
+
+        if rel == "." and not pattern:
+            return "저장소 맨 위"
+        prefix = "" if rel == "." else rel + "/"
+        if LEDGER_REL.startswith(prefix) and hit(LEDGER_REL):
+            return LEDGER_REL
+        for d in self.pattern_dirs:
+            if (d + "/").startswith(prefix) and hit(d):
+                return d
+        files = git(self.root, "ls-files", "-co", "--exclude-standard", "--", rel)
+        for f in (files or "").splitlines():
+            if matches(f, self.patterns) and f not in self.allowed and hit(f):
+                return f
+        return None
+
+
+class Repos:
+    """Finds the locked repository of a path, caching by directory."""
+
+    def __init__(self) -> None:
+        self._tops: dict[Path, Path | None] = {}
+        self._repos: dict[Path, Repo | None] = {}
+
+    def _top(self, d: Path) -> Path | None:
+        if d not in self._tops:
+            if (d / ".git").exists():
+                self._tops[d] = d
+            else:
+                self._tops[d] = None if d.parent == d else self._top(d.parent)
+        return self._tops[d]
+
+    def of(self, path: Path) -> Repo | None:
+        """The locked repo that `path` lies in, or None (no repo or no lock)."""
+        d = path
+        while not d.is_dir() and d.parent != d:
+            d = d.parent
+        top = self._top(d)
+        if top is None:
+            return None
+        if top not in self._repos:
+            found = repo_paths(top)
+            patterns = lock_patterns(found[1]) if found else None
+            self._repos[top] = (
+                Repo(found[0].resolve(), patterns) if found and patterns else None
+            )
+        return self._repos[top]
 
 
 def new_content(tool: str, inp: dict[str, Any], current: str) -> str:
@@ -123,193 +212,57 @@ def check_ledger_edit(tool: str, inp: dict[str, Any], ledger: Path) -> None:
         )
 
 
-def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]]:
-    """((token index, file target) written by redirects, indexes used as redirects)."""
-    targets: list[tuple[int, str]] = []
-    used: set[int] = set()
-    for i, t in enumerate(tokens):
-        m = REDIRECT_RE.match(t)
-        if not m:
-            continue
-        used.add(i)
-        dup, rest = m.group(3), m.group(4)
-        if not rest and i + 1 < len(tokens):
-            rest = tokens[i + 1]
-            used.add(i + 1)
-        if dup and (rest.isdigit() or rest == "-"):
-            continue  # 2>&1, >&2, 1>&- : fd duplication, no file written
-        if rest and rest not in DISCARD_TARGETS:
-            targets.append((i, rest))
-    return targets, used
+def where(repo: Repo, rel: str, home: Repo | None) -> str:
+    """`rel`, prefixed with the repo root when it is not the shell's repo."""
+    return rel if home is not None and repo.root == home.root else f"{repo.root}/{rel}"
 
 
-def strip_grouping(token: str) -> str:
-    """Drop subshell parens and a trailing `;` glued to a token: `(cd` -> `cd`."""
-    return token.lstrip("(").rstrip(");") or token
+def check_file_tool(tool: str, inp: dict[str, Any], cwd: Path, repos: Repos) -> None:
+    raw = str(inp.get("file_path") or inp.get("notebook_path") or "").split("\0", 1)[0]
+    if not raw:
+        return
+    path = Path(raw) if Path(raw).is_absolute() else cwd / raw
+    path = path.resolve()
+    repo = repos.of(path)
+    rel = repo.rel(path) if repo else None
+    if repo is None or rel is None:
+        return
+    if rel == LEDGER_REL:
+        check_ledger_edit(tool, inp, repo.ledger)
+    elif matches(rel, repo.patterns) and rel not in repo.allowed:
+        block(
+            f"{where(repo, rel, repos.of(cwd))} 는 잠긴 테스트야. 스펙이 바뀌어 고쳐야 하면 sos:regress 로 "
+            "TEST-LEDGER.md 에 줄을 추가하고 사람 승인을 받아. 테스트가 틀렸다고 보이면 멈추고 물어봐."
+        )
 
 
-def literal_dir(token: str) -> bool:
-    """True when a directory operand names a fixed path (no expansion, operators, or `-`)."""
-    return bool(token) and token != "-" and not UNSAFE_DIR_CHARS & set(token)
-
-
-def moved(
-    bases: tuple[Path, ...], target: str, fallback: tuple[Path, ...]
-) -> tuple[Path, ...]:
-    """Bases after changing directory to `target`; unknown targets keep every candidate."""
-    if literal_dir(target):
-        return tuple(dict.fromkeys((b / target).resolve() for b in bases))
-    return tuple(dict.fromkeys((*bases, *fallback)))
-
-
-def closers(token: str) -> int:
-    """Number of `)` closing a subshell at the end of a token (`true);` -> 1)."""
-    core = token.rstrip(";")
-    return len(core) - len(core.rstrip(")"))
-
-
-def unquoted_newlines_as_separators(command: str) -> str:
-    """Turn newlines outside quotes into `;` so shlex keeps the segment boundary."""
-    out: list[str] = []
-    quote, escaped = "", False
-    for ch in command:
-        if escaped:
-            escaped = False
-        elif ch == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "\n":
-            ch = " ; "
-        out.append(ch)
-    return "".join(out)
-
-
-def cd_target(tokens: list[str], i: int) -> str:
-    """Directory operand of the cd/pushd at tokens[i], or "" when it cannot be known."""
-    j = i + 1
-    while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-":
-        j += 1  # -P, -L, -e, --
-    if j >= len(tokens) or tokens[j] in SEPARATORS:
-        return ""
-    target = tokens[j].rstrip(";")
-    return target if literal_dir(target) and closers(tokens[j]) == 0 else ""
-
-
-def git_moves(tokens: list[str], i: int) -> list[str]:
-    """Directory steps the git at tokens[i] takes before its subcommand ("" = unknown).
-
-    Repeated -C compose like git does (`-C sub -C ..` is the start directory).
-    """
-    steps: list[str] = []
-    j = i + 1
-    while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SEPARATORS:
-        t = tokens[j]
-        value = tokens[j + 1] if t in GIT_VALUE_OPTS and j + 1 < len(tokens) else None
-        if t == "-C":
-            steps.append(value if value is not None and literal_dir(value) else "")
-        elif t.startswith("-C"):
-            steps.append(t[2:] if literal_dir(t[2:]) else "")
-        elif t.startswith(("--git-dir", "--work-tree")):
-            steps.append("")
-        j += 2 if value is not None else 1
-    return steps
-
-
-def env_moves(tokens: list[str], i: int) -> bool:
-    """True when the env at tokens[i] may change directory (-C, --chdir, -S string)."""
-    j = i + 1
-    while j < len(tokens) and tokens[j] not in SEPARATORS:
-        t = tokens[j]
-        if t.startswith(ENV_MOVES):
-            return True
-        if t.startswith("-"):
-            j += 2 if t in ENV_VALUE_OPTS else 1
-        elif "=" in t:
-            j += 1  # NAME=VALUE before the command
-        else:
-            break
-    return False
-
-
-def token_bases(
-    tokens: list[str], cwd: Path, root: Path, command: str
-) -> list[tuple[Path, ...]]:
-    """Directories each token's relative path may be read from.
-
-    Follows `cd`/`pushd` at the start of a segment, restores the directory
-    after a `( ... )` subshell, and applies `git -C <dir>` within its segment.
-    An unknown target keeps every base seen so far plus the cwd and repo root.
-    When the command may change directory in a way this does not follow (cd
-    in `$( )`, after `builtin`/`then`, glued operators, or any `$`, backtick
-    or `eval` that can build a command name) every token gets all those
-    bases, so the repo root stays a floor and no lock is missed.
-    """
-    fallback = (cwd, root)
-    current: tuple[Path, ...] = (cwd,)
-    seen: list[Path] = [cwd]
-    stack: list[tuple[Path, ...]] = []
-    seg_base: tuple[Path, ...] = current
-    seg_words: list[str] = []
-    out: list[tuple[Path, ...]] = []
-    followed = 0
-    for i, raw in enumerate(tokens):
-        stack.extend([current] * (len(raw) - len(raw.lstrip("("))))
-        word = strip_grouping(raw).rsplit("/", 1)[-1]
-        out.append(seg_base)
-        if not seg_words and word in CD_WORDS | {"popd"} and raw.lstrip("(") == word:
-            followed += 1
-            target = cd_target(tokens, i) if word != "popd" else ""
-            current = moved(current, target, fallback)
-            seg_base = current
-        elif word == "git":
-            for step in git_moves(tokens, i):
-                seg_base = moved(seg_base, step, fallback)
-        elif word == "env" and env_moves(tokens, i):
-            seg_base = moved(seg_base, "", fallback)
-        seen.extend(seg_base)
-        if raw not in SEPARATORS and raw.strip("({") != "":
-            seg_words.append(word)
-        if raw in SEPARATORS or raw.endswith(";") or closers(raw):
-            for _ in range(closers(raw)):
-                current = stack.pop() if stack else current
-            seg_base, seg_words = current, []
-    if followed != len(DIR_WORD_RE.findall(command)) or DYNAMIC_RE.search(command):
-        every = tuple(dict.fromkeys((*seen, *fallback)))
-        return [every] * len(tokens)
-    return out
-
-
-def bash_write_targets(command: str, root: Path, cwd: Path | None = None) -> list[str]:
-    """Repo-relative paths a Bash command may write.
-
-    A redirect writes only its own target. Other path tokens count only when
-    the command itself mutates files (rm, sed -i, git checkout, ...).
-    Relative paths are read from the shell's working directory as moved by
-    `cd` and `git -C` (see token_bases).
-    """
-    command = unquoted_newlines_as_separators(command)
-    try:
-        tokens = shlex.split(command, posix=True)
-    except ValueError:
-        tokens = command.split()
-    words = [strip_grouping(t).rsplit("/", 1)[-1] for t in tokens]
-    mutating = any(w in MUTATING_WORDS for w in words)
-    mutating |= any(
-        w in INPLACE_TOOLS and any(f.startswith(INPLACE_FLAGS) for f in tokens)
-        for w in words
-    )
-    if "git" in words:
-        i = words.index("git")
-        mutating |= any(w in GIT_MUTATING for w in words[i + 1 :])
-    targets, used = redirect_targets(tokens)
-    if mutating:
-        targets += [(i, t) for i, t in enumerate(tokens) if i not in used]
-    bases = token_bases(tokens, cwd or root, root, command)
-    rels = (relative(strip_grouping(t), root, b) for i, t in targets for b in bases[i])
-    return list(dict.fromkeys(r for r in rels if r))
+def check_shell_target(t: Target, repos: Repos, home: Repo | None) -> None:
+    if t.source:
+        return  # a file the command only reads (sos_shell flags it when also written)
+    if t.ancestor and home is not None and home.root.is_relative_to(t.path):
+        if t.path != home.root:
+            block(f"{t.path} 는 잠긴 테스트가 있는 저장소를 품고 있어 지울 수 없어.")
+    repo = repos.of(t.path)
+    rel = repo.rel(t.path) if repo else None
+    if repo is None or rel is None:
+        return
+    shown = where(repo, rel, home)
+    if t.unknown:
+        block(
+            f"이 명령이 {shown} 아래에서 바꿀 파일을 알 수 없어. 테스트가 잠겨 있으니 "
+            "패치는 파일로 저장해 `patch -i <파일>` 처럼 넘기고, 푸는 폴더는 글자로 적어."
+        )
+    if rel == LEDGER_REL:
+        block(
+            "TEST-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해."
+        )
+    if repo.locked(rel) if not t.file_only else repo.locked_file(rel):
+        block(f"{shown} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
+    reason = repo.holds_locked(rel, t.glob) if t.ancestor else None
+    if reason:
+        block(
+            f"{shown} 를 통째로 지우거나 옮기거나 그 안에 풀면 {reason} 까지 바뀌어. 잠긴 동안은 안 돼."
+        )
 
 
 def main() -> None:
@@ -317,43 +270,28 @@ def main() -> None:
         event = json.load(sys.stdin)
     except (ValueError, OSError):
         sys.exit(0)
+    try:
+        judge(event)
+    except Exception as e:  # noqa: BLE001  # a crash exits 1, which does not block
+        block(
+            f"잠금 훅이 이 입력을 판정하다 멈췄어({type(e).__name__}: {e}). 테스트 잠금 중이라 막았어."
+        )
+    sys.exit(0)
+
+
+def judge(event: dict[str, Any]) -> None:
     tool = event.get("tool_name", "")
     inp = event.get("tool_input") or {}
     cwd = Path(event.get("cwd") or ".").resolve()
-    repo = repo_paths(cwd)
-    if repo is None:
-        sys.exit(0)
-    root, git_dir = repo
-    patterns = lock_patterns(git_dir)
-    if patterns is None:
-        sys.exit(0)
-    ledger = root / LEDGER_REL
-    allowed = open_approved_files(read_text(ledger))
-
+    repos = Repos()
     if tool in FILE_TOOLS:
-        target = inp.get("file_path") or inp.get("notebook_path") or ""
-        rel = relative(str(target), root, cwd)
-        if rel is None:
-            sys.exit(0)
-        if rel == LEDGER_REL:
-            check_ledger_edit(tool, inp, ledger)
-            sys.exit(0)
-        if matches(rel, patterns) and rel not in allowed:
-            block(
-                f"{rel} 는 잠긴 테스트야. 스펙이 바뀌어 고쳐야 하면 sos:regress 로 "
-                "TEST-LEDGER.md 에 줄을 추가하고 사람 승인을 받아. 테스트가 틀렸다고 보이면 멈추고 물어봐."
-            )
-        sys.exit(0)
-
-    if tool == "Bash":
-        for rel in bash_write_targets(str(inp.get("command", "")), root, cwd):
-            if rel == LEDGER_REL:
-                block(
-                    "TEST-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해."
-                )
-            if matches(rel, patterns) and rel not in allowed:
-                block(f"{rel} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
-    sys.exit(0)
+        check_file_tool(tool, inp, cwd, repos)
+    elif tool == "Bash":
+        found = repo_paths(cwd)
+        floor = found[0].resolve() if found else cwd
+        home = repos.of(cwd)
+        for t in write_targets(str(inp.get("command", "")), cwd, floor):
+            check_shell_target(t, repos, home)
 
 
 if __name__ == "__main__":
