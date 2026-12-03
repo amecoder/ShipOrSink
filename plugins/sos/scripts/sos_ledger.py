@@ -159,11 +159,15 @@ def matches(rel: str, patterns: tuple[str, ...]) -> bool:
     return False
 
 
-def relative(path: str, root: Path) -> str | None:
-    """Repo-relative POSIX path for `path`, or None when outside the repo."""
+def relative(path: str, root: Path, base: Path | None = None) -> str | None:
+    """Repo-relative POSIX path for `path`, or None when outside the repo.
+
+    A relative `path` is read from `base` (the shell's working directory),
+    falling back to the repo root when no base is given.
+    """
     p = Path(path)
     if not p.is_absolute():
-        p = root / p
+        p = (base or root) / p
     try:
         return p.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
