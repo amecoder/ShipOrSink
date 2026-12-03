@@ -41,6 +41,9 @@ env:
   DOCKERFILE_PATH: "./Dockerfile"
   # 이미지 이름 (레지스트리 없이 — 빌드 검증 용도)
   IMAGE_NAME: "app"
+  # Trivy binary version — without it trivy-action falls back to its own default
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_VERSION: "v0.76.2"
 
 jobs:
   # ──────────────────────────────────────────────────────────────────────────
@@ -147,17 +150,21 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: "${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
+          version: ${{ env.TRIVY_VERSION }}
           format: "table"
           exit-code: "1"
           severity: "CRITICAL,HIGH"
           # .trivyignore 파일로 허용된 CVE 관리 가능
 
-      # Trivy SARIF 리포트 생성 (GitHub Security 탭 연동용, 실패해도 생성)
+      # Trivy SARIF 리포트 생성 (실패해도 생성) — 아래 단계가 아티팩트로만 올린다.
+      # Security 탭에 올리려면 github/codeql-action/upload-sarif 와 security-events: write 권한이 필요하다
+      # (비공개 저장소는 코드 스캐닝 기능도 켜져 있어야 한다)
       - name: Generate Trivy SARIF report
         if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: "${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
+          version: ${{ env.TRIVY_VERSION }}
           format: "sarif"
           output: "trivy-results.sarif"
           severity: "CRITICAL,HIGH"

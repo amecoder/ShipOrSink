@@ -117,6 +117,16 @@ ALWAYS_ON="security coding-convention git-workflow tdd definition-of-done projec
         || { echo "hadolint failure-threshold is not warning"; return 1; }
 }
 
+# version: 이 없으면 trivy-action 이 자기 기본값(v0.36.0 은 v0.70.0)을 써서 Trivy 본체가 Renovate 밖에 남았다.
+@test "ci-docker: 두 Trivy 단계가 모두 env.TRIVY_VERSION 으로 고정한 Trivy 를 쓴다" {
+    local f="$REPO_ROOT/common/ci-templates/ci-docker.yml" versions n
+    n="$(yq '[.jobs.trivy.steps[] | select(.uses // "" | test("trivy-action@"))] | length' "$f")"
+    [ "$n" -ge 2 ] || { echo "expected 2+ trivy-action steps, got $n"; return 1; }
+    versions="$(yq -r '.jobs.trivy.steps[] | select(.uses // "" | test("trivy-action@")) | .with.version' "$f" | sort -u)"
+    [ "$versions" = '${{ env.TRIVY_VERSION }}' ] || { echo "Trivy version not from env.TRIVY_VERSION: $versions"; return 1; }
+    yq -r '.["env"].TRIVY_VERSION' "$f" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' || { echo "TRIVY_VERSION is not vX.Y.Z"; return 1; }
+}
+
 @test "ci: python 잡이 고정 버전 ruff·mypy 로 표준 훅 Python(hooklib.py)을 검사한다 (2026-10-28 설계 ①)" {
     runs="$(yq '.jobs.python.steps[].run' "$PROJECT_ROOT/.github/workflows/ci.yml")"
     printf '%s\n' "$runs" | grep -Fq 'pip" install --quiet "ruff==${RUFF_VERSION}" "mypy==${MYPY_VERSION}"' || { echo "버전 고정 설치 없음"; return 1; }
