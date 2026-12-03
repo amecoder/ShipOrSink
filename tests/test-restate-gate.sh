@@ -481,4 +481,63 @@ python3 plugins/sos/scripts/claude-promote.py status extra
 od -c a.txt > b
 EOF
 
+
+echo "[G23] 0.4.2 C3: 읽기만 하는 test·--version·git --git-dir ls-tree·gh release view 는 통과하고, 쓰기 꼴은 막힌다"
+prompt g23 "새 일 해 줘" "$R/report.jsonl"; expect_state g23 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g23 pass "$c"; done <<'EOF'
+test -x plugins/sos/hooks/test-lock.py
+[ -f HANDOFF.md ]
+test -d docs && echo yes
+python3 --version
+python3 -V
+node --version
+git --version
+bats --version
+git --git-dir=.git ls-tree HEAD
+git --git-dir=/x/.git --work-tree=/x ls-tree -r HEAD
+git ls-tree -r --name-only HEAD
+git rev-parse --show-toplevel
+git -C sub rev-parse HEAD
+gh release view v0.4.1
+gh release list --limit 5
+gh issue view 3
+gh issue list
+gh run view 123 --log
+gh run list
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g23 deny "$c"; done <<'EOF'
+python3 --version > v.txt
+python3 -c 'print(1)'
+python3 build.py --version
+./build.sh --version
+node app.js --version
+git --git-dir=.git -c core.pager=sh log
+git --git-dir=.git checkout main
+git --git-dir .git checkout main
+git rev-parse --git-path x > y
+gh release create v9.9.9
+gh release delete v0.1.0
+gh release download v0.4.1
+gh release edit v0.4.1 --notes x
+gh issue create --title x
+gh run rerun 123
+gh run cancel 123
+test -x a > b
+EOF
+
+echo "[S7] 0.4.2 C4: 영어로 쓴 답의 되짚기·추천·진행 질문도 승인을 구하는 표식이다"
+mk_transcript "$R/en-restate.jsonl" "I understand you want to fix the date line in HANDOFF. Shall I proceed?"
+mk_transcript "$R/en-understood.jsonl" "i understood the plan: fix the date line only."
+mk_transcript "$R/en-bundle.jsonl" $'You can choose:\n- now\n- later\n\nMy recommendation is "now".'
+mk_transcript "$R/en-grill.jsonl" $'1. Which file should I change?\n   Recommended: HANDOFF.md'
+mk_transcript "$R/en-report.jsonl" "I fixed HANDOFF. All 12 tests pass."
+prompt s7a "응" "$R/en-restate.jsonl"; expect_state s7a unlocked "\"I understand\" 뒤 \"응\" 은 풀림"
+prompt s7b "응" "$R/en-understood.jsonl"; expect_state s7b unlocked "소문자 \"i understood\" 뒤 \"응\" 은 풀림"
+prompt s7c "응" "$R/en-bundle.jsonl"; expect_state s7c unlocked "\"My recommendation is\" 뒤 \"응\" 은 풀림"
+prompt s7d "응" "$R/en-grill.jsonl"; expect_state s7d unlocked "\"Recommended:\" 뒤 \"응\" 은 풀림"
+prompt s7e "응" "$R/en-report.jsonl"; expect_state s7e locked "표식 없는 영어 보고 뒤 \"응\" 은 잠김"
+prompt s7f "다른 거 해 줘" "$R/report.jsonl"
+printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("My recommendation is")' >/dev/null 2>&1 \
+  && ok "잠김 안내가 영어 표식을 적는다" || bad "잠김 안내에 영어 표식 없음" "$OUT"
+
 summary
