@@ -123,6 +123,40 @@ expect "root: git -C sub checkout sub test blocked" 2 "$(run_hook "$(bash_in "$R
 expect "sub: git -C .. checkout root test blocked" 2 "$(run_hook "$(bash_in "$S" "git -C .. checkout -- tests/test_auth.py")")"
 expect "root: git -C sub checkout sub ledger is not the sos ledger" 0 "$(run_hook "$(bash_in "$R" "git -C sub checkout -- docs/TEST-LEDGER.md")")"
 
+echo "T15 directory changes the parser cannot follow keep the repo root as a candidate (review of C1)"
+NL=$'\n'
+while IFS= read -r c; do
+  [ -n "$c" ] || continue
+  c="${c//@NL@/$NL}"
+  expect "sub: blocked: ${c//$NL/\\n}" 2 "$(run_hook "$(bash_in "$S" "$c")")"
+done <<'EOF'
+cd ..@NL@rm tests/test_auth.py
+cd ..@NL@  echo x > tests/test_auth.py
+pushd .. >/dev/null@NL@rm tests/test_auth.py
+cd .. # c@NL@rm tests/test_auth.py
+cd -- .. && rm tests/test_auth.py
+cd -P .. && rm tests/test_auth.py
+cd -L .. && rm tests/test_auth.py
+( cd .. ; rm tests/test_auth.py )
+{ cd ..; rm tests/test_auth.py; }
+if true; then cd ..; rm tests/test_auth.py; fi
+builtin cd .. && rm tests/test_auth.py
+command cd .. && rm tests/test_auth.py
+time cd .. ; rm tests/test_auth.py
+! cd .. ; rm tests/test_auth.py
+echo $(cd ..; rm tests/test_auth.py)
+x=$(cd ..; pwd); rm tests/test_auth.py
+echo `cd ..; rm tests/test_auth.py`
+(true);cd .. ; rm tests/test_auth.py
+git -c x=y -C .. checkout -- tests/test_auth.py
+git -C.. checkout -- tests/test_auth.py
+git --work-tree=.. checkout -- tests/test_auth.py
+git --git-dir=../.git --work-tree=.. rm tests/test_auth.py
+env -C .. rm tests/test_auth.py
+env --chdir=.. rm tests/test_auth.py
+EOF
+expect "root: glued cd sub||true; rm sub test blocked" 2 "$(run_hook "$(bash_in "$R" "cd sub||true; rm tests/x.test.js")")"
+
 echo "T14 redirects alone do not make a command a write (0.4.2 bug 2 regression)"
 expect "git add locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_in "$R" "git add tests/test_auth.py 2>&1 | tail -1")")"
 expect "sub: git add locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_in "$S" "git add tests/x.test.js 2>&1 | tail -1")")"

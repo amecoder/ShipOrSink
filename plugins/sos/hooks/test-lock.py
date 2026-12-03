@@ -49,6 +49,11 @@ DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
 COMMIT_HASH_RE = re.compile(r"^[0-9a-f]{7,40}$")
 SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&"})
 CD_WORDS = frozenset({"cd", "pushd"})
+# Any word that may change the shell directory, wherever it appears in the command
+DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
+UNSAFE_DIR_CHARS = frozenset("$`~*?[&|;()<>{}")
+GIT_LOCATION = ("-C", "--work-tree", "--git-dir")
+ENV_CHDIR = ("-C", "--chdir")
 
 
 def block(msg: str) -> None:
@@ -133,8 +138,8 @@ def strip_grouping(token: str) -> str:
 
 
 def literal_dir(token: str) -> bool:
-    """True when a cd target names a fixed directory (no expansion, not `-`)."""
-    return bool(token) and token != "-" and not any(c in token for c in "$`~*?[")
+    """True when a directory operand names a fixed path (no expansion, operators, or `-`)."""
+    return bool(token) and token != "-" and not UNSAFE_DIR_CHARS & set(token)
 
 
 def moved(
@@ -152,48 +157,107 @@ def closers(token: str) -> int:
     return len(core) - len(core.rstrip(")"))
 
 
-def token_bases(tokens: list[str], cwd: Path, root: Path) -> list[tuple[Path, ...]]:
+def unquoted_newlines_as_separators(command: str) -> str:
+    """Turn newlines outside quotes into `;` so shlex keeps the segment boundary."""
+    out: list[str] = []
+    quote, escaped = "", False
+    for ch in command:
+        if escaped:
+            escaped = False
+        elif ch == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "\n":
+            ch = " ; "
+        out.append(ch)
+    return "".join(out)
+
+
+def cd_target(tokens: list[str], i: int) -> str:
+    """Directory operand of the cd/pushd at tokens[i], or "" when it cannot be known."""
+    j = i + 1
+    while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-":
+        j += 1  # -P, -L, -e, --
+    if j >= len(tokens) or tokens[j] in SEPARATORS:
+        return ""
+    target = tokens[j].rstrip(";")
+    return target if literal_dir(target) and closers(tokens[j]) == 0 else ""
+
+
+def git_moves(tokens: list[str], i: int) -> str | None:
+    """None when the git at tokens[i] stays put, its -C dir, or "" when the dir is unknown."""
+    j, moved_to = i + 1, None
+    while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SEPARATORS:
+        t = tokens[j]
+        if t == "-c" and j + 1 < len(tokens):
+            j += 2  # -c name=value
+            continue
+        if t == "-C" and j + 1 < len(tokens):
+            moved_to = tokens[j + 1] if literal_dir(tokens[j + 1]) else ""
+            j += 2
+            continue
+        if t.startswith(GIT_LOCATION):
+            moved_to = t[2:] if t.startswith("-C") and literal_dir(t[2:]) else ""
+        j += 1
+    return moved_to
+
+
+def env_moves(tokens: list[str], i: int) -> bool:
+    """True when the env at tokens[i] changes directory (-C dir, --chdir=dir)."""
+    j = i + 1
+    while j < len(tokens) and tokens[j].startswith("-"):
+        if tokens[j].startswith(ENV_CHDIR):
+            return True
+        j += 1
+    return False
+
+
+def token_bases(
+    tokens: list[str], cwd: Path, root: Path, command: str
+) -> list[tuple[Path, ...]]:
     """Directories each token's relative path may be read from.
 
-    Follows `cd`/`pushd` between segments, restores the directory after a
-    `( ... )` subshell, and applies `git -C <dir>` within its segment. When a
-    target cannot be known (`$D`, `-`, no argument, `popd`) every base seen so
-    far plus the cwd and repo root stay candidates, so a lock is never missed
-    by guessing.
+    Follows `cd`/`pushd` at the start of a segment, restores the directory
+    after a `( ... )` subshell, and applies `git -C <dir>` within its segment.
+    An unknown target keeps every base seen so far plus the cwd and repo root.
+    When the command changes directory in a way this does not follow (cd in
+    `$( )`, after `builtin`/`then`, glued operators, ...) every token gets all
+    those bases, so the repo root stays a floor and no lock is missed.
     """
     fallback = (cwd, root)
     current: tuple[Path, ...] = (cwd,)
+    seen: list[Path] = [cwd]
     stack: list[tuple[Path, ...]] = []
     seg_base: tuple[Path, ...] = current
     seg_words: list[str] = []
     out: list[tuple[Path, ...]] = []
-    i = 0
-    while i < len(tokens):
-        last = tokens[i]
-        stack.extend([current] * (len(last) - len(last.lstrip("("))))
-        word = strip_grouping(last).rsplit("/", 1)[-1]
+    followed = 0
+    for i, raw in enumerate(tokens):
+        stack.extend([current] * (len(raw) - len(raw.lstrip("("))))
+        word = strip_grouping(raw).rsplit("/", 1)[-1]
         out.append(seg_base)
-        takes_arg = i + 1 < len(tokens) and tokens[i + 1] not in SEPARATORS
-        if not seg_words and word in CD_WORDS | {"popd"}:
-            target = ""
-            if word != "popd" and takes_arg and closers(last) == 0:
-                i += 1
-                last = tokens[i]
-                out.append(seg_base)
-                target = strip_grouping(last)
+        if not seg_words and word in CD_WORDS | {"popd"} and raw.lstrip("(") == word:
+            followed += 1
+            target = cd_target(tokens, i) if word != "popd" else ""
             current = moved(current, target, fallback)
-        elif seg_words[-1:] == ["git"] and word == "-C" and takes_arg:
-            i += 1
-            last = tokens[i]
-            out.append(seg_base)
-            seg_base = moved(seg_base, strip_grouping(last), fallback)
-        if last not in SEPARATORS:
+            seg_base = current
+        elif word == "git" and (to := git_moves(tokens, i)) is not None:
+            seg_base = moved(seg_base, to, fallback)
+        elif word == "env" and env_moves(tokens, i):
+            seg_base = moved(seg_base, "", fallback)
+        seen.extend(seg_base)
+        if raw not in SEPARATORS and raw.strip("({") != "":
             seg_words.append(word)
-        if last in SEPARATORS or last.endswith(";") or closers(last):
-            for _ in range(closers(last)):
+        if raw in SEPARATORS or raw.endswith(";") or closers(raw):
+            for _ in range(closers(raw)):
                 current = stack.pop() if stack else current
             seg_base, seg_words = current, []
-        i += 1
+    if followed != len(DIR_WORD_RE.findall(command)):
+        every = tuple(dict.fromkeys((*seen, *fallback)))
+        return [every] * len(tokens)
     return out
 
 
@@ -205,6 +269,7 @@ def bash_write_targets(command: str, root: Path, cwd: Path | None = None) -> lis
     Relative paths are read from the shell's working directory as moved by
     `cd` and `git -C` (see token_bases).
     """
+    command = unquoted_newlines_as_separators(command)
     try:
         tokens = shlex.split(command, posix=True)
     except ValueError:
@@ -221,7 +286,7 @@ def bash_write_targets(command: str, root: Path, cwd: Path | None = None) -> lis
     targets, used = redirect_targets(tokens)
     if mutating:
         targets += [(i, t) for i, t in enumerate(tokens) if i not in used]
-    bases = token_bases(tokens, cwd or root, root)
+    bases = token_bases(tokens, cwd or root, root, command)
     rels = (relative(strip_grouping(t), root, b) for i, t in targets for b in bases[i])
     return list(dict.fromkeys(r for r in rels if r))
 
