@@ -52,8 +52,17 @@ CD_WORDS = frozenset({"cd", "pushd"})
 # Any word that may change the shell directory, wherever it appears in the command
 DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
 UNSAFE_DIR_CHARS = frozenset("$`~*?[&|;()<>{}")
-GIT_LOCATION = ("-C", "--work-tree", "--git-dir")
-ENV_CHDIR = ("-C", "--chdir")
+# A command name built at run time ($x, `...`, eval) may be a cd the parser cannot see
+DYNAMIC_RE = re.compile(r"[$`]|(?<![\w./-])eval(?![\w./-])")
+# git and env options that take the next token as their value
+GIT_VALUE_OPTS = frozenset(
+    {"-C", "-c", "--namespace", "--super-prefix", "--config-env"}
+    | {"--git-dir", "--work-tree", "--exec-path"}
+)
+ENV_VALUE_OPTS = frozenset(
+    {"-u", "--unset", "-a", "--argv0", "-S", "--split-string", "-C", "--chdir"}
+)
+ENV_MOVES = ("-C", "--chdir", "-S", "--split-string")  # -S may hide a cd in its string
 
 
 def block(msg: str) -> None:
@@ -187,31 +196,39 @@ def cd_target(tokens: list[str], i: int) -> str:
     return target if literal_dir(target) and closers(tokens[j]) == 0 else ""
 
 
-def git_moves(tokens: list[str], i: int) -> str | None:
-    """None when the git at tokens[i] stays put, its -C dir, or "" when the dir is unknown."""
-    j, moved_to = i + 1, None
+def git_moves(tokens: list[str], i: int) -> list[str]:
+    """Directory steps the git at tokens[i] takes before its subcommand ("" = unknown).
+
+    Repeated -C compose like git does (`-C sub -C ..` is the start directory).
+    """
+    steps: list[str] = []
+    j = i + 1
     while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SEPARATORS:
         t = tokens[j]
-        if t == "-c" and j + 1 < len(tokens):
-            j += 2  # -c name=value
-            continue
-        if t == "-C" and j + 1 < len(tokens):
-            moved_to = tokens[j + 1] if literal_dir(tokens[j + 1]) else ""
-            j += 2
-            continue
-        if t.startswith(GIT_LOCATION):
-            moved_to = t[2:] if t.startswith("-C") and literal_dir(t[2:]) else ""
-        j += 1
-    return moved_to
+        value = tokens[j + 1] if t in GIT_VALUE_OPTS and j + 1 < len(tokens) else None
+        if t == "-C":
+            steps.append(value if value is not None and literal_dir(value) else "")
+        elif t.startswith("-C"):
+            steps.append(t[2:] if literal_dir(t[2:]) else "")
+        elif t.startswith(("--git-dir", "--work-tree")):
+            steps.append("")
+        j += 2 if value is not None else 1
+    return steps
 
 
 def env_moves(tokens: list[str], i: int) -> bool:
-    """True when the env at tokens[i] changes directory (-C dir, --chdir=dir)."""
+    """True when the env at tokens[i] may change directory (-C, --chdir, -S string)."""
     j = i + 1
-    while j < len(tokens) and tokens[j].startswith("-"):
-        if tokens[j].startswith(ENV_CHDIR):
+    while j < len(tokens) and tokens[j] not in SEPARATORS:
+        t = tokens[j]
+        if t.startswith(ENV_MOVES):
             return True
-        j += 1
+        if t.startswith("-"):
+            j += 2 if t in ENV_VALUE_OPTS else 1
+        elif "=" in t:
+            j += 1  # NAME=VALUE before the command
+        else:
+            break
     return False
 
 
@@ -223,9 +240,10 @@ def token_bases(
     Follows `cd`/`pushd` at the start of a segment, restores the directory
     after a `( ... )` subshell, and applies `git -C <dir>` within its segment.
     An unknown target keeps every base seen so far plus the cwd and repo root.
-    When the command changes directory in a way this does not follow (cd in
-    `$( )`, after `builtin`/`then`, glued operators, ...) every token gets all
-    those bases, so the repo root stays a floor and no lock is missed.
+    When the command may change directory in a way this does not follow (cd
+    in `$( )`, after `builtin`/`then`, glued operators, or any `$`, backtick
+    or `eval` that can build a command name) every token gets all those
+    bases, so the repo root stays a floor and no lock is missed.
     """
     fallback = (cwd, root)
     current: tuple[Path, ...] = (cwd,)
@@ -244,8 +262,9 @@ def token_bases(
             target = cd_target(tokens, i) if word != "popd" else ""
             current = moved(current, target, fallback)
             seg_base = current
-        elif word == "git" and (to := git_moves(tokens, i)) is not None:
-            seg_base = moved(seg_base, to, fallback)
+        elif word == "git":
+            for step in git_moves(tokens, i):
+                seg_base = moved(seg_base, step, fallback)
         elif word == "env" and env_moves(tokens, i):
             seg_base = moved(seg_base, "", fallback)
         seen.extend(seg_base)
@@ -255,7 +274,7 @@ def token_bases(
             for _ in range(closers(raw)):
                 current = stack.pop() if stack else current
             seg_base, seg_words = current, []
-    if followed != len(DIR_WORD_RE.findall(command)):
+    if followed != len(DIR_WORD_RE.findall(command)) or DYNAMIC_RE.search(command):
         every = tuple(dict.fromkeys((*seen, *fallback)))
         return [every] * len(tokens)
     return out

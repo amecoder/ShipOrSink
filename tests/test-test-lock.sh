@@ -154,7 +154,18 @@ git --work-tree=.. checkout -- tests/test_auth.py
 git --git-dir=../.git --work-tree=.. rm tests/test_auth.py
 env -C .. rm tests/test_auth.py
 env --chdir=.. rm tests/test_auth.py
+eval 'c'd ..; rm tests/test_auth.py
+eval "c""d .."; rm tests/test_auth.py
+a=c b=d; ${a}${b} ..; rm tests/test_auth.py
+x="c"; ${x}d ..; rm tests/test_auth.py
+$'\x63d' ..; rm tests/test_auth.py
+`echo c`d ..; rm tests/test_auth.py
+env -u X -C .. rm tests/test_auth.py
+env -S 'cd ..' rm tests/test_auth.py
+git --namespace x -C .. rm tests/test_auth.py
 EOF
+expect "root: git -C sub -C .. composes to the root" 2 "$(run_hook "$(bash_in "$R" "git -C sub -C .. rm tests/test_auth.py")")"
+expect "root: git -C sub -C ../ checkout composes" 2 "$(run_hook "$(bash_in "$R" "git -C sub -C ../ checkout -- tests/x.test.js")")"
 expect "root: glued cd sub||true; rm sub test blocked" 2 "$(run_hook "$(bash_in "$R" "cd sub||true; rm tests/x.test.js")")"
 
 echo "T14 redirects alone do not make a command a write (0.4.2 bug 2 regression)"
