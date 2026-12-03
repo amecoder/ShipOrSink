@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-"""Shared helpers: TEST-LEDGER.md parsing, test-lock patterns, repo discovery.
-
-The ledger is a Markdown table. A row is "approved" only when both
-`approved_by` and `approved_at` are filled. Those two columns are written by a
-human; the test-lock hook refuses edits by the agent that would add them.
-"""
+# Shared helpers: TEST-LEDGER.md parsing, test-lock patterns, repo discovery.
+#
+# The ledger is a Markdown table. A row is "approved" only when both
+# `approved_by` and `approved_at` are filled. Those two columns are written by a
+# human; the test-lock hook refuses edits by the agent that would add them.
 
 import fnmatch
 import subprocess

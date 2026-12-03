@@ -22,6 +22,7 @@ State lives in ${CLAUDE_PLUGIN_DATA}/restate-gate/<session>.json. Any error is w
 ${CLAUDE_PLUGIN_DATA}/restate-gate.err and the hook passes (fail-open): a broken gate must not stop
 every session.
 """
+
 from __future__ import annotations
 
 import json
@@ -30,6 +31,7 @@ import re
 import shlex
 import sys
 import time
+from typing import Any
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 UNSAFE = re.compile(r"[^\w.-]")
@@ -40,55 +42,184 @@ SKIP = "확인 생략"
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
 # The same markers when the reply is written in English, matched without case.
-EN_MARKERS = re.compile(r"\b(?:i understand|i understood|my recommendation is|recommended:|shall i proceed)", re.I)
+EN_MARKERS = re.compile(
+    r"\b(?:i understand|i understood|my recommendation is|recommended:|shall i proceed)",
+    re.I,
+)
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
-APPROVAL = re.compile(r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)")
-NEGATION = re.compile(r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소")
+APPROVAL = re.compile(
+    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)"
+)
+NEGATION = re.compile(
+    r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
+)
 # Words that may stand next to an approval word without making the line a new instruction.
-FILLERS = frozenset({"그럼", "바로", "지금", "네", "예", "요", "너", "그렇게", "그대로", "해", "줘", "봐"})
-OPTION_NAME = re.compile(r"[A-Za-z]|[0-9]+번?")  # "a", "(b)", "1번", "2)" once punctuation is split off
+FILLERS = frozenset(
+    {
+        "그럼",
+        "바로",
+        "지금",
+        "네",
+        "예",
+        "요",
+        "너",
+        "그렇게",
+        "그대로",
+        "해",
+        "줘",
+        "봐",
+    }
+)
+OPTION_NAME = re.compile(
+    r"[A-Za-z]|[0-9]+번?"
+)  # "a", "(b)", "1번", "2)" once punctuation is split off
 SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both ways
 GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word
 BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·응·맞아·맞어·좋아·추천대로·하자"
 
-READ_TOOLS = frozenset({"Read", "Grep", "Glob", "LSP", "ToolSearch", "WebSearch", "WebFetch", "Skill", "Agent"})
+READ_TOOLS = frozenset(
+    {
+        "Read",
+        "Grep",
+        "Glob",
+        "LSP",
+        "ToolSearch",
+        "WebSearch",
+        "WebFetch",
+        "Skill",
+        "Agent",
+    }
+)
 READ_TOOL_PREFIXES = ("mcp__context7__",)
-PLAIN_COMMANDS = frozenset({"cat", "head", "tail", "grep", "ls", "wc", "jq", "diff", "cmp", "stat", "date",
-                            "cd", "pwd", "echo", "true", "cut", "tr", "od", "test", "["})
+PLAIN_COMMANDS = frozenset(
+    {
+        "cat",
+        "head",
+        "tail",
+        "grep",
+        "ls",
+        "wc",
+        "jq",
+        "diff",
+        "cmp",
+        "stat",
+        "date",
+        "cd",
+        "pwd",
+        "echo",
+        "true",
+        "cut",
+        "tr",
+        "od",
+        "test",
+        "[",
+    }
+)
 # Known tools that only print their version for a lone --version (-V for python).
-VERSION_COMMANDS = frozenset({"python3", "python", "node", "npm", "git", "gh", "uv", "bats", "rg", "fd",
-                              "jq", "yq", "ruff", "shellcheck", "bash"})
-GIT_READ = frozenset({"status", "log", "diff", "show", "rev-list", "ls-remote", "fetch", "ls-files",
-                      "ls-tree", "rev-parse"})
+VERSION_COMMANDS = frozenset(
+    {
+        "python3",
+        "python",
+        "node",
+        "npm",
+        "git",
+        "gh",
+        "uv",
+        "bats",
+        "rg",
+        "fd",
+        "jq",
+        "yq",
+        "ruff",
+        "shellcheck",
+        "bash",
+    }
+)
+GIT_READ = frozenset(
+    {
+        "status",
+        "log",
+        "diff",
+        "show",
+        "rev-list",
+        "ls-remote",
+        "fetch",
+        "ls-files",
+        "ls-tree",
+        "rev-parse",
+    }
+)
 # Options that only say where the repository is: --git-dir=X, --work-tree X, ...
 GIT_LOCATION = ("--git-dir", "--work-tree")
 # A leading NAME=value. Before a command it reaches that program's environment, so only names that
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*", re.S)
-ENV_FOR_COMMAND = re.compile(r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR|COLUMNS")
-SHELL_ACTS_ON = re.compile(r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
-                           r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL")
+ENV_FOR_COMMAND = re.compile(
+    r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR|COLUMNS"
+)
+SHELL_ACTS_ON = re.compile(
+    r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
+    r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL"
+)
 AWK_UNSAFE = re.compile(r"system|getline|[>|]")
 # sos scripts that only read: claude-promote.py status | unowned [--strict]
 PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
-GIT_BRANCH_FLAGS = frozenset({"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"})
-GIT_LIST_ONLY = frozenset({"stash", "worktree"})  # read only as "<sub> list" (stash also "show")
-GIT_CAT_FILE_FLAGS = frozenset({"-p", "-t", "-s", "-e"})  # --textconv/--filters run configured drivers
+GIT_BRANCH_FLAGS = frozenset(
+    {"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"}
+)
+GIT_LIST_ONLY = frozenset(
+    {"stash", "worktree"}
+)  # read only as "<sub> list" (stash also "show")
+GIT_CAT_FILE_FLAGS = frozenset(
+    {"-p", "-t", "-s", "-e"}
+)  # --textconv/--filters run configured drivers
 # Long options that write a file or run a program; git accepts unique prefixes, so match the prefix.
 GIT_UNSAFE_PREFIXES = ("--ou", "--up", "--ex")  # --output · --upload-pack · --exec
-GH_READ = (("pr", "view"), ("pr", "list"), ("pr", "checks"), ("pr", "diff"), ("repo", "view"),
-           ("release", "view"), ("release", "list"), ("issue", "view"), ("issue", "list"),
-           ("run", "view"), ("run", "list"))
+GH_READ = (
+    ("pr", "view"),
+    ("pr", "list"),
+    ("pr", "checks"),
+    ("pr", "diff"),
+    ("repo", "view"),
+    ("release", "view"),
+    ("release", "list"),
+    ("issue", "view"),
+    ("issue", "list"),
+    ("run", "view"),
+    ("run", "list"),
+)
 # gh api sends GET unless one of these sets a method or a request body.
 GH_API_WRITE_SHORT = frozenset("XfF")
 GH_API_WRITE_LONG = ("--method", "--field", "--raw-field", "--input")
-FIND_ACTIONS = frozenset({"-exec", "-execdir", "-ok", "-okdir", "-delete",
-                          "-fprint", "-fprint0", "-fprintf", "-fls"})
+FIND_ACTIONS = frozenset(
+    {
+        "-exec",
+        "-execdir",
+        "-ok",
+        "-okdir",
+        "-delete",
+        "-fprint",
+        "-fprint0",
+        "-fprintf",
+        "-fls",
+    }
+)
 # xargs options that take a value (GNU and BSD); the value is attached ("-n1") or the next argument ("-n 1").
 XARGS_VALUE_LETTERS = frozenset("nLPsdEIaJRS")
-XARGS_VALUE_LONG = frozenset({"--max-args", "--max-lines", "--max-procs", "--max-chars", "--arg-file",
-                              "--delimiter", "--eof", "--replace", "--process-slot-var"})
+XARGS_VALUE_LONG = frozenset(
+    {
+        "--max-args",
+        "--max-lines",
+        "--max-procs",
+        "--max-chars",
+        "--arg-file",
+        "--delimiter",
+        "--eof",
+        "--replace",
+        "--process-slot-var",
+    }
+)
 # sed scripts that only print or substitute. A /regex/ address or s/// part cannot hold another command,
 # and the s flags exclude w (write a file) and e (run the pattern space as a command).
 SED_ADDR = r"(?:[0-9$]+|/[^/\n]*/)"
@@ -100,10 +231,10 @@ SAFE_REDIRECT = re.compile(r"\s*(/dev/null|&[12])(?=[\s;|&]|$)")
 LOCKED_NOTICE = (
     "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
     "나머지 도구는 막힌다. 바꾸는 일이 필요하면 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
-    "그 답에 되짚는 문장(\"이해한\"·\"이해했어\"), 정할 것 묶음의 \"내 추천은\", 번호 질문의 \"추천:\", \"진행할까\" 가운데 "
-    "하나가 있어야 다음 글의 승인이 인정된다(영어로 답하면 \"I understand\"·\"My recommendation is\"·\"Recommended:\"·"
-    "\"Shall I proceed\"). 사용자가 {words} 로 답하면 풀린다. "
-    "승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 \"이해한 대로 진행할까?\"라고 묻는다. "
+    '그 답에 되짚는 문장("이해한"·"이해했어"), 정할 것 묶음의 "내 추천은", 번호 질문의 "추천:", "진행할까" 가운데 '
+    '하나가 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
+    '"Shall I proceed"). 사용자가 {words} 로 답하면 풀린다. '
+    '승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 "이해한 대로 진행할까?"라고 묻는다. '
     "바꾸는 것이 없는 질문과 조회에는 바로 답한다."
 )
 WHY = {
@@ -138,7 +269,8 @@ def last_reply(transcript: str) -> str:
     with open(transcript, "rb") as fh:
         fh.seek(max(0, size - TAIL_BYTES))
         raw = fh.read().decode("utf-8", errors="ignore")
-    last_id, texts = None, []
+    last_id: Any = None
+    texts: list[str] = []
     for line in raw.splitlines():
         try:
             entry = json.loads(line)
@@ -147,7 +279,11 @@ def last_reply(transcript: str) -> str:
         if not isinstance(entry, dict) or entry.get("type") != "assistant":
             continue
         msg = entry.get("message") or {}
-        parts = [c.get("text", "") for c in msg.get("content") or [] if isinstance(c, dict) and c.get("type") == "text"]
+        parts = [
+            c.get("text", "")
+            for c in msg.get("content") or []
+            if isinstance(c, dict) and c.get("type") == "text"
+        ]
         if not any(p.strip() for p in parts):
             continue
         mid = msg.get("id")
@@ -164,15 +300,23 @@ def tokens_of(text: str) -> list[str]:
 def custom_words() -> list[list[str]]:
     """Approval words from the plugin option approval_words, each as its tokens. Empty means built-in."""
     raw = os.environ.get("CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS", "")
-    return [words for words in (tokens_of(entry) for entry in re.split(r"[,\n]", raw)) if words]
+    return [
+        words
+        for words in (tokens_of(entry) for entry in re.split(r"[,\n]", raw))
+        if words
+    ]
 
 
 def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int, int]]:
     """(start, end) token spans that are approval words. With custom words only those count. Built-in:
     an approval word, or a bare "진행" that ends the line alone or after a "~대로" word ("이대로 진행")."""
     if custom:
-        return [(i, i + len(words)) for words in custom
-                for i in range(len(tokens) - len(words) + 1) if tokens[i:i + len(words)] == words]
+        return [
+            (i, i + len(words))
+            for words in custom
+            for i in range(len(tokens) - len(words) + 1)
+            if tokens[i : i + len(words)] == words
+        ]
     spans = [(i, i + 1) for i, token in enumerate(tokens) if APPROVAL.fullmatch(token)]
     if tokens and tokens[-1] == GO:
         if len(tokens) == 1:
@@ -183,7 +327,7 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
 
 
 def line_kind(line: str, custom: list[list[str]]) -> str:
-    """"full" when the line is only approval words, fillers and option names; "part" when it has an
+    """ "full" when the line is only approval words, fillers and option names; "part" when it has an
     approval word next to other words; "none" when it has none or a negation."""
     if NEGATION.search(line):
         return "none"
@@ -193,20 +337,30 @@ def line_kind(line: str, custom: list[list[str]]) -> str:
         return "none"
     covered = {i for start, end in spans for i in range(start, end)}
     rest = [t for i, t in enumerate(tokens) if i not in covered]
-    return "full" if all(t in FILLERS or OPTION_NAME.fullmatch(t) for t in rest) else "part"
+    return (
+        "full"
+        if all(t in FILLERS or OPTION_NAME.fullmatch(t) for t in rest)
+        else "part"
+    )
 
 
 def approval(prompt: str, custom: list[list[str]]) -> str:
-    """"all" when every non-empty line is only an approval, "mixed" when an approval stands next to
+    """ "all" when every non-empty line is only an approval, "mixed" when an approval stands next to
     other words or other lines, "none" otherwise."""
-    lines = [SPACED_WORD.sub("추천대로", line) for line in prompt.splitlines() if line.strip()]
+    lines = [
+        SPACED_WORD.sub("추천대로", line)
+        for line in prompt.splitlines()
+        if line.strip()
+    ]
     kinds = [line_kind(line, custom) for line in lines]
     if all(kind == "full" for kind in kinds) and kinds:
         return "all"
     return "none" if all(kind == "none" for kind in kinds) else "mixed"
 
 
-def decide(prompt: str, transcript: str, custom: list[list[str]]) -> tuple[str, str] | None:
+def decide(
+    prompt: str, transcript: str, custom: list[list[str]]
+) -> tuple[str, str] | None:
     """(state, reason) for this prompt, or None when the prompt is not the user's words."""
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
@@ -221,9 +375,11 @@ def decide(prompt: str, transcript: str, custom: list[list[str]]) -> tuple[str, 
     return "locked", "no-marker"
 
 
-def run_prompt(data: dict) -> None:
+def run_prompt(data: dict[str, Any]) -> None:
     custom = custom_words()
-    verdict = decide(str(data.get("prompt") or ""), str(data.get("transcript_path") or ""), custom)
+    verdict = decide(
+        str(data.get("prompt") or ""), str(data.get("transcript_path") or ""), custom
+    )
     if verdict is None:
         return
     state, reason = verdict
@@ -231,13 +387,29 @@ def run_prompt(data: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump({"state": state, "reason": reason, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, fh)
+        json.dump(
+            {
+                "state": state,
+                "reason": reason,
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            },
+            fh,
+        )
     os.replace(tmp, path)
     if state == "locked":
         words = "·".join(" ".join(w) for w in custom) if custom else BUILTIN_WORDS
         notice = LOCKED_NOTICE.format(why=WHY[reason], words=words)
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": notice}},
-                         ensure_ascii=False))
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": "UserPromptSubmit",
+                        "additionalContext": notice,
+                    }
+                },
+                ensure_ascii=False,
+            )
+        )
 
 
 def split_command(command: str) -> list[str] | None:
@@ -252,7 +424,7 @@ def split_command(command: str) -> list[str] | None:
         if quote == "'":
             buf.append(c)
             quote = "" if c == "'" else quote
-        elif c == "`" or (c == "$" and command[i + 1:i + 2] == "("):
+        elif c == "`" or (c == "$" and command[i + 1 : i + 2] == "("):
             return None
         elif c == "\\" and i + 1 < n:
             buf.extend((c, command[i + 1]))
@@ -263,7 +435,7 @@ def split_command(command: str) -> list[str] | None:
         elif c in "'\"":
             quote = c
             buf.append(c)
-        elif c == "&" and command[i + 1:i + 2] == ">":
+        elif c == "&" and command[i + 1 : i + 2] == ">":
             pass  # "&>" — the redirect itself is judged on the next character
         elif c == ">":
             target = SAFE_REDIRECT.match(command, i + 1)
@@ -274,7 +446,7 @@ def split_command(command: str) -> list[str] | None:
             buf.append(" ")
             i = target.end() - 1
         elif c == "<":
-            if command[i + 1:i + 2] in ("<", "("):
+            if command[i + 1 : i + 2] in ("<", "("):
                 return None
             buf.append(" ")
         elif c in "()":
@@ -291,12 +463,19 @@ def split_command(command: str) -> list[str] | None:
 
 
 def short_flag(arg: str, letters: str) -> bool:
-    return arg.startswith("-") and not arg.startswith("--") and any(ch in arg for ch in letters)
+    return (
+        arg.startswith("-")
+        and not arg.startswith("--")
+        and any(ch in arg for ch in letters)
+    )
 
 
 def git_reads(args: list[str]) -> bool:
     rest = list(args)
-    while rest and (rest[0] in ("-C", "--no-pager", *GIT_LOCATION) or rest[0].split("=", 1)[0] in GIT_LOCATION):
+    while rest and (
+        rest[0] in ("-C", "--no-pager", *GIT_LOCATION)
+        or rest[0].split("=", 1)[0] in GIT_LOCATION
+    ):
         rest = rest[2:] if rest[0] in ("-C", *GIT_LOCATION) else rest[1:]
     if not rest:
         return False
@@ -305,13 +484,19 @@ def git_reads(args: list[str]) -> bool:
         return False
     flags = [o for o in opts if o.startswith("-")]
     if sub == "branch":
-        listing = "--list" in opts or "-l" in opts  # then the other words are name patterns
-        return all(o in GIT_BRANCH_FLAGS for o in flags) and (listing or len(flags) == len(opts))
+        listing = (
+            "--list" in opts or "-l" in opts
+        )  # then the other words are name patterns
+        return all(o in GIT_BRANCH_FLAGS for o in flags) and (
+            listing or len(flags) == len(opts)
+        )
     if sub in GIT_LIST_ONLY:
         reads = ("list", "show") if sub == "stash" else ("list",)
         return bool(opts) and opts[0] in reads
     if sub == "cat-file":
-        return all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
+        return (
+            all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
+        )
     if sub == "remote":
         return opts == ["-v"] or (opts[:1] == ["get-url"] and len(opts) == 2)
     return sub in GIT_READ
@@ -395,7 +580,9 @@ def reads_only(argv: list[str]) -> bool:
         return assignments_read(argv)
     if cmd in PLAIN_COMMANDS:
         return True
-    if cmd in VERSION_COMMANDS and (args == ["--version"] or (args == ["-V"] and cmd.startswith("python"))):
+    if cmd in VERSION_COMMANDS and (
+        args == ["--version"] or (args == ["-V"] and cmd.startswith("python"))
+    ):
         return True
     if cmd == "rg":
         return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
@@ -404,7 +591,9 @@ def reads_only(argv: list[str]) -> bool:
     if cmd == "sort":
         return not any(a.startswith("--output") or short_flag(a, "o") for a in args)
     if cmd == "uniq":
-        return all(a.startswith("-") for a in args)  # a second file name would be written
+        return all(
+            a.startswith("-") for a in args
+        )  # a second file name would be written
     if cmd == "sed":
         return sed_reads(args)
     if cmd == "awk":
@@ -414,7 +603,10 @@ def reads_only(argv: list[str]) -> bool:
     if cmd == "crontab":
         return args == ["-l"]
     if cmd == "command":
-        return len(args) >= 2 and args[0] in ("-v", "-V")  # without -v, "command" runs its argument
+        return len(args) >= 2 and args[0] in (
+            "-v",
+            "-V",
+        )  # without -v, "command" runs its argument
     if cmd == "git":
         return git_reads(args)
     if cmd == "gh":
@@ -423,12 +615,18 @@ def reads_only(argv: list[str]) -> bool:
         return tuple(args[:2]) in GH_READ or (len(args) >= 2 and args[0] == "search")
     if cmd == "xargs":
         inner = xargs_command(args)
-        return inner is not None and (not inner or reads_only(inner))  # no command means echo
+        return inner is not None and (
+            not inner or reads_only(inner)
+        )  # no command means echo
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
         return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
     if cmd in ("bash", "python3"):
         suffix = ".sh" if cmd == "bash" else ".py"
-        return len(args) == 1 and args[0].endswith(suffix) and bool(TEST_FILE.search(args[0]))
+        return (
+            len(args) == 1
+            and args[0].endswith(suffix)
+            and bool(TEST_FILE.search(args[0]))
+        )
     return False
 
 
@@ -447,7 +645,7 @@ def blocked_part(command: str) -> str | None:
     return None
 
 
-def blocked(tool: str, tool_input: dict) -> str | None:
+def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
     """What to name in the deny reason, or None when the tool may run in a locked turn."""
     if tool in READ_TOOLS or tool.startswith(READ_TOOL_PREFIXES):
         return None
@@ -456,7 +654,7 @@ def blocked(tool: str, tool_input: dict) -> str | None:
     return f"{tool} 도구"
 
 
-def run_tool(data: dict) -> None:
+def run_tool(data: dict[str, Any]) -> None:
     path = state_path(str(data.get("session_id") or "unknown"))
     if not os.path.isfile(path):
         return
@@ -464,12 +662,24 @@ def run_tool(data: dict) -> None:
         if json.load(fh).get("state") != "locked":
             return
     tool_input = data.get("tool_input")
-    what = blocked(str(data.get("tool_name") or ""), tool_input if isinstance(tool_input, dict) else {})
+    what = blocked(
+        str(data.get("tool_name") or ""),
+        tool_input if isinstance(tool_input, dict) else {},
+    )
     if what is None:
         return
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": DENY_REASON.format(what=what)}},
-                     ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": DENY_REASON.format(what=what),
+                }
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 def log_error(mode: str, exc: Exception) -> None:
@@ -477,7 +687,9 @@ def log_error(mode: str, exc: Exception) -> None:
         err = data_path("restate-gate.err")
         os.makedirs(os.path.dirname(err) or ".", exist_ok=True)
         with open(err, "a", encoding="utf-8") as fh:
-            fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {mode or '?'}: {type(exc).__name__}: {exc}\n")
+            fh.write(
+                f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {mode or '?'}: {type(exc).__name__}: {exc}\n"
+            )
     except Exception:  # nowhere to write: stay silent, the hook still passes
         pass
 

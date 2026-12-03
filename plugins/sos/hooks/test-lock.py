@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-"""PreToolUse hook: keep locked tests read-only during sos:build / sos:done.
-
-Lock file: <git dir>/sos/test-lock (one pattern per line, `dir/` or glob).
-- No lock -> allow everything (exit 0).
-- Locked test file edits (Edit/Write/MultiEdit/NotebookEdit or a Bash
-  command that writes it) -> exit 2, unless docs/TEST-LEDGER.md has a
-  human-approved row for that file whose `commit` cell is still empty.
-  Once `commit` is filled the approval is used and the file locks again.
-- Any agent edit that adds an approved row to the ledger -> exit 2.
-  Approval columns are filled by a human outside the agent. The one
-  exception: filling only the empty `commit` cell of an approved row with
-  a commit hash.
-Unparseable input or a cwd outside git passes (nothing to protect).
-"""
+# PreToolUse hook: keep locked tests read-only during sos:build / sos:done.
+#
+# Lock file: <git dir>/sos/test-lock (one pattern per line, `dir/` or glob).
+# - No lock -> allow everything (exit 0).
+# - Locked test file edits (Edit/Write/MultiEdit/NotebookEdit or a Bash
+#   command that writes it) -> exit 2, unless docs/TEST-LEDGER.md has a
+#   human-approved row for that file whose `commit` cell is still empty.
+#   Once `commit` is filled the approval is used and the file locks again.
+# - Any agent edit that adds an approved row to the ledger -> exit 2.
+#   Approval columns are filled by a human outside the agent. The one
+#   exception: filling only the empty `commit` cell of an approved row with
+#   a commit hash.
+# Unparseable input or a cwd outside git passes (nothing to protect).
 
 import json
 import re
 import shlex
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from sos_ledger import (  # noqa: E402  # pyright: ignore[reportMissingImports]
@@ -77,7 +77,7 @@ def read_text(path: Path) -> str:
         return ""
 
 
-def new_content(tool: str, inp: dict, current: str) -> str:
+def new_content(tool: str, inp: dict[str, Any], current: str) -> str:
     """Content of the file after the tool runs."""
     if tool == "Write":
         return str(inp.get("content", ""))
@@ -105,14 +105,16 @@ def is_commit_fill(old: LedgerRow, new: LedgerRow) -> bool:
     return True
 
 
-def check_ledger_edit(tool: str, inp: dict, ledger: Path) -> None:
+def check_ledger_edit(tool: str, inp: dict[str, Any], ledger: Path) -> None:
     current = read_text(ledger)
     after = new_content(tool, inp, current)
     added = approved_row_keys(after) - approved_row_keys(current)
     if not added:
         return
     before_rows = approved_rows(current)
-    new_rows = [r for r in approved_rows(after) if tuple(v for _, v in r.cells) in added]
+    new_rows = [
+        r for r in approved_rows(after) if tuple(v for _, v in r.cells) in added
+    ]
     if not all(any(is_commit_fill(o, n) for o in before_rows) for n in new_rows):
         block(
             "TEST-LEDGER.md 의 approved_by·approved_at 칸은 사람이 채운다. "
@@ -346,7 +348,9 @@ def main() -> None:
     if tool == "Bash":
         for rel in bash_write_targets(str(inp.get("command", "")), root, cwd):
             if rel == LEDGER_REL:
-                block("TEST-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해.")
+                block(
+                    "TEST-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해."
+                )
             if matches(rel, patterns) and rel not in allowed:
                 block(f"{rel} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
     sys.exit(0)

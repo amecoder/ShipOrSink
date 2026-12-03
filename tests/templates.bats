@@ -127,14 +127,14 @@ ALWAYS_ON="security coding-convention git-workflow tdd definition-of-done projec
     yq -r '.["env"].TRIVY_VERSION' "$f" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' || { echo "TRIVY_VERSION is not vX.Y.Z"; return 1; }
 }
 
-@test "ci: python 잡이 고정 버전 ruff·mypy 로 표준 훅 Python(hooklib.py)을 검사한다 (2026-10-28 설계 ①)" {
+@test "ci: python 잡이 고정 버전 ruff·mypy 로 표준 훅 Python(hooklib.py)과 플러그인 훅·스크립트를 검사한다 (2026-10-28 설계 ①, 0.4.3 D3)" {
     runs="$(yq '.jobs.python.steps[].run' "$PROJECT_ROOT/.github/workflows/ci.yml")"
     printf '%s\n' "$runs" | grep -Fq 'pip" install --quiet "ruff==${RUFF_VERSION}" "mypy==${MYPY_VERSION}"' || { echo "버전 고정 설치 없음"; return 1; }
     local v
     for v in RUFF_VERSION MYPY_VERSION; do
         V="$v" yq -r '.["env"][strenv(V)]' "$PROJECT_ROOT/.github/workflows/ci.yml" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "$v is not an exact x.y.z pin"; return 1; }
     done
-    printf '%s\n' "$runs" | grep -Fxq 'targets=(plugins/sos/standards/common/hooks/hooklib.py)' ||
+    printf '%s\n' "$runs" | grep -Fxq 'targets=(plugins/sos/standards/common/hooks/hooklib.py plugins/sos/hooks/*.py plugins/sos/scripts/*.py)' ||
         { echo "대상 목록이 다름"; return 1; }
     # 주석이 아닌 줄에서 대상 전체("${targets[@]}")를 받고, 뒤에 || true 같은 것이 붙지 않는다(줄 끝 주석만 허용)
     for cmd in 'ruff check' 'ruff format --check' 'mypy --strict --python-version 3\.12'; do
