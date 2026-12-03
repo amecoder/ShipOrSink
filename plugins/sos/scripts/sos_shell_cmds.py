@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+# Per-command readers for sos_shell: the paths one simple command may change.
+#
+# Each reader gets a Call (command name, arguments with redirects removed,
+# the directories relative paths are read from) and returns Target entries.
+# A Target marked `ancestor` also covers every file below it; one marked
+# `unknown` means the command changes files this reader cannot name, so the
+# hook blocks it whenever that repository is locked.
+
+import glob
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
+SHELL_VALUE_OPTS = frozenset(
+    {
+        "-o",
+        "+o",
+        "-O",
+        "+O",
+        "--rcfile",
+        "--init-file",
+        "-s",
+        "--shell",
+        "-g",
+        "--group",
+    }
+)
+TAR_WORDS = frozenset({"tar", "bsdtar", "gtar"})
+SEVEN_ZIP = frozenset({"7z", "7za", "7zz"})
+UNZIP_READONLY = frozenset("ltvZpz")
+INTERP_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby)$")
+FRAGMENT_RE = re.compile(r"[A-Za-z0-9_./-]+")
+UNSAFE_DIR_CHARS = frozenset("$`~*?[&|;()<>{}")
+FIND_ACTIONS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir"})
+FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+FIND_FILE_OUT = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
+# commands run by find -exec that only read: their start paths are not removed
+READONLY_WORDS = frozenset(
+    {"cat", "grep", "egrep", "fgrep", "rg", "wc", "ls", "head", "tail", "file", "stat"}
+    | {"md5sum", "sha1sum", "sha256sum", "echo", "printf", "basename", "dirname", "du"}
+)
+GLOB_CHARS = frozenset("*?[")
+BRACE_RE = re.compile(r"\{([^{}]*,[^{}]*)\}")
+PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/")
+INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
+INPLACE_BUNDLE_RE = re.compile(r"^(?:--in-place|-[A-Za-z]*i)")
+# commands whose every argument may be a file they change
+SEGMENT_MUTATING = frozenset(
+    {"rsync", "ln", "chmod", "chown", "touch", "rmdir", "mkdir", "sponge"}
+    | {"gunzip", "unxz", "bunzip2", "gzip", "bzip2", "xz", "zstd", "unzstd"}
+)
+# options whose value is a file the command writes: (command, option)
+OUTPUT_OPTS = {
+    "sort": ("-o", "--output"),
+    "curl": ("-o", "--output"),
+    "wget": ("-O", "--output-document"),
+    "patch": ("-o", "--output"),
+}
+COPY_WORDS = frozenset({"cp", "mv", "install", "ln"})
+COPY_VALUE_OPTS = frozenset(
+    {"-t", "-S", "-m", "-o", "-g", "--suffix", "--mode", "--owner", "--group"}
+)
+GIT_VALUE_OPTS = frozenset(
+    {"-C", "-c", "--namespace", "--super-prefix", "--config-env"}
+    | {"--git-dir", "--work-tree", "--exec-path"}
+)
+GIT_APPLY_READONLY = frozenset({"--check", "--stat", "--numstat", "--summary"})
+GIT_AM_NOOP = frozenset({"--abort", "--quit", "--show-current-patch"})
+GIT_AM_RESUME = frozenset({"--continue", "--skip", "-r", "--resolved", "--retry"})
+PATCH_VALUE_OPTS = frozenset(
+    {"-p", "-i", "-d", "-o", "-r", "-B", "-V", "-z", "-D", "-F", "-Y"}
+    | {"--input", "--directory", "--output", "--reject-file", "--strip", "--fuzz"}
+)
+PATCH_MAX_BYTES = 8 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Target:
+    """A path a command may change."""
+
+    path: Path
+    ancestor: bool = False  # also judge every file below this directory
+    unknown: bool = False  # changes files the reader cannot name
+    source: bool = False  # a file the command reads to decide (a patch file)
+
+
+@dataclass(frozen=True)
+class Call:
+    """One simple command and where it runs."""
+
+    name: str
+    args: tuple[str, ...]  # arguments, redirects removed
+    bases: tuple[Path, ...]  # directories relative paths are read from
+    fallback: tuple[Path, ...]  # bases plus the safety floor, for unknown moves
+    stdin: str = ""  # "" none or pipe, "<<" here-doc or here-string, else a file
+    rest: tuple[str, ...] = ()  # every token after the name to the end of the command
+
+
+def literal_dir(token: str) -> bool:
+    """True when a directory operand names a fixed path (no expansion, operators, or `-`)."""
+    return bool(token) and token != "-" and not UNSAFE_DIR_CHARS & set(token)
+
+
+def moved(
+    bases: tuple[Path, ...], target: str, fallback: tuple[Path, ...]
+) -> tuple[Path, ...]:
+    """Bases after changing directory to `target`; unknown targets keep every candidate."""
+    if literal_dir(target):
+        return tuple(dict.fromkeys(_resolve(b / target) for b in bases))
+    return tuple(dict.fromkeys((*bases, *fallback)))
+
+
+def _resolve(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return path
+
+
+def braces(token: str) -> list[str]:
+    """`te{sts,x}` -> [`tests`, `tex`] (the shell's brace expansion)."""
+    m = BRACE_RE.search(token)
+    if not m:
+        return [token]
+    head, tail = token[: m.start()], token[m.end() :]
+    return [x for part in m.group(1).split(",") for x in braces(head + part + tail)]
+
+
+def expand(token: str, base: Path) -> list[str]:
+    """Paths a token names in `base`: $PWD, braces and globs expanded, literal kept."""
+    for prefix in PWD_PREFIXES:
+        if token.startswith(prefix):
+            token = f"{base}/{token[len(prefix) :]}"
+    out: list[str] = []
+    for t in braces(token):
+        out.append(t)
+        if GLOB_CHARS & set(t):
+            pattern = t if Path(t).is_absolute() else str(base / t)
+            out += sorted(glob.glob(pattern))
+    return out
+
+
+def targets(
+    tokens: Iterable[str], bases: Sequence[Path], *, ancestor: bool = False
+) -> list[Target]:
+    """Targets for path tokens read from every base."""
+    return [
+        Target(_resolve(b / x), ancestor=ancestor)
+        for t in tokens
+        if t
+        for b in bases
+        for x in expand(t, b)
+    ]
+
+
+def unknown(bases: Sequence[Path]) -> list[Target]:
+    """Targets saying the command changes files under `bases` that cannot be named."""
+    return [Target(b, unknown=True) for b in bases]
+
+
+def short_flags(args: Sequence[str]) -> set[str]:
+    """Letters of single-dash option bundles before `--`."""
+    out: set[str] = set()
+    for a in args:
+        if a == "--":
+            break
+        if a.startswith("-") and not a.startswith("--"):
+            out |= set(a[1:])
+    return out
+
+
+def operands(
+    args: Sequence[str], value_opts: frozenset[str] = frozenset()
+) -> list[str]:
+    """Non-option arguments; options in `value_opts` consume the next token."""
+    out: list[str] = []
+    k, only = 0, False
+    while k < len(args):
+        a = args[k]
+        if only or a == "-" or not a.startswith("-"):
+            out.append(a)
+        elif a == "--":
+            only = True
+        elif a in value_opts:
+            k += 1
+        k += 1
+    return out
+
+
+def option_values(args: Sequence[str], short: str, long: str = "") -> list[str]:
+    """Values of `-X v`, `-Xv`, `--long=v` and `--long v`."""
+    out: list[str] = []
+    for k, a in enumerate(args):
+        nxt = args[k + 1] if k + 1 < len(args) else ""
+        if a == short or (long and a == long):
+            out.append(nxt)
+        elif a.startswith(short) and len(a) > len(short) and not a.startswith("--"):
+            out.append(a[len(short) :])
+        elif long and a.startswith(long + "="):
+            out.append(a[len(long) + 1 :])
+    return out
+
+
+def dir_targets(dirs: Sequence[str], c: Call) -> list[Target]:
+    """Ancestor targets for directories a command writes into (none given = bases).
+
+    Directories compose in order like `tar -C a -C b` (b is read from a).
+    """
+    if not dirs:
+        return [Target(b, ancestor=True) for b in c.bases]
+    out: list[Target] = []
+    bases = c.bases
+    for d in dirs:
+        if not literal_dir(d):
+            return out + unknown(c.bases)
+        bases = moved(bases, d, c.fallback)
+        out += [Target(b, ancestor=True) for b in bases]
+    return out

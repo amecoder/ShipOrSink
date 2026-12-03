@@ -1,0 +1,420 @@
+from __future__ import annotations
+
+# Shell command reader for the test-lock hook.
+#
+# write_targets() returns the absolute paths a Bash command may change, each
+# marked whether files below it count too (ancestor) or whether the command
+# changes files it cannot name (unknown). It follows `cd`, `pushd`, `git -C`
+# and `env -C`, reads `bash -c` / `eval` strings with the same rules, and
+# asks sos_shell_readers about single commands (archives, patches, find,
+# interpreter code). Deciding which repository and lock a path belongs to is
+# the hook's job.
+
+import re
+import shlex
+from pathlib import Path
+
+from sos_shell_cmds import Call, Target, literal_dir, moved, targets
+from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
+
+MAX_DEPTH = 3
+MUTATING_WORDS = frozenset(
+    {"rm", "mv", "cp", "truncate", "tee", "dd", "install", "unlink", "shred"}
+)
+INPLACE_FLAGS = ("-i", "--in-place")
+INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
+GIT_MUTATING = frozenset({"rm", "mv", "checkout", "restore", "apply"})
+# [fd or &] > or >> [&] [target]; group 3 "&" means a fd duplication like 2>&1
+REDIRECT_RE = re.compile(r"^(\d*|&)(>\||>>?)(&?)(.*)$")
+# [fd] < [file]; not << (here-doc), <& (dup) or <( (process substitution)
+INPUT_RE = re.compile(r"^(\d*)<(?![<&(])(.*)$")
+HEREDOC_RE = re.compile(r"^\d*<<")
+DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
+SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&"})
+CD_WORDS = frozenset({"cd", "pushd"})
+# Any word that may change the shell directory, wherever it appears in the command
+DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
+# A command name built at run time ($x, `...`, eval) may be a cd the parser cannot see
+DYNAMIC_RE = re.compile(r"[$`]|(?<![\w./-])eval(?![\w./-])")
+ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+PREFIX_WORDS = frozenset(
+    {"sudo", "command", "builtin", "time", "nohup", "exec", "!"}
+    | {"then", "do", "else", "elif", "if", "while", "until", "{"}
+)
+GIT_VALUE_OPTS = frozenset(
+    {"-C", "-c", "--namespace", "--super-prefix", "--config-env"}
+    | {"--git-dir", "--work-tree", "--exec-path"}
+)
+ENV_VALUE_OPTS = frozenset(
+    {"-u", "--unset", "-a", "--argv0", "-S", "--split-string", "-C", "--chdir"}
+)
+ENV_MOVES = ("-C", "--chdir", "-S", "--split-string")  # -S may hide a cd in its string
+# directory operands anywhere in the command (cd x, pushd x, -C x, --chdir=x):
+# candidates for where a directory change the parser cannot follow may land
+CAND_RE = re.compile(
+    r"(?:(?<![\w./-])(?:cd|pushd)\s+(?:-[PLe@]\s+|--\s+)*"
+    r"|(?<![\w-])(?:-C|--chdir|--directory)[=\s]*)"
+    r"([^\s;&|()'\"`<>]+)"
+)
+# wrappers that run the command after them: (option values they consume, operands)
+WRAPPERS = {
+    "nice": (frozenset({"-n", "--adjustment"}), 0),
+    "timeout": (frozenset({"-s", "-k", "--signal", "--kill-after"}), 1),
+    "setsid": (frozenset(), 0),
+    "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
+    "ionice": (frozenset({"-c", "-n", "-p", "-P", "-u"}), 0),
+    "flock": (frozenset({"-w", "-E", "--timeout", "--conflict-exit-code"}), 1),
+    "busybox": (frozenset(), 0),
+    "xargs": (frozenset({"-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a"}), 0),
+}
+
+
+def strip_grouping(token: str) -> str:
+    """Drop subshell parens and a trailing `;` glued to a token: `(cd` -> `cd`."""
+    return token.lstrip("(").rstrip(");") or token
+
+
+def word(token: str) -> str:
+    """Command name of a token: `/usr/bin/rm` -> `rm`."""
+    return strip_grouping(token).lstrip("|&").rsplit("/", 1)[-1]
+
+
+def closers(token: str) -> int:
+    """Number of `)` closing a subshell at the end of a token (`true);` -> 1)."""
+    core = token.rstrip(";")
+    return len(core) - len(core.rstrip(")"))
+
+
+def unquoted_newlines_as_separators(command: str) -> str:
+    """Turn newlines outside quotes into `;` so shlex keeps the segment boundary."""
+    out: list[str] = []
+    quote, escaped = "", False
+    for ch in command:
+        if escaped:
+            escaped = False
+        elif ch == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "\n":
+            ch = " ; "
+        out.append(ch)
+    return "".join(out)
+
+
+def split(command: str) -> list[str]:
+    """Shell tokens of `command`, newlines kept as segment separators."""
+    command = unquoted_newlines_as_separators(command)
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        tokens = command.split()
+    return [t.split("\0", 1)[0] for t in tokens]  # the shell stops an argument at NUL
+
+
+def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]]:
+    """((token index, file target) written by redirects, indexes used as redirects)."""
+    found: list[tuple[int, str]] = []
+    used: set[int] = set()
+    for i, t in enumerate(tokens):
+        m = REDIRECT_RE.match(t)
+        if not m:
+            glued = t[t.rfind(">") + 1 :] if ">" in t else ""  # echo x>file
+            if glued and not glued.startswith("&"):
+                glued = glued.lstrip("|")
+                if glued and glued not in DISCARD_TARGETS:
+                    found.append((i, glued))
+            continue
+        used.add(i)
+        dup, rest = m.group(3), m.group(4)
+        if not rest and i + 1 < len(tokens):
+            rest = tokens[i + 1]
+            used.add(i + 1)
+        if dup and (rest.isdigit() or rest == "-"):
+            continue  # 2>&1, >&2, 1>&- : fd duplication, no file written
+        if rest and rest not in DISCARD_TARGETS:
+            found.append((i, rest))
+    return found, used
+
+
+def input_redirects(tokens: list[str], seg: list[int]) -> tuple[str, set[int]]:
+    """(stdin of the segment: "" / "<<" / file, token indexes used by it)."""
+    stdin, used = "", set()
+    for n, i in enumerate(seg):
+        t = tokens[i]
+        if HEREDOC_RE.match(t):
+            stdin = "<<"
+            used.add(i)
+            if t.rstrip("0123456789<-") == "" and n + 1 < len(seg):
+                used.add(seg[n + 1])  # `<< EOF` with the word apart
+            continue
+        m = INPUT_RE.match(t)
+        if not m:
+            continue
+        used.add(i)
+        name = m.group(2)
+        if not name and n + 1 < len(seg):
+            name = tokens[seg[n + 1]]
+            used.add(seg[n + 1])
+        stdin = name
+    return stdin, used
+
+
+def cd_target(tokens: list[str], i: int) -> str:
+    """Directory operand of the cd/pushd at tokens[i], or "" when it cannot be known."""
+    j = i + 1
+    while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-":
+        j += 1  # -P, -L, -e, --
+    if j >= len(tokens) or tokens[j] in SEPARATORS:
+        return ""
+    target = tokens[j].rstrip(";")
+    return target if literal_dir(target) and closers(tokens[j]) == 0 else ""
+
+
+def git_moves(tokens: list[str], i: int) -> list[str]:
+    """Directory steps the git at tokens[i] takes before its subcommand ("" = unknown).
+
+    Repeated -C compose like git does (`-C sub -C ..` is the start directory).
+    """
+    steps: list[str] = []
+    j = i + 1
+    while j < len(tokens) and tokens[j].startswith("-") and tokens[j] not in SEPARATORS:
+        t = tokens[j]
+        value = tokens[j + 1] if t in GIT_VALUE_OPTS and j + 1 < len(tokens) else None
+        if t == "-C":
+            steps.append(value if value is not None and literal_dir(value) else "")
+        elif t.startswith("-C"):
+            steps.append(t[2:] if literal_dir(t[2:]) else "")
+        elif t.startswith(("--git-dir", "--work-tree")):
+            steps.append("")
+        j += 2 if value is not None else 1
+    return steps
+
+
+def env_moves(tokens: list[str], i: int) -> list[str]:
+    """Directory steps of the env at tokens[i] ("" = unknown, -S may hide a cd)."""
+    steps: list[str] = []
+    j = i + 1
+    while j < len(tokens) and tokens[j] not in SEPARATORS:
+        t = tokens[j]
+        nxt = tokens[j + 1] if j + 1 < len(tokens) else ""
+        if t in ("-C", "--chdir"):
+            steps.append(nxt if literal_dir(nxt) else "")
+        elif t.startswith("--chdir="):
+            steps.append(t[8:] if literal_dir(t[8:]) else "")
+        elif t.startswith(ENV_MOVES):
+            steps.append("")
+        if t.startswith("-"):
+            j += 2 if t in ENV_VALUE_OPTS else 1
+        elif "=" in t:
+            j += 1  # NAME=VALUE before the command
+        else:
+            break
+    return steps
+
+
+def candidate_dirs(command: str, cwd: Path, root: Path) -> tuple[Path, ...]:
+    """Every literal directory operand in the command, read from cwd and root."""
+    names = [m.group(1) for m in CAND_RE.finditer(command)]
+    out = [b / n for n in names if literal_dir(n) for b in (cwd, root)]
+    return tuple(dict.fromkeys(moved(tuple(out), ".", ()) if out else ()))
+
+
+def token_bases(
+    tokens: list[str], cwd: Path, root: Path, command: str
+) -> list[tuple[Path, ...]]:
+    """Directories each token's relative path may be read from.
+
+    Follows `cd`/`pushd` at the start of a segment, restores the directory
+    after a `( ... )` subshell, and applies `git -C <dir>` within its segment.
+    An unknown target keeps every base seen so far plus the cwd and `root`.
+    When the command may change directory in a way this does not follow (cd
+    in `$( )`, after `builtin`/`then`, glued operators, or any `$`, backtick
+    or `eval` that can build a command name) every token gets all those
+    bases, so `root` stays a floor. Literal directory operands anywhere in
+    the command (`builtin cd tests`, `eval cd tests`) join that set.
+    """
+    fallback = (cwd, root, *candidate_dirs(command, cwd, root))
+    current: tuple[Path, ...] = (cwd,)
+    seen: list[Path] = [cwd]
+    stack: list[tuple[Path, ...]] = []
+    seg_base: tuple[Path, ...] = current
+    seg_words: list[str] = []
+    out: list[tuple[Path, ...]] = []
+    followed = 0
+    for i, raw in enumerate(tokens):
+        stack.extend([current] * (len(raw) - len(raw.lstrip("("))))
+        w = word(raw)
+        out.append(seg_base)
+        if not seg_words and w in CD_WORDS | {"popd"} and raw.lstrip("(") == w:
+            followed += 1
+            target = cd_target(tokens, i) if w != "popd" else ""
+            current = moved(current, target, fallback)
+            seg_base = current
+        elif w == "git":
+            for step in git_moves(tokens, i):
+                seg_base = moved(seg_base, step, fallback)
+        elif w == "env":
+            for step in env_moves(tokens, i):
+                seg_base = moved(seg_base, step, fallback)
+        seen.extend(seg_base)
+        if raw not in SEPARATORS and raw.strip("({") != "":
+            seg_words.append(w)
+        if raw in SEPARATORS or raw.endswith(";") or closers(raw):
+            for _ in range(closers(raw)):
+                current = stack.pop() if stack else current
+            seg_base, seg_words = current, []
+    if followed != len(DIR_WORD_RE.findall(command)) or DYNAMIC_RE.search(command):
+        every = tuple(dict.fromkeys((*seen, *fallback)))
+        return [every] * len(tokens)
+    return out
+
+
+def segments(tokens: list[str]) -> list[list[int]]:
+    """Token indexes of each simple command, split at operators, `;` and parens."""
+    out: list[list[int]] = []
+    cur: list[int] = []
+    for i, raw in enumerate(tokens):
+        if raw in SEPARATORS:
+            out.append(cur)
+            cur = []
+            continue
+        if raw.strip("({") != "":
+            cur.append(i)
+        if raw.endswith(";") or closers(raw):
+            out.append(cur)
+            cur = []
+    out.append(cur)
+    return [s for s in out if s]
+
+
+def command_index(tokens: list[str], seg: list[int]) -> int | None:
+    """Position in `seg` of the command word, past assignments and prefix words."""
+    n = 0
+    while n < len(seg):
+        t = strip_grouping(tokens[seg[n]])
+        w = word(t)
+        if ASSIGN_RE.match(t) or w in PREFIX_WORDS:
+            n += 1
+        elif w == "env":
+            n += 1
+            while n < len(seg) and (
+                tokens[seg[n]].startswith("-") or "=" in tokens[seg[n]]
+            ):
+                n += 2 if tokens[seg[n]] in ENV_VALUE_OPTS else 1
+        elif w in WRAPPERS:
+            value_opts, skip = WRAPPERS[w]
+            n += 1
+            while n < len(seg) and tokens[seg[n]].startswith("-"):
+                n += 2 if tokens[seg[n]] in value_opts else 1
+            n += skip  # timeout's duration, flock's lock file
+        elif t.startswith("-") and n > 0 and word(tokens[seg[n - 1]]) == "sudo":
+            n += 2 if t in ("-u", "-g") else 1
+        else:
+            return n
+    return None
+
+
+def coarse_targets(
+    tokens: list[str], bases: list[tuple[Path, ...]]
+) -> tuple[list[tuple[int, Target]], set[int]]:
+    """Redirect targets, plus every token when a mutating word is in the command.
+
+    This is the 0.4.2 rule and stays command-wide: `rm`, `sed -i`, `git
+    checkout` anywhere make every path token a target.
+    """
+    words = [word(t) for t in tokens]
+    mutating = any(w in MUTATING_WORDS for w in words)
+    mutating |= any(
+        w in INPLACE_TOOLS and any(f.startswith(INPLACE_FLAGS) for f in tokens)
+        for w in words
+    )
+    if "git" in words:
+        i = words.index("git")
+        mutating |= any(w in GIT_MUTATING for w in words[i + 1 :])
+    found, used = redirect_targets(tokens)
+    if mutating:
+        found += [(i, t) for i, t in enumerate(tokens) if i not in used]
+    out = [(i, t) for i, tok in found for t in targets([strip_grouping(tok)], bases[i])]
+    return out, used
+
+
+def stale_sources(
+    coarse: list[tuple[int, Target]], per_seg: list[tuple[set[int], list[Target]]]
+) -> list[Target]:
+    """Patch files that another part of the same command also writes."""
+    out: list[Target] = []
+    for seg_ix, found in per_seg:
+        written = {t.path for i, t in coarse if i not in seg_ix}
+        written |= {
+            t.path for ix, ts in per_seg if ix is not seg_ix for t in ts if not t.source
+        }
+        out += [
+            Target(t.path, unknown=True)
+            for t in found
+            if t.source and t.path in written
+        ]
+    return out
+
+
+def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[Target]:
+    """Absolute paths a Bash command may change.
+
+    `root` is the safety floor for directory moves the reader cannot follow:
+    the shell's repository root, or the shell directory outside any repo.
+    """
+    tokens = split(command)
+    bases = token_bases(tokens, cwd, root, command)
+    if depth > MAX_DEPTH:
+        return [
+            t
+            for i, tok in enumerate(tokens)
+            for t in targets([strip_grouping(tok)], bases[i], ancestor=True)
+        ]
+    coarse, used = coarse_targets(tokens, bases)
+    per_seg = [
+        (set(seg), command_targets(tokens, seg, used, bases, root, depth))
+        for seg in segments(tokens)
+    ]
+    out = [t for _, t in coarse] + [t for _, ts in per_seg for t in ts]
+    if depth == 0:
+        out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
+    return list(dict.fromkeys(out))
+
+
+def command_targets(
+    tokens: list[str],
+    seg: list[int],
+    used: set[int],
+    bases: list[tuple[Path, ...]],
+    root: Path,
+    depth: int,
+) -> list[Target]:
+    """Targets of one simple command: inner scripts, then the per-command readers."""
+    n = command_index(tokens, seg)
+    if n is None:
+        return []
+    ci = seg[n]
+    stdin, in_used = input_redirects(tokens, seg)
+    arg_ix = [i for i in seg[n + 1 :] if i not in used | in_used]
+    args = tuple(strip_grouping(tokens[i]) for i in arg_ix)
+    here = bases[arg_ix[0]] if arg_ix else bases[ci]  # after `git -C`
+    name = word(tokens[ci])
+    script = inner_script(name, args)
+    if script is not None:
+        return [t for b in here for t in write_targets(script, b, root, depth + 1)]
+    call = Call(
+        name=name,
+        args=args,
+        bases=here,
+        fallback=tuple(dict.fromkeys((*here, root))),
+        stdin=stdin,
+        rest=tuple(tokens[ci + 1 :]),
+    )
+    out = segment_targets(call)
+    if name == "find":
+        for s in find_exec_scripts(args):
+            out += [t for b in here for t in write_targets(s, b, root, depth + 1)]
+    return out
