@@ -39,6 +39,8 @@ SKIP = "확인 생략"
 # The previous reply asked for approval when it has one of these
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
+# The same markers when the reply is written in English, matched without case.
+EN_MARKERS = re.compile(r"\b(?:i understand|i understood|my recommendation is|recommended:|shall i proceed)", re.I)
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 APPROVAL = re.compile(r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)")
 NEGATION = re.compile(r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소")
@@ -52,8 +54,14 @@ BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·응·맞아�
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "LSP", "ToolSearch", "WebSearch", "WebFetch", "Skill", "Agent"})
 READ_TOOL_PREFIXES = ("mcp__context7__",)
 PLAIN_COMMANDS = frozenset({"cat", "head", "tail", "grep", "ls", "wc", "jq", "diff", "cmp", "stat", "date",
-                            "cd", "pwd", "echo", "true", "cut", "tr", "od"})
-GIT_READ = frozenset({"status", "log", "diff", "show", "rev-list", "ls-remote", "fetch", "ls-files"})
+                            "cd", "pwd", "echo", "true", "cut", "tr", "od", "test", "["})
+# Known tools that only print their version for a lone --version (-V for python).
+VERSION_COMMANDS = frozenset({"python3", "python", "node", "npm", "git", "gh", "uv", "bats", "rg", "fd",
+                              "jq", "yq", "ruff", "shellcheck", "bash"})
+GIT_READ = frozenset({"status", "log", "diff", "show", "rev-list", "ls-remote", "fetch", "ls-files",
+                      "ls-tree", "rev-parse"})
+# Options that only say where the repository is: --git-dir=X, --work-tree X, ...
+GIT_LOCATION = ("--git-dir", "--work-tree")
 # A leading NAME=value. Before a command it reaches that program's environment, so only names that
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
@@ -69,7 +77,9 @@ GIT_LIST_ONLY = frozenset({"stash", "worktree"})  # read only as "<sub> list" (s
 GIT_CAT_FILE_FLAGS = frozenset({"-p", "-t", "-s", "-e"})  # --textconv/--filters run configured drivers
 # Long options that write a file or run a program; git accepts unique prefixes, so match the prefix.
 GIT_UNSAFE_PREFIXES = ("--ou", "--up", "--ex")  # --output · --upload-pack · --exec
-GH_READ = (("pr", "view"), ("pr", "list"), ("pr", "checks"), ("pr", "diff"), ("repo", "view"))
+GH_READ = (("pr", "view"), ("pr", "list"), ("pr", "checks"), ("pr", "diff"), ("repo", "view"),
+           ("release", "view"), ("release", "list"), ("issue", "view"), ("issue", "list"),
+           ("run", "view"), ("run", "list"))
 # gh api sends GET unless one of these sets a method or a request body.
 GH_API_WRITE_SHORT = frozenset("XfF")
 GH_API_WRITE_LONG = ("--method", "--field", "--raw-field", "--input")
@@ -91,7 +101,8 @@ LOCKED_NOTICE = (
     "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
     "나머지 도구는 막힌다. 바꾸는 일이 필요하면 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
     "그 답에 되짚는 문장(\"이해한\"·\"이해했어\"), 정할 것 묶음의 \"내 추천은\", 번호 질문의 \"추천:\", \"진행할까\" 가운데 "
-    "하나가 있어야 다음 글의 승인이 인정된다. 사용자가 {words} 로 답하면 풀린다. "
+    "하나가 있어야 다음 글의 승인이 인정된다(영어로 답하면 \"I understand\"·\"My recommendation is\"·\"Recommended:\"·"
+    "\"Shall I proceed\"). 사용자가 {words} 로 답하면 풀린다. "
     "승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 \"이해한 대로 진행할까?\"라고 묻는다. "
     "바꾸는 것이 없는 질문과 조회에는 바로 답한다."
 )
@@ -204,7 +215,8 @@ def decide(prompt: str, transcript: str, custom: list[list[str]]) -> tuple[str, 
     kind = approval(prompt, custom)
     if kind != "all":
         return "locked", "mixed" if kind == "mixed" else "new-prompt"
-    if any(marker in last_reply(transcript) for marker in MARKERS):
+    reply = last_reply(transcript)
+    if any(marker in reply for marker in MARKERS) or EN_MARKERS.search(reply):
         return "unlocked", "approved"
     return "locked", "no-marker"
 
@@ -284,8 +296,8 @@ def short_flag(arg: str, letters: str) -> bool:
 
 def git_reads(args: list[str]) -> bool:
     rest = list(args)
-    while rest and rest[0] in ("-C", "--no-pager"):
-        rest = rest[2:] if rest[0] == "-C" else rest[1:]
+    while rest and (rest[0] in ("-C", "--no-pager", *GIT_LOCATION) or rest[0].split("=", 1)[0] in GIT_LOCATION):
+        rest = rest[2:] if rest[0] in ("-C", *GIT_LOCATION) else rest[1:]
     if not rest:
         return False
     sub, opts = rest[0], rest[1:]
@@ -382,6 +394,8 @@ def reads_only(argv: list[str]) -> bool:
     if ASSIGNMENT.fullmatch(cmd):
         return assignments_read(argv)
     if cmd in PLAIN_COMMANDS:
+        return True
+    if cmd in VERSION_COMMANDS and (args == ["--version"] or (args == ["-V"] and cmd.startswith("python"))):
         return True
     if cmd == "rg":
         return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
