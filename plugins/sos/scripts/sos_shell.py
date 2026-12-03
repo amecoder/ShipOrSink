@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import re
 import shlex
+from dataclasses import replace
 from pathlib import Path
 
-from sos_shell_cmds import Call, Target, literal_dir, moved, targets
+from sos_shell_cmds import FIND_EXEC, Call, Target, literal_dir, moved, targets
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
 
 MAX_DEPTH = 3
@@ -32,6 +33,7 @@ HEREDOC_RE = re.compile(r"^\d*<<")
 DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
 SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&"})
 CD_WORDS = frozenset({"cd", "pushd"})
+SHELL_WORDS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
 # Any word that may change the shell directory, wherever it appears in the command
 DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
 # A command name built at run time ($x, `...`, eval) may be a cd the parser cannot see
@@ -49,13 +51,6 @@ ENV_VALUE_OPTS = frozenset(
     {"-u", "--unset", "-a", "--argv0", "-S", "--split-string", "-C", "--chdir"}
 )
 ENV_MOVES = ("-C", "--chdir", "-S", "--split-string")  # -S may hide a cd in its string
-# directory operands anywhere in the command (cd x, pushd x, -C x, --chdir=x):
-# candidates for where a directory change the parser cannot follow may land
-CAND_RE = re.compile(
-    r"(?:(?<![\w./-])(?:cd|pushd)\s+(?:-[PLe@]\s+|--\s+)*"
-    r"|(?<![\w-])(?:-C|--chdir|--directory)[=\s]*)"
-    r"([^\s;&|()'\"`<>]+)"
-)
 # wrappers that run the command after them: (option values they consume, operands)
 WRAPPERS = {
     "nice": (frozenset({"-n", "--adjustment"}), 0),
@@ -65,6 +60,9 @@ WRAPPERS = {
     "ionice": (frozenset({"-c", "-n", "-p", "-P", "-u"}), 0),
     "flock": (frozenset({"-w", "-E", "--timeout", "--conflict-exit-code"}), 1),
     "busybox": (frozenset(), 0),
+    "doas": (frozenset({"-u", "-C"}), 0),
+    "taskset": (frozenset(), 1),
+    "chrt": (frozenset(), 1),
     "xargs": (frozenset({"-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a"}), 0),
 }
 
@@ -215,11 +213,46 @@ def env_moves(tokens: list[str], i: int) -> list[str]:
     return steps
 
 
-def candidate_dirs(command: str, cwd: Path, root: Path) -> tuple[Path, ...]:
-    """Every literal directory operand in the command, read from cwd and root."""
-    names = [m.group(1) for m in CAND_RE.finditer(command)]
-    out = [b / n for n in names if literal_dir(n) for b in (cwd, root)]
-    return tuple(dict.fromkeys(moved(tuple(out), ".", ()) if out else ()))
+def script_arg(tokens: list[str], k: int) -> bool:
+    """True when tokens[k] is a script string: after `eval` or a shell's -c option."""
+    prev = tokens[k - 1]
+    if word(prev) == "eval":
+        return True
+    near = {word(x) for x in tokens[max(0, k - 4) : k]}
+    return prev.startswith("-") and "c" in prev and bool(near & SHELL_WORDS)
+
+
+def dir_operands(tokens: list[str], depth: int = 0) -> list[str]:
+    """Operands of every cd/pushd and env -C/--chdir, also inside eval and sh -c strings."""
+    names: list[str] = []
+    for k, t in enumerate(tokens):
+        w = word(t)
+        if w in CD_WORDS:
+            j = k + 1
+            while j < len(tokens) and tokens[j].startswith("-") and tokens[j] != "-":
+                j += 1
+            if j < len(tokens):
+                names.append(re.split(r"[;&|)]", tokens[j])[0])
+        elif t == "--chdir" or (
+            t == "-C" and "env" in map(word, tokens[max(0, k - 4) : k])
+        ):
+            names.append(tokens[k + 1] if k + 1 < len(tokens) else "")
+        elif t.startswith("--chdir="):
+            names.append(t[len("--chdir=") :])
+        elif depth < MAX_DEPTH and k > 0 and script_arg(tokens, k):
+            names += dir_operands(split(t), depth + 1)  # eval "cd x", bash -c '...'
+    return names
+
+
+def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]:
+    """Literal directory operands of the command, read from cwd and root."""
+    out: list[Path] = []
+    for n in dir_operands(tokens):
+        for prefix in ("$PWD/", "${PWD}/", "$(pwd)/"):
+            n = n[len(prefix) :] if n.startswith(prefix) else n
+        if literal_dir(n):
+            out += [(b / n).resolve() for b in (cwd, root)]
+    return tuple(dict.fromkeys(out))
 
 
 def token_bases(
@@ -236,7 +269,7 @@ def token_bases(
     bases, so `root` stays a floor. Literal directory operands anywhere in
     the command (`builtin cd tests`, `eval cd tests`) join that set.
     """
-    fallback = (cwd, root, *candidate_dirs(command, cwd, root))
+    fallback = (cwd, root, *candidate_dirs(tokens, cwd, root))
     current: tuple[Path, ...] = (cwd,)
     seen: list[Path] = [cwd]
     stack: list[tuple[Path, ...]] = []
@@ -276,7 +309,14 @@ def segments(tokens: list[str]) -> list[list[int]]:
     """Token indexes of each simple command, split at operators, `;` and parens."""
     out: list[list[int]] = []
     cur: list[int] = []
+    in_exec = False  # inside find -exec ... ; where `;` ends the -exec, not the command
     for i, raw in enumerate(tokens):
+        if in_exec and raw in (";", "+"):
+            cur.append(i)
+            in_exec = False
+            continue
+        if raw in FIND_EXEC and any(word(tokens[j]) == "find" for j in cur):
+            in_exec = True
         if raw in SEPARATORS:
             out.append(cur)
             cur = []
@@ -325,20 +365,37 @@ def coarse_targets(
     This is the 0.4.2 rule and stays command-wide: `rm`, `sed -i`, `git
     checkout` anywhere make every path token a target.
     """
+    found, used = redirect_targets(tokens)
+    out = [(i, t) for i, tok in found for t in targets([strip_grouping(tok)], bases[i])]
+    if not is_mutating(tokens):
+        return out, used
+    near = {
+        i
+        for seg in segments(tokens)
+        if is_mutating([tokens[j] for j in seg])
+        for i in seg
+    }
+    for i, tok in enumerate(tokens):
+        if i not in used:
+            for t in targets([strip_grouping(tok)], bases[i]):
+                # outside the mutating command only the 0.4.2 file match applies
+                out.append((i, t if i in near else replace(t, file_only=True)))
+    return out, used
+
+
+def is_mutating(tokens: list[str]) -> bool:
+    """True when a mutating word (rm, sed -i, git checkout, ...) is among `tokens`."""
     words = [word(t) for t in tokens]
-    mutating = any(w in MUTATING_WORDS for w in words)
-    mutating |= any(
-        w in INPLACE_TOOLS and any(f.startswith(INPLACE_FLAGS) for f in tokens)
-        for w in words
-    )
+    if any(w in MUTATING_WORDS for w in words):
+        return True
+    if any(w in INPLACE_TOOLS for w in words) and any(
+        f.startswith(INPLACE_FLAGS) for f in tokens
+    ):
+        return True
     if "git" in words:
         i = words.index("git")
-        mutating |= any(w in GIT_MUTATING for w in words[i + 1 :])
-    found, used = redirect_targets(tokens)
-    if mutating:
-        found += [(i, t) for i, t in enumerate(tokens) if i not in used]
-    out = [(i, t) for i, tok in found for t in targets([strip_grouping(tok)], bases[i])]
-    return out, used
+        return any(w in GIT_MUTATING for w in words[i + 1 :])
+    return False
 
 
 def stale_sources(
@@ -379,8 +436,7 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
         for seg in segments(tokens)
     ]
     out = [t for _, t in coarse] + [t for _, ts in per_seg for t in ts]
-    if depth == 0:
-        out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
+    out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
     return list(dict.fromkeys(out))
 
 

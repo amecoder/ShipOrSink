@@ -105,6 +105,10 @@ class Repo:
             or rel in self.pattern_dirs
         )
 
+    def locked_file(self, rel: str) -> bool:
+        """True when `rel` is a locked file (the 0.4.2 match, no directory names)."""
+        return matches(rel, self.patterns) and rel not in self.allowed
+
     def holds_locked(self, rel: str) -> str | None:
         """Why removing directory `rel` would touch locked state, or None."""
         if rel == ".":
@@ -244,7 +248,7 @@ def check_shell_target(t: Target, repos: Repos, home: Repo | None) -> None:
         block(
             "TEST-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해."
         )
-    if repo.locked(rel):
+    if repo.locked(rel) if not t.file_only else repo.locked_file(rel):
         block(f"{shown} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
     reason = repo.holds_locked(rel) if t.ancestor else None
     if reason:

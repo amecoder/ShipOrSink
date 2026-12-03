@@ -9,26 +9,15 @@ from __future__ import annotations
 # hook blocks it whenever that repository is locked.
 
 import glob
+import itertools
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
-SHELL_VALUE_OPTS = frozenset(
-    {
-        "-o",
-        "+o",
-        "-O",
-        "+O",
-        "--rcfile",
-        "--init-file",
-        "-s",
-        "--shell",
-        "-g",
-        "--group",
-    }
-)
+SHELL_VALUE_OPTS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
+SU_VALUE_OPTS = frozenset({"-s", "--shell", "-g", "--group", "-G", "--supp-group"})
 TAR_WORDS = frozenset({"tar", "bsdtar", "gtar"})
 SEVEN_ZIP = frozenset({"7z", "7za", "7zz"})
 UNZIP_READONLY = frozenset("ltvZpz")
@@ -42,15 +31,17 @@ FIND_FILE_OUT = frozenset({"-fprint", "-fprint0", "-fprintf", "-fls"})
 READONLY_WORDS = frozenset(
     {"cat", "grep", "egrep", "fgrep", "rg", "wc", "ls", "head", "tail", "file", "stat"}
     | {"md5sum", "sha1sum", "sha256sum", "echo", "printf", "basename", "dirname", "du"}
+    | {"sed", "jq", "diff", "cmp", "readlink", "realpath", "test", "["}
 )
 GLOB_CHARS = frozenset("*?[")
+EXPAND_MAX = 256  # brace or glob names judged one by one
 BRACE_RE = re.compile(r"\{([^{}]*,[^{}]*)\}")
 PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/")
 INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
 INPLACE_BUNDLE_RE = re.compile(r"^(?:--in-place|-[A-Za-z]*i)")
 # commands whose every argument may be a file they change
 SEGMENT_MUTATING = frozenset(
-    {"rsync", "ln", "chmod", "chown", "touch", "rmdir", "mkdir", "sponge"}
+    {"rsync", "ln", "chmod", "chown", "touch", "rmdir", "sponge"}
     | {"gunzip", "unxz", "bunzip2", "gzip", "bzip2", "xz", "zstd", "unzstd"}
 )
 # options whose value is a file the command writes: (command, option)
@@ -86,6 +77,7 @@ class Target:
     ancestor: bool = False  # also judge every file below this directory
     unknown: bool = False  # changes files the reader cannot name
     source: bool = False  # a file the command reads to decide (a patch file)
+    file_only: bool = False  # 0.4.2 rule: judge as a file, not as a locked dir name
 
 
 @dataclass(frozen=True)
@@ -121,26 +113,48 @@ def _resolve(path: Path) -> Path:
         return path
 
 
-def braces(token: str) -> list[str]:
-    """`te{sts,x}` -> [`tests`, `tex`] (the shell's brace expansion)."""
-    m = BRACE_RE.search(token)
-    if not m:
-        return [token]
-    head, tail = token[: m.start()], token[m.end() :]
-    return [x for part in m.group(1).split(",") for x in braces(head + part + tail)]
+def braces(token: str) -> list[str] | None:
+    """`te{sts,x}` -> [`tests`, `tex`]; None past EXPAND_MAX words."""
+    todo, done = [token], []
+    while todo:
+        t = todo.pop()
+        m = BRACE_RE.search(t)
+        if m is None:
+            done.append(t)
+        else:
+            head, tail = t[: m.start()], t[m.end() :]
+            todo += [head + part + tail for part in m.group(1).split(",")]
+        if len(done) + len(todo) > EXPAND_MAX:
+            return None
+    return done
 
 
-def expand(token: str, base: Path) -> list[str]:
-    """Paths a token names in `base`: $PWD, braces and globs expanded, literal kept."""
+def unexpanded_dir(token: str) -> str:
+    """Directory part before the first glob or brace: `a/b*/c` -> `a`."""
+    cut = min((token.index(c) for c in "*?[{" if c in token), default=len(token))
+    head = token[:cut]
+    return head.rsplit("/", 1)[0] if "/" in head else "."
+
+
+def expand(token: str, base: Path) -> list[str] | None:
+    """Paths a token names in `base`: $PWD, braces and globs expanded, literal kept.
+
+    None when the expansion passes EXPAND_MAX names (judge the directory instead).
+    """
     for prefix in PWD_PREFIXES:
         if token.startswith(prefix):
             token = f"{base}/{token[len(prefix) :]}"
+    words = braces(token)
+    if words is None:
+        return None
     out: list[str] = []
-    for t in braces(token):
+    for t in words:
         out.append(t)
         if GLOB_CHARS & set(t):
             pattern = t if Path(t).is_absolute() else str(base / t)
-            out += sorted(glob.glob(pattern))
+            out += itertools.islice(glob.iglob(pattern), EXPAND_MAX + 1)
+        if len(out) > EXPAND_MAX:
+            return None
     return out
 
 
@@ -148,13 +162,15 @@ def targets(
     tokens: Iterable[str], bases: Sequence[Path], *, ancestor: bool = False
 ) -> list[Target]:
     """Targets for path tokens read from every base."""
-    return [
-        Target(_resolve(b / x), ancestor=ancestor)
-        for t in tokens
-        if t
-        for b in bases
-        for x in expand(t, b)
-    ]
+    out: list[Target] = []
+    for t in (t for t in tokens if t):
+        for b in bases:
+            names = expand(t, b)
+            if names is None:  # too many names: everything under their directory
+                out.append(Target(_resolve(b / unexpanded_dir(t)), ancestor=True))
+            else:
+                out += [Target(_resolve(b / x), ancestor=ancestor) for x in names]
+    return out
 
 
 def unknown(bases: Sequence[Path]) -> list[Target]:

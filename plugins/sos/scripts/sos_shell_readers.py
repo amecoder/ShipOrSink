@@ -32,11 +32,13 @@ from sos_shell_cmds import (
     SEVEN_ZIP,
     SHELL_VALUE_OPTS,
     SHELLS,
+    SU_VALUE_OPTS,
     TAR_WORDS,
     UNZIP_READONLY,
     Call,
     Target,
     dir_targets,
+    expand,
     operands,
     option_values,
     short_flags,
@@ -44,6 +46,7 @@ from sos_shell_cmds import (
 )
 from sos_shell_patch import git_patch_targets, patch_targets
 
+SAME_REVS = frozenset({"HEAD", "@"})
 # interpreter options that take the next token as their value
 INTERP_VALUE_OPTS = {
     "python": frozenset({"-W", "-X", "--check-hash-based-pycs"}),
@@ -61,10 +64,11 @@ def inner_script(name: str, args: Sequence[str]) -> str | None:
         return " ".join(args) or None
     if name not in SHELLS:
         return None
+    value_opts = SU_VALUE_OPTS if name == "su" else SHELL_VALUE_OPTS
     k = 0
     while k < len(args):
         a = args[k]
-        if a in SHELL_VALUE_OPTS:
+        if a in value_opts:
             k += 2
             continue
         if a.startswith("--") and a in ("--command",):
@@ -103,13 +107,28 @@ def copy_targets(c: Call) -> list[Target]:
             dests[0].endswith("/") or any((b / dests[0]).is_dir() for b in c.bases)
         ):
             return []  # the destination is a file: already a target
+    merge = "T" in short_flags(c.args) or "--no-target-directory" in c.args
     out: list[Target] = []
     for d in dests:
         for s in srcs:
-            if (GLOB_CHARS & set(s)) or BRACE_RE.search(s):
-                out += targets([d], c.bases, ancestor=True)  # names unknown
-            else:
-                out += targets([f"{d.rstrip('/')}/{Path(s).name}"], c.bases)
+            out += copied_into(d, s, c, merge)
+    return out
+
+
+def copied_into(dest: str, src: str, c: Call, merge: bool) -> list[Target]:
+    """Files `src` becomes inside directory `dest` (contents merges: the whole dir)."""
+    if merge or src == "." or src.rstrip("/").endswith("/."):
+        return targets([dest], c.bases, ancestor=True)  # `cp -r d/. dest`, `cp -T`
+    out: list[Target] = []
+    pattern = bool(GLOB_CHARS & set(src) or BRACE_RE.search(src))
+    for b in c.bases:
+        names = expand(src, b)
+        if names is None:
+            out += targets([dest], [b], ancestor=True)
+            continue
+        for n in names:
+            if not (pattern and GLOB_CHARS & set(n)):
+                out += targets([f"{dest.rstrip('/')}/{Path(n).name}"], [b])
     return out
 
 
@@ -162,6 +181,7 @@ def find_targets(c: Call) -> list[Target]:
         return out
     readonly = "-delete" not in c.args and all(
         cmd[0].rsplit("/", 1)[-1] in READONLY_WORDS
+        and not any(INPLACE_BUNDLE_RE.match(a) for a in cmd[1:])
         for cmd in find_exec_commands(c.args)
     )
     if readonly:
@@ -197,10 +217,12 @@ def git_restore_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
         if "--" not in rest:
             return []
         k = list(rest).index("--")
-        if not [a for a in rest[:k] if not a.startswith("-")]:
-            return []  # from the index: locked tests are unchanged there
+        revs = [a for a in rest[:k] if not a.startswith("-")]
+        if not revs or set(revs) <= SAME_REVS:
+            return []  # from the index or HEAD: locked tests are unchanged there
         return pathspec_targets(rest[k + 1 :], c)
-    if not option_values(rest, "-s", "--source"):
+    sources = option_values(rest, "-s", "--source")
+    if not sources or set(sources) <= SAME_REVS:
         return []
     return pathspec_targets(operands(rest, frozenset({"-s", "--source"})), c)
 

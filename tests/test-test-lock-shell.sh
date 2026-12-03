@@ -299,14 +299,13 @@ git checkout HEAD~1 -- .
 git checkout main -- tests
 git restore --source=HEAD~1 .
 git restore -s main -SW :/
-git checkout HEAD -- '*.py'
+git checkout HEAD~1 -- '*.py'
 echo x>tests/test_auth.py
 echo x |tee tests/test_auth.py
 echo x >| tests/test_auth.py
 dd of=tests/test_auth.py if=/dev/null
 sort -o tests/test_auth.py src/app.py
 gzip tests/test_auth.py
-mkdir tests/new
 curl -o tests/test_auth.py https://example.invalid/x
 EOF
 check 0 "$R" <<'EOF'
@@ -326,6 +325,10 @@ git checkout -b feature
 git restore --staged src/app.py
 nice -n 5 make build
 sort -o out.txt src/app.py
+mkdir -p tests/__pycache__
+git checkout HEAD -- .
+git checkout HEAD -- '*.py'
+git restore --source=HEAD .
 EOF
 BIG="$R/big.diff"; head -c 9000000 /dev/zero | tr '\0' 'x' > "$BIG"; printf '\n--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n' >> "$BIG"
 expect "R: blocked: patch larger than the read limit" 2 "$(run_hook "$(bash_in "$R" "patch -p1 < big.diff")")"
@@ -335,6 +338,41 @@ NULE="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","cwd":
 expect "R: blocked: NUL inside an Edit path (no crash)" 2 "$(run_hook "$NULE")"
 BADJ="$(python3 -c 'import json,sys; print(json.dumps({"tool_name":"MultiEdit","cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[1]+"/docs/TEST-LEDGER.md","edits":[None]}}))' "$R")"
 expect "R: blocked: malformed MultiEdit fails closed, not a crash" 2 "$(run_hook "$BADJ")"
+
+echo "T24 second review: find -exec ... \\; -delete, nested stale patches, brace bombs, cp -r d/."
+mkdir -p "$R/evildir" && echo x > "$R/evildir/TEST-LEDGER.md"
+check 2 "$R" <<'EOF'
+find tests -name '*.pyc' -exec echo {} \; -delete
+find tests -exec grep -q x {} \; -delete
+find tests -name x -exec cat {} \; -fprint tests/a
+find tests -exec sed -i s/a/b/ {} \;
+bash -c 'cp evil.diff p-src.diff; patch -p1 < p-src.diff'
+eval "cp evil.diff p-src.diff; patch -p1 < p-src.diff"
+sh -c 'cat evil.diff > p-src.diff && git apply p-src.diff'
+cp -r evildir/. docs/
+cp -a evildir/. docs
+cp -rT evildir docs
+cp -r --no-target-directory evildir docs
+cd docs && cp -r ../evildir/. .
+cd $PWD/tests && echo x > test_auth.py
+doas bash -c 'rm tests/test_auth.py'
+EOF
+BOMB="rm -f $(printf '{a,b}%.0s' $(seq 21)) tests/test_auth.py"
+START=$(date +%s)
+expect "R: blocked: brace bomb still judges the locked path" 2 "$(run_hook "$(bash_in "$R" "$BOMB")")"
+ELAPSED=$(( $(date +%s) - START ))
+expect "R: brace bomb is judged within 5 seconds (took ${ELAPSED}s)" 1 "$([ "$ELAPSED" -le 5 ] && echo 1 || echo 0)"
+check 0 "$R" <<'EOF'
+cp *.md docs/
+cp src/*.py docs/
+git commit -m "docs: run cd tests first" && rm -f out.log
+echo "cd tests" ; rm -f out.log
+make -C tests check && rm -f build.log $X
+pytest tests && rm -f .coverage
+ls tests; rm -rf build
+find . -type f -exec sed -n 1p {} \;
+cp -r evildir docs/
+EOF
 
 rm -rf "$R" "$R2" "$O"
 summary
