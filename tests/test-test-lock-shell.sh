@@ -401,5 +401,35 @@ rm -rf *
 rm -f */*.js
 EOF
 
+# E5 (0.4.4): a here-doc fed to a lone cat/tee is data, even when another part
+# of the command mutates; bodies that reach a command or run code stay judged.
+e5() { expect "R: $1: $(printf '%s' "$3" | head -1)…" "$2" "$(run_hook "$(bash_in "$R" "$3")")"; }
+e5 allowed 0 "cp src/app.py src/b.py${NL}cat > docs/STATE.md <<'EOF'${NL}tests/test_auth.py 를 고쳤다${NL}EOF"
+e5 blocked 2 "cp src/app.py src/b.py; cat > docs/STATE.md <<'EOF'${NL}tests/test_auth.py${NL}EOF"
+e5 allowed 0 "cat > docs/STATE.md <<'EOF'${NL}장부는 docs/TEST-LEDGER.md${NL}EOF${NL}cp docs/STATE.md docs/S2.md"
+e5 allowed 0 "sed -i 's/a/b/' src/app.py && echo ok${NL}cat >> docs/STATE.md <<'EOF'${NL}docs/TEST-LEDGER.md${NL}EOF"
+e5 allowed 0 "tee -a docs/STATE.md >/dev/null <<'EOF'${NL}tests/test_auth.py, it's fine${NL}EOF"
+e5 allowed 0 "tee docs/STATE.md <<EOF${NL}tests/test_auth.py \$HOME${NL}EOF"
+e5 allowed 0 "cat <<-'EOF' > docs/STATE.md${NL}	tests/test_auth.py${NL}	EOF${NL}cp src/app.py src/b.py"
+e5 blocked 2 "tee tests/test_auth.py <<'EOF'${NL}x${NL}EOF"
+e5 blocked 2 "cat > tests/test_auth.py <<'EOF'${NL}x${NL}EOF"
+e5 blocked 2 "tee docs/TEST-LEDGER.md <<'EOF'${NL}x${NL}EOF"
+e5 blocked 2 "xargs rm <<'EOF'${NL}tests/test_auth.py${NL}EOF"
+e5 blocked 2 "while read f; do rm \"\$f\"; done <<'EOF'${NL}tests/test_auth.py${NL}EOF"
+e5 blocked 2 "cat <<'EOF' | xargs rm${NL}tests/test_auth.py${NL}EOF"
+e5 blocked 2 "cat <<'EOF' | tee tests/test_auth.py${NL}x${NL}EOF"
+e5 blocked 2 "bash <<'EOF'${NL}rm tests/test_auth.py${NL}EOF"
+e5 blocked 2 "sh -s <<'EOF'${NL}rm tests/test_auth.py${NL}EOF"
+e5 blocked 2 "cp docs/a docs/b && cat > docs/S.md <<'EOF'${NL}x${NL}EOF${NL}rm tests/test_auth.py"
+e5 blocked 2 "cat > docs/S.md <<'EOF'${NL}x${NL}EOF${NL}rm tests/test_auth.py"
+e5 blocked 2 "cat > docs/S.md <<'EOF'${NL}EOF2${NL}EOF${NL}tee tests/test_auth.py </dev/null"
+e5 blocked 2 "cat > docs/S.md <<'EOF' && rm tests/test_auth.py${NL}x${NL}EOF"
+e5 blocked 2 "cat > docs/S.md <<'A' <<'B'${NL}x${NL}A${NL}tests/test_auth.py${NL}B${NL}cp x tests/test_auth.py"
+e5 blocked 2 "python3 - <<'PY'${NL}open('tests/test_auth.py','w')${NL}PY"
+e5 blocked 2 "echo \"${NL}cat > docs/a <<'EOF'${NL}\"; rm tests/test_auth.py${NL}EOF"
+e5 blocked 2 "ls \"${NL}cat <<'EOF'${NL}\"; cp x tests/test_auth.py${NL}EOF"
+e5 blocked 2 "printf '%s' '${NL}cat >a <<EOF${NL}'${NL}rm tests/test_auth.py${NL}EOF"
+e5 allowed 0 "echo \"a${NL}b\"${NL}cat > docs/STATE.md <<'EOF'${NL}tests/test_auth.py${NL}EOF${NL}cp src/app.py src/b.py"
+
 rm -rf "$R" "$R2" "$O"
 summary
