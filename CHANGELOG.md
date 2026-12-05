@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#37** `7f34de8` 수정: 잠금 훅이 여기 문서 본문 글자로 막던 일 (E5)
+  - 여기 문서를 연 줄이 `cat`·`tee` 하나뿐이면 본문을 판정에서 뺀다. 파이프·다른 명령·따옴표 안의 헤더·치환이 든 본문은 그대로 판정한다. 독립 리뷰 [필수] 1건 반영
+  - 새로 찾은 틈 E6: 잠금 훅은 명령 치환 `$( )`·백틱 안을 읽지 않는다(이전부터, 계획서 「PR 3」)
 - **#36** `7cdee5b` 수정: 되짚기 장치가 셋업 검사·pytest 를 막던 일 (E2)
   - 잠긴 턴에서 `apply.sh --check|--diff`, `git check-ignore`, `gh auth status`, pytest(`python -m pytest`, `bin/pytest`, `uv run --frozen|--no-sync pytest`)가 된다. pytest 의 플러그인·설정·출력 경로 옵션은 막는다. 판정 일부를 `hooks/restate_runs.py` 로 나눴다
 - **#35** `73ddb7b` 수정: 파이썬 첫 커밋·언어 이름·CI 핀 결함 (E1·E3·E4)
