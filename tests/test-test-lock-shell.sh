@@ -431,5 +431,109 @@ e5 blocked 2 "ls \"${NL}cat <<'EOF'${NL}\"; cp x tests/test_auth.py${NL}EOF"
 e5 blocked 2 "printf '%s' '${NL}cat >a <<EOF${NL}'${NL}rm tests/test_auth.py${NL}EOF"
 e5 allowed 0 "echo \"a${NL}b\"${NL}cat > docs/STATE.md <<'EOF'${NL}tests/test_auth.py${NL}EOF${NL}cp src/app.py src/b.py"
 
+echo "T26 E6 (0.4.4): commands inside \$( ), backticks and <( ) are judged too"
+check 2 "$R" <<'EOF'
+echo $(rm tests/test_auth.py)
+echo "$(rm tests/test_auth.py)"
+echo `rm tests/test_auth.py`
+echo "`rm tests/test_auth.py`"
+echo $(echo $(rm tests/test_auth.py))
+echo $(echo "$(rm tests/test_auth.py)")
+diff <(rm tests/test_auth.py) src/app.py
+cat src/app.py > >(tee tests/test_auth.py)
+x=$(cp src/app.py tests/test_auth.py)
+x="$(cp src/app.py tests/test_auth.py)"
+echo $(cd sub && rm tests/x.test.js)
+echo $(bash -c 'rm tests/test_auth.py')
+echo $(echo ")" ; rm tests/test_auth.py)
+echo $(case x in x) rm tests/test_auth.py;; esac)
+echo $(echo x > docs/TEST-LEDGER.md)
+echo "a $(rm tests/test_auth.py
+EOF
+e5 blocked 2 "cat <<EOF${NL}\$(rm tests/test_auth.py)${NL}EOF"
+e5 blocked 2 "cat > docs/S.md <<EOF${NL}\`rm tests/test_auth.py\`${NL}EOF"
+check 0 "$R" <<'EOF'
+gh pr create --title t --body "$(printf 'a\nb')"
+cd $(pwd)/src && ls
+echo $(date)
+x=$(git rev-parse HEAD)
+echo '$(rm tests/test_auth.py)'
+echo '`rm tests/test_auth.py`'
+echo $((1+2))
+echo "$((1+2)) $(date)"
+git commit -m "rm tests $(date +%F)"
+python3 -c "import sys; print(sys.version)"
+rm -rf build
+pytest -q tests
+ls $(git rev-parse --show-toplevel)/tests
+cat $(git ls-files tests)
+wc -l `git ls-files`
+diff <(sort src/app.py) <(sort tests/test_auth.py)
+echo "$(cat tests/test_auth.py)" > src/copy.py
+cp $(git ls-files src) /dev/null
+ls src # it's only a listing
+echo $'it\'s' $(date)
+EOF
+e5 allowed 0 "git commit -m \"\$(cat <<'EOF'${NL}fix: it's tests/test_auth.py \$(rm tests/test_auth.py)${NL}EOF${NL})\""
+e5 allowed 0 "gh pr create --title t --body \"\$(cat <<'EOF'${NL}don't touch \`rm tests/test_auth.py\`${NL}EOF${NL})\""
+e5 allowed 0 "python3 - <<'PY'${NL}print('it\\'s \$(x)')${NL}PY${NL}echo \$(date)"
+e5 blocked 2 "git commit -m \"\$(cat <<EOF${NL}\$(rm tests/test_auth.py)${NL}EOF${NL})\""
+e5 blocked 2 "echo \$(cat <<'EOF'${NL}it's${NL}EOF${NL}rm tests/test_auth.py)"
+# independent review of E6
+check 2 "$R" <<'EOF'
+echo `echo \`rm tests/test_auth.py\``
+echo "`echo \`rm tests/test_auth.py\``"
+echo "$(echo \`rm tests/test_auth.py\`)"
+cat <<< $(rm tests/test_auth.py)
+cat <<<$(rm tests/test_auth.py)
+cat <<< "$(rm tests/test_auth.py)"
+echo $(echo)#$(rm tests/test_auth.py)
+echo a\ #$(rm tests/test_auth.py)
+`echo rm` tests/test_auth.py
+`echo cp` src/app.py tests/test_auth.py
+echo $((1<<2)) $(rm tests/test_auth.py)
+echo $((rm tests/test_auth.py); echo)
+echo $(( $(rm tests/test_auth.py) + 1 ))
+EOF
+e5 blocked 2 "(( 1<<\"2\" ))${NL}\$(rm tests/test_auth.py)${NL}2"
+e5 blocked 2 "echo \$(( 1<<'2' ))${NL}\$(rm tests/test_auth.py)${NL}2"
+e5 allowed 0 "cat tests/test_auth.py; echo \$(cat <<< x${NL})"
+e5 allowed 0 "(echo hi)# it's a comment"
+# second review of E6
+check 2 "$R" <<'EOF'
+echo "$(case x in x) rm tests/test_auth.py;; esac)"
+x="$(case a in a) cp src/app.py tests/test_auth.py ;; esac)"
+echo ${x:-a #$(rm tests/test_auth.py)}
+echo ${x:- # $(rm tests/test_auth.py)}
+x=a; echo ${x//a/ #$(rm tests/test_auth.py)}
+EOF
+e5 blocked 2 "echo \$[1<<'2']${NL}echo \$(rm tests/test_auth.py)${NL}2"
+e5 blocked 2 "if true; then((1<<'2'))${NL}\$(rm tests/test_auth.py)${NL}2${NL}fi"
+e5 blocked 2 "echo \${x:-<<'E'}${NL}\$(rm tests/test_auth.py)${NL}E"
+check 0 "$R" <<'EOF'
+echo $(case $x in a) echo a;; b) echo b;; esac)
+echo ${#x} ${x#*/} "${x%%.py}"
+echo $[1+2]
+EOF
+# third review of E6
+e5 blocked 2 "echo \$((1 # \$(rm tests/test_auth.py)${NL}))"
+e5 blocked 2 "echo \$[1 # \$(rm tests/test_auth.py)${NL}]"
+e5 blocked 2 "(( 1 # \$(rm tests/test_auth.py)${NL}))"
+e5 blocked 2 "x=\$((1 # \$(rm -rf tests)${NL}))"
+check 2 "$R" <<'EOF'
+echo "$(case y in x) echo esac;; y) rm tests/test_auth.py;; esac)"
+echo "$(case y in x) case z in z) echo;; esac;; y) rm tests/test_auth.py;; esac)"
+echo "$((echo a); rm tests/test_auth.py)"
+echo "$( ((echo a); echo b) ; rm tests/test_auth.py )"
+echo "$(((echo a); echo b) ; rm tests/test_auth.py )"
+echo "$( ((echo a) | cat); rm tests/test_auth.py )"
+echo "$( ((echo a)); rm tests/test_auth.py )"
+EOF
+check 0 "$R" <<'EOF'
+x=$(grep -c case tests/test_auth.py)
+echo $(cat tests/test_auth.py | grep case)
+echo $((16#ff)) $(( x << 2 ))
+EOF
+
 rm -rf "$R" "$R2" "$O"
 summary
