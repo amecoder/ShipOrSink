@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#35** `73ddb7b` 수정: 파이썬 첫 커밋·언어 이름·CI 핀 결함 (E1·E3·E4)
+  - 파이썬 bootstrap 이 `.venv` 를 만들고 mypy 를 깐다. mypy 훅은 `.venv/bin/mypy` 가 없으면 만드는 법을 알린다. `apply.sh --lang` 은 없는 언어 이름이면 exit 2. `ci-python.yml` 의 ruff·mypy·pip-audit 버전을 고정했다
+  - 0.4.4 계획 `docs/plans/2026-12-05_sos-0.4.4-계획.md` 을 함께 넣었다. 다음은 E2(되짚기 장치), E5(잠금 훅), 릴리스 0.4.4
 - **#34** `75431cc` 리팩터: sos 스킬 description 을 줄여 카탈로그 토큰 절감
   - 11개 스킬의 description 만 줄였다. drskill 0.8.2 기준 sos 합계 1185 → 552 토큰, `/sos:cycle`(tdd) 시험에서 단계 스킬 7개 모두 불림. 사용자 설치본에는 다음 릴리스부터 반영된다
 - **#33** `4a68273` 문서: sos 0.4.3 전체 기능 시험 보고서
