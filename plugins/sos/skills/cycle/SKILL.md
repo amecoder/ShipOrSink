@@ -1,14 +1,10 @@
 ---
 name: cycle
 description: >-
-  Ship Or Sink development cycle — guides a substantial build from plan to PR by
-  calling the sos stage skills in order: setup → spec → tc → build → done →
-  regress → ship. Use PROACTIVELY when the user asks to build something
-  substantial: a new feature, API endpoint, screen, module, auth/payment flow,
-  or a refactor spanning several files ("체계적으로 개발", "tdd 사이클",
-  "기능 만들어 줘", "자동으로 구현해줘", "단계별로 확인하며"). Modes: tdd
-  (default), quick (unattended, no docs), full (confirm every step). Do NOT use
-  for typos, one-line edits, explanations, commits, or debugging a single error.
+  Ship Or Sink cycle: plan to PR by calling setup → spec → tc → build → done
+  → regress → ship. Use for a new feature or multi-file refactor ("기능 만들어
+  줘"). Modes: tdd (default), quick, full. Not for typos, small edits or
+  single-error debugging.
 ---
 
 # sos:cycle — 단계 길잡이

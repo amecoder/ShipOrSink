@@ -1,12 +1,9 @@
 ---
 name: update
 description: >-
-  Update the installed sos plugin to the latest release: refresh the shiporsink
-  marketplace, update sos@shiporsink through the claude plugin command line,
-  and report the versions before and after plus what is left to do (run
-  /reload-plugins or start a new session). Use when the user types /sos:update,
-  asks to update sos ("sos 업데이트", "sos 최신으로"), or asks whether sos is
-  current. Never edits plugin folders or project files by hand.
+  Update the installed sos plugin to the latest release via the claude
+  plugin CLI and report versions. Use on /sos:update or "sos 업데이트". Never
+  edits plugin files by hand.
 ---
 
 # sos:update — sos 플러그인 업데이트

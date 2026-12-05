@@ -1,12 +1,9 @@
 ---
 name: ship
 description: >-
-  Final verification and pull request: build, type check, lint, full tests,
-  done.sh exit 0, the test-weakening diff check against the base branch, an
-  independent reviewer subagent, then a PR whose body carries a table of check
-  results. Called by sos:cycle as the last stage, or directly when work is done
-  and the user wants a PR ("PR 만들어 줘", "마무리하고 올려 줘"). Asks before
-  pushing or creating the PR. Does not merge.
+  Final checks (build, lint, tests, done.sh, test-weakening diff,
+  independent review) and a PR with a results table. Last stage of
+  sos:cycle, or when asked ("PR 만들어 줘"). Asks before pushing; never merges.
 ---
 
 # sos:ship — 검증하고 PR 까지

@@ -1,12 +1,9 @@
 ---
 name: build
 description: >-
-  Implement with strict TDD from an approved TC.md: write the failing tests
-  (RED), commit them, lock the test files, then implement the minimum code
-  (GREEN) and refactor production code. Called by sos:cycle as stage 3, or
-  directly when the user asks to implement against existing test cases
-  ("TDD 로 구현", "테스트 먼저 쓰고 구현"). Do not use without test cases;
-  run sos:tc first.
+  TDD from an approved TC.md: commit failing tests, lock them, then write
+  the minimum code to pass. Stage 3 of sos:cycle, or when asked ("TDD 로
+  구현"). Needs a TC.md (sos:tc).
 ---
 
 # sos:build — TDD 구현과 테스트 잠금

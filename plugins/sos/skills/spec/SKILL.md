@@ -1,12 +1,10 @@
 ---
 name: spec
 description: >-
-  Turn a feature request into approved planning docs (BRIEF, PLAN, SPEC with
-  numbered acceptance criteria AC-01.., DESIGN) by interviewing for what is
-  undecided. When an existing SPEC changes, record a change delta of the
-  behaviors that change. Called by sos:cycle as stage 1, or directly when the
-  user wants only the spec ("스펙 뽑아줘", "요구사항 정리", "기획만",
-  "SPEC 만들어줘"). Do not use for small fixes whose requirement is obvious.
+  Turn a feature request into approved BRIEF, PLAN, SPEC (numbered AC) and
+  DESIGN by asking what is undecided; records a delta when a SPEC changes.
+  Stage 1 of sos:cycle, or when asked ("스펙 뽑아줘"). Not for obvious small
+  fixes.
 ---
 
 # sos:spec — 기획과 스펙
