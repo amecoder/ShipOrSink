@@ -31,7 +31,11 @@ import re
 import shlex
 import sys
 import time
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from restate_runs import APPLY_SCRIPT, apply_reads, pytest_reads  # noqa: E402
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 UNSAFE = re.compile(r"[^\w.-]")
@@ -536,6 +540,8 @@ def git_reads(args: list[str]) -> bool:
         )
     if sub == "remote":
         return opts == ["-v"] or (opts[:1] == ["get-url"] and len(opts) == 2)
+    if sub == "check-ignore":
+        return "--stdin" not in opts
     return sub in GIT_READ
 
 
@@ -647,6 +653,8 @@ def reads_only(argv: list[str]) -> bool:
     if cmd == "git":
         return git_reads(args)
     if cmd == "gh":
+        if args[:2] == ["auth", "status"]:
+            return not any(a in ("-t", "--show-token") for a in args[2:])
         if args[:1] == ["api"]:
             return gh_api_reads(args[1:])
         return tuple(args[:2]) in GH_READ or (len(args) >= 2 and args[0] == "search")
@@ -657,6 +665,10 @@ def reads_only(argv: list[str]) -> bool:
         )  # no command means echo
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
         return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
+    if cmd == "bash" and args[:1] and APPLY_SCRIPT.search(args[0]):
+        return apply_reads(args[1:])
+    if pytest_reads(argv):
+        return True
     if cmd in ("bash", "python3"):
         suffix = ".sh" if cmd == "bash" else ".py"
         return (
