@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#36** `7cdee5b` 수정: 되짚기 장치가 셋업 검사·pytest 를 막던 일 (E2)
+  - 잠긴 턴에서 `apply.sh --check|--diff`, `git check-ignore`, `gh auth status`, pytest(`python -m pytest`, `bin/pytest`, `uv run --frozen|--no-sync pytest`)가 된다. pytest 의 플러그인·설정·출력 경로 옵션은 막는다. 판정 일부를 `hooks/restate_runs.py` 로 나눴다
 - **#35** `73ddb7b` 수정: 파이썬 첫 커밋·언어 이름·CI 핀 결함 (E1·E3·E4)
   - 파이썬 bootstrap 이 `.venv` 를 만들고 mypy 를 깐다. mypy 훅은 `.venv/bin/mypy` 가 없으면 만드는 법을 알린다. `apply.sh --lang` 은 없는 언어 이름이면 exit 2. `ci-python.yml` 의 ruff·mypy·pip-audit 버전을 고정했다
   - 0.4.4 계획 `docs/plans/2026-12-05_sos-0.4.4-계획.md` 을 함께 넣었다. 다음은 E2(되짚기 장치), E5(잠금 훅), 릴리스 0.4.4
