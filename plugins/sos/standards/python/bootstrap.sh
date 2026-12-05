@@ -25,21 +25,40 @@ warn()    { echo "[WARN]  $*"; }
 step()    { echo ""; echo "── $* ──────────────────────────────────────"; }
 
 # ─── venv / pip 확인 ────────────────────────────────────────────────────────
+# The pre-commit mypy hook runs $VENV_DIR/bin/mypy, so make the venv when it is missing (E1).
 step "1. 가상환경 확인"
-if [[ -d "$VENV_DIR" ]]; then
-    PIP="$VENV_DIR/bin/pip"
+if [[ ! -d "$VENV_DIR" ]]; then
+    if command -v uv &>/dev/null && uv venv --quiet "$VENV_DIR" 2>/dev/null; then
+        success "venv 생성: $VENV_DIR (uv venv)"
+    elif python3 -m venv "$VENV_DIR" 2>/dev/null && [[ -x "$VENV_DIR/bin/python" ]]; then
+        success "venv 생성: $VENV_DIR (python3 -m venv)"
+    else
+        rm -rf "$VENV_DIR"
+    fi
+fi
+
+if [[ -x "$VENV_DIR/bin/python" ]]; then
     PYTHON="$VENV_DIR/bin/python"
-    success "venv 발견: $VENV_DIR"
+    success "venv 사용: $VENV_DIR"
+    # uv venv has no pip inside; prefer uv when it is there
+    if command -v uv &>/dev/null; then
+        install_tools() { uv pip install --quiet --python "$PYTHON" "$@"; }
+    else
+        install_tools() { "$PYTHON" -m pip install --quiet "$@"; }
+    fi
+    TOOLS=(pre-commit detect-secrets mypy)
 else
-    warn "venv를 찾을 수 없습니다 ($VENV_DIR). 시스템 pip 사용."
-    PIP="pip"
+    warn "venv를 만들지 못했습니다 ($VENV_DIR). 시스템 pip 사용."
+    warn "pre-commit 의 mypy 훅은 $VENV_DIR/bin/mypy 를 부릅니다 — uv venv 또는 python3 -m venv 로 만든 뒤 mypy 를 까세요."
     PYTHON="python3"
+    install_tools() { pip install --quiet "$@"; }
+    TOOLS=(pre-commit detect-secrets)
 fi
 
 # ─── 도구 설치 ──────────────────────────────────────────────────────────────
-step "2. 도구 설치 (pre-commit, detect-secrets)"
-$PIP install --quiet pre-commit detect-secrets
-success "pre-commit, detect-secrets 설치 완료"
+step "2. 도구 설치 (${TOOLS[*]})"
+install_tools "${TOOLS[@]}"
+success "${TOOLS[*]} 설치 완료"
 
 # ─── pyproject.toml 품질 설정 병합 ──────────────────────────────────────────
 step "3. pyproject.toml — Ruff / mypy 설정 병합"

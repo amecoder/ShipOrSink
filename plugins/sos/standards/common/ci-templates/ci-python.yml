@@ -46,6 +46,13 @@ env:
   # 계층 경계 검사(pyproject.toml [tool.importlinter])
   # renovate: datasource=pypi depName=import-linter
   IMPORT_LINTER_VERSION: "2.15"
+  # 린트·타입·취약점 도구 — ruff 는 .pre-commit-config.yaml 의 ruff rev 와 맞춘다
+  # renovate: datasource=pypi depName=ruff
+  RUFF_VERSION: "0.14.14"
+  # renovate: datasource=pypi depName=mypy
+  MYPY_VERSION: "2.4.1"
+  # renovate: datasource=pypi depName=pip-audit
+  PIP_AUDIT_VERSION: "2.10.1"
 
 jobs:
   # ──────────────────────────────────────────────────────────────────────────
@@ -68,7 +75,7 @@ jobs:
 
       # Ruff 설치
       - name: Install Ruff
-        run: pip install ruff
+        run: pip install "ruff==${{ env.RUFF_VERSION }}"
 
       # Ruff 린트 검사 — pyproject.toml 설정 기반
       - name: Ruff lint check
@@ -117,7 +124,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -e ".[dev]"
-          pip install mypy
+          pip install "mypy==${{ env.MYPY_VERSION }}"
 
       # mypy 엄격 모드 타입 검사 — pyproject.toml [tool.mypy] 설정 사용
       - name: Run mypy
@@ -203,7 +210,7 @@ jobs:
 
       # pip-audit 의존성 취약점 검사
       - name: Install pip-audit
-        run: pip install pip-audit
+        run: pip install "pip-audit==${{ env.PIP_AUDIT_VERSION }}"
 
       # 설치된 패키지의 알려진 취약점 검사
       - name: Run pip-audit

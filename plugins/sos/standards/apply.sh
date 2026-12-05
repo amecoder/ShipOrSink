@@ -340,6 +340,14 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# A language is a folder name with its own bootstrap.sh; a typo must not pass as success (E3)
+if [[ -n "$LANG_OVERRIDE" ]] \
+    && { [[ ! "$LANG_OVERRIDE" =~ ^[a-z][a-z-]*$ ]] || [[ ! -f "$SCRIPT_DIR/$LANG_OVERRIDE/bootstrap.sh" ]]; }; then
+    error "지원하지 않는 언어: $LANG_OVERRIDE"
+    info "가능한 값: python|kotlin-spring|java-spring|typescript-react|go|rust|flutter-dart|swift|csharp-dotnet|ruby-rails"
+    exit 2
+fi
+
 # ─── Language Detection ──────────────────────────────────────────────────
 # 강한 마커(언어 고유 매니페스트)를 먼저 검사하고,
 # package.json 같은 약한 마커는 마지막에 둔다.

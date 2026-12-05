@@ -257,3 +257,21 @@ teardown() { rm -rf "$T"; }
     grep -q '레벨별 상세 설명' <<< "$output"
     grep -qF 'bash "$SOS_STANDARDS/apply.sh" --level slim' <<< "$output"
 }
+
+@test "apply: --lang 에 없는 언어 이름(nosuch·docs)은 아무것도 쓰지 않고 exit 2 로 끝난다 (E3)" {
+    local lang
+    for lang in nosuch docs; do
+        run bash "$REPO_ROOT/apply.sh" --yes --level slim --lang "$lang" --target "$T"
+        [ "$status" -eq 2 ] || { echo "$lang: exit $status: $output"; return 1; }
+        [[ "$output" == *"python"*"ruby-rails"* ]] || { echo "$lang: no valid list: $output"; return 1; }
+        [ -z "$(ls -A "$T")" ] || { echo "$lang: wrote files: $(ls -A "$T")"; return 1; }
+    done
+}
+
+@test "apply: --lang 에 지원 언어 10개를 주면 미리보기가 exit 0 이다 (E3)" {
+    local lang
+    for lang in python kotlin-spring java-spring typescript-react go rust flutter-dart swift csharp-dotnet ruby-rails; do
+        run bash "$REPO_ROOT/apply.sh" --dry-run --level slim --lang "$lang" --target "$T"
+        [ "$status" -eq 0 ] || { echo "$lang: exit $status"; return 1; }
+    done
+}
