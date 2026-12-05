@@ -1,11 +1,8 @@
 ---
 name: ci
 description: >-
-  Optional CI setup: add a GitHub Actions workflow (tests, lint, security scan
-  on every PR) from the bundled templates, explaining each job before writing.
-  Use only when the user asks for CI/CD ("CI 붙여 줘", "GitHub Actions 설정",
-  "PR 마다 테스트 돌게"). Not part of the default sos:cycle flow. Deployment
-  pipelines are out of scope.
+  Optional: add a GitHub Actions workflow from the bundled templates. Only
+  when asked ("CI 붙여 줘"). Not part of sos:cycle; no deployment.
 ---
 
 # sos:ci — CI 셋업 (원할 때만)

@@ -1,12 +1,9 @@
 ---
 name: tc
 description: >-
-  Design test cases from a SPEC's acceptance criteria into a TC.md table
-  (normal, boundary, error, regression cases, each linked to an AC and to a
-  test location) before any implementation. Called by sos:cycle as stage 2, or
-  directly when the user asks for test case design ("테스트 케이스 설계",
-  "TC 뽑아줘", "어떤 걸 테스트해야 해"). Do not use to write the test code
-  itself (that is sos:build).
+  Design test cases from SPEC acceptance criteria into a TC.md table before
+  implementation. Stage 2 of sos:cycle, or when asked ("TC 뽑아줘"). Does not
+  write test code (sos:build).
 ---
 
 # sos:tc — 테스트 케이스 설계

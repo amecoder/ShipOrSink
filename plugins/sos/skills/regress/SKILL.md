@@ -1,13 +1,9 @@
 ---
 name: regress
 description: >-
-  Keep regression tests in line with intended spec changes. Conflict mode: when
-  a SPEC change delta exists, find old tests that assert the old behavior,
-  classify each failure (intended change, regression, unknown), and propose
-  rewrite/disable/delete rows in docs/TEST-LEDGER.md for human approval.
-  Suite mode: run the full regression suite before ship. Called by sos:spec,
-  sos:tc and sos:cycle, or directly ("회귀 테스트 정리", "스펙 바뀌었는데
-  옛 테스트 어떻게 해", "회귀 돌려 줘").
+  Align regression tests with spec changes: classify old failing tests and
+  propose TEST-LEDGER.md rows for human approval; run the full suite before
+  ship. Called by spec, tc and cycle, or when asked ("회귀 테스트 정리").
 ---
 
 # sos:regress — 스펙 변경과 회귀 테스트

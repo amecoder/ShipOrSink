@@ -1,12 +1,9 @@
 ---
 name: setup
 description: >-
-  Set up a codebase with the bundled sos standards (lint/format/test configs,
-  Claude rules and hooks, security templates) through a step-by-step
-  conversation that explains every choice before anything is written. Use when
-  starting a new project or repo, when the user asks to "셋업", "표준 적용",
-  "린터·포매터 설정", "dev-standards 적용", or when sos:cycle finds no
-  .dev-standards.manifest. Do not use to set up CI/CD (that is sos:ci).
+  Apply the bundled sos standards (lint, format, tests, Claude rules and
+  hooks) step by step, explaining each choice first. Use for a new repo or
+  when asked ("표준 적용"). Not for CI (sos:ci).
 ---
 
 # sos:setup — 대화로 고르는 표준 셋업

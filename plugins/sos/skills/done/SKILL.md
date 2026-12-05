@@ -1,13 +1,9 @@
 ---
 name: done
 description: >-
-  Define a completion condition as an executable done.sh (one check per
-  acceptance criterion), freeze it, and loop fix → build/lint/test → done.sh
-  until it exits 0, stopping on no progress (same failure 3 times), 10
-  iterations, or a broken checker. Called by sos:cycle as stage 4, or directly
-  for any task with a clear finish line ("완료 조건 정해서 될 때까지",
-  "이 테스트 다 통과할 때까지 고쳐 줘"). Do not use for open-ended
-  exploration with no checkable outcome.
+  Write done.sh (one check per acceptance criterion), freeze it, and loop
+  fixes until it exits 0 or stalls. Stage 4 of sos:cycle, or any task with a
+  checkable finish ("될 때까지 고쳐 줘"). Not for open-ended exploration.
 ---
 
 # sos:done — 완료 조건 루프

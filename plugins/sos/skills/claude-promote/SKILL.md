@@ -1,12 +1,8 @@
 ---
 name: claude-promote
 description: >-
-  Show which features of a personal Claude Code settings repo have been
-  promoted into sos and what changed since: fetch the remote main of the repo
-  named by SOS_PROMOTE_REPO, run the catalog checks (unowned files, per-feature
-  status) and list the promotion candidates for the user to pick. Read-only.
-  Use only when the user types /sos:claude-promote or asks for the sos
-  promotion status. Does not copy, edit or commit anything.
+  Read-only report of which personal-settings features (SOS_PROMOTE_REPO)
+  are promoted into sos. Only on /sos:claude-promote.
 disable-model-invocation: true
 ---
 
