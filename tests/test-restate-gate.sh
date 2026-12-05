@@ -636,4 +636,65 @@ prompt s8i "다른 거 해 줘" "$R/report.jsonl"
 printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | (contains("앞 10줄") and contains("끝 20줄") and contains("결정 대기"))' >/dev/null 2>&1 \
   && ok "잠김 안내가 앞 10줄·끝 20줄·결정 대기 기준을 알린다" || bad "잠김 안내에 표식 범위 기준 없음" "$OUT"
 
+echo "[E2] 0.4.4: 셋업 상태 검사·git check-ignore·gh auth status·pytest 는 통과하고, 쓰기·설정 바꾸기 꼴은 막힌다"
+prompt e2 "새 일 해 줘" "$R/report.jsonl"; expect_state e2 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e2 pass "$c"; done <<'EOF'
+bash "$SOS_ROOT/standards/apply.sh" --check --target "$PWD"
+bash plugins/sos/standards/apply.sh --diff --target .
+bash /x/sos/standards/apply.sh --check
+git check-ignore -v .venv
+git check-ignore -q --no-index a b
+gh auth status
+gh auth status --hostname github.com
+.venv/bin/python -m pytest -q
+python -m pytest -q tests/test_x.py::test_a
+python3 -m pytest --tb=short -k "tc_003"
+pytest -q
+pytest
+.venv/bin/pytest -x tests
+/opt/py/bin/python3.12 -m pytest -q
+uv run --frozen pytest -q tests/test_login.py::test_valid
+uv run --no-sync pytest -q
+pytest -qx -kcop
+pytest -rfE
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e2 deny "$c"; done <<'EOF'
+bash plugins/sos/standards/apply.sh --check --yes
+bash plugins/sos/standards/apply.sh --level slim --target .
+bash plugins/sos/standards/apply.sh --only hooks
+bash plugins/sos/standards/apply.sh
+bash evil/apply.sh --check
+git check-ignore --stdin
+gh auth status --show-token
+gh auth status -t
+gh auth login
+gh auth token
+gh auth refresh
+pytest -p evil
+pytest -pevil
+pytest --rootdir=/x
+pytest -c other.ini
+pytest --confcutdir /
+pytest --basetemp=src
+pytest --junitxml=tests/test_a.py
+pytest --junit-xml out.xml
+pytest -o cache_dir=src
+pytest --override-ini=x=y
+pytest --debug
+pytest --html=r.html
+python -I -m pytest
+python -m pip install x
+python -m pytest_evil
+python -c 'import pytest'
+uv run pytest -q
+uv run --frozen python -c 'x'
+uv run --frozen --with evil pytest
+uv pip install pytest
+.venv/bin/python -m pytest -p evil
+pytest -qp evil
+pytest -xc a.ini
+pytest -vo x=y
+PYTEST_ADDOPTS=-pevil pytest
+EOF
+
 summary
