@@ -5,7 +5,8 @@ from __future__ import annotations
 # write_targets() returns the absolute paths a Bash command may change, each
 # marked whether files below it count too (ancestor) or whether the command
 # changes files it cannot name (unknown). It follows `cd`, `pushd`, `git -C`
-# and `env -C`, reads `bash -c` / `eval` strings with the same rules, and
+# and `env -C`, reads `bash -c` / `eval` strings and `$( )`, backtick and
+# `<( )` substitutions (sos_shell_subst) with the same rules, and
 # asks sos_shell_readers about single commands (archives, patches, find,
 # interpreter code). Deciding which repository and lock a path belongs to is
 # the hook's job.
@@ -25,6 +26,7 @@ from sos_shell_cmds import (
     targets,
 )
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
+from sos_shell_subst import Unbalanced, substitutions
 
 MAX_DEPTH = 3
 MUTATING_WORDS = frozenset(
@@ -82,8 +84,8 @@ def strip_grouping(token: str) -> str:
 
 
 def word(token: str) -> str:
-    """Command name of a token: `/usr/bin/rm` -> `rm`."""
-    return strip_grouping(token).lstrip("|&").rsplit("/", 1)[-1]
+    """Command name of a token: `/usr/bin/rm` -> `rm`, `` rm` `` (end of `echo rm`) -> `rm`."""
+    return strip_grouping(token).lstrip("|&").strip("`").rsplit("/", 1)[-1]
 
 
 def closers(token: str) -> int:
@@ -517,7 +519,11 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
     command = drop_data_heredocs(command)
     tokens = split(command)
     bases = token_bases(tokens, cwd, root, command)
-    if depth > MAX_DEPTH:
+    try:
+        subs = substitutions(command)
+    except (Unbalanced, RecursionError):
+        subs = None  # a substitution that never closes or nests too deep: judge every word (E6)
+    if depth > MAX_DEPTH or subs is None:
         return [
             t
             for i, tok in enumerate(tokens)
@@ -530,6 +536,11 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
     ]
     out = [t for _, t in coarse] + [t for _, ts in per_seg for t in ts]
     out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
+    # a substitution runs in a directory the shell reaches at that point
+    here = tuple(dict.fromkeys(b for bs in bases for b in bs)) or (cwd,)
+    out += [
+        t for sub in subs for b in here for t in write_targets(sub, b, root, depth + 1)
+    ]
     return list(dict.fromkeys(out))
 
 
