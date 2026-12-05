@@ -262,3 +262,28 @@ py_bootstrap() { # dir
     [ "$status" -eq 0 ] || { echo "bootstrap failed: $output"; return 1; }
     grep -qx 'check --fix src/' "$BATS_TEST_TMPDIR/ruff.log" || { echo "ruff args: $(cat "$BATS_TEST_TMPDIR/ruff.log")"; return 1; }
 }
+
+# ─── 첫 코드 커밋의 mypy 훅 (E1) ─────────────────────────────────────────
+
+@test "python: bootstrap 이 .venv 에 mypy 를 깔아, src 에 파이썬 파일을 넣은 첫 커밋의 mypy 훅이 통과한다 (E1)" {
+    require_tool uv
+    require_tool pre-commit
+    local d out
+    d="$(py_setup_repo)"
+    rm -f "$d/pyproject.toml" "$d/.pre-commit-config.yaml"
+    mkdir -p "$d/src/pkg"
+    printf 'def add(a: int, b: int) -> int:\n    return a + b\n' > "$d/src/pkg/__init__.py"
+    run "$BASH" "$REPO_ROOT/python/bootstrap.sh" --target "$d" < <(printf 'y\ny\ny\n')
+    [ "$status" -eq 0 ] || { echo "bootstrap failed: $output"; return 1; }
+    [ -x "$d/.venv/bin/mypy" ] || { echo "no .venv/bin/mypy: $output"; return 1; }
+    out="$(hook_rc "$d" mypy)" || { echo "mypy hook failed: $out"; return 1; }
+}
+
+@test "python: .venv 가 없으면 mypy 훅이 만드는 법을 알리고 실패한다 (E1)" {
+    require_tool pre-commit
+    local d out
+    d="$(py_project)"
+    printf 'X: int = 1\n' > "$d/src/fixture/__init__.py"
+    if out="$(hook_rc "$d" mypy)"; then echo "hook passed without .venv: $out"; return 1; fi
+    [[ "$out" == *".venv/bin/mypy 가 없습니다"* ]] || { echo "no guidance: $out"; return 1; }
+}

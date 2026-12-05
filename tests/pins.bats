@@ -63,6 +63,25 @@ inline_violations() { # file [label]
         /[a-z0-9.\/_-]+:[0-9][^ "\047]*@sha256:/ { printf "%s:%d: %s\n", f, NR, $0 }' "$1"
 }
 
+# pip install of a package name with no version (E4). Paths (-e ., -r file) and flags are not packages.
+# Prints "file:line: text".
+unpinned_pip() { # file [label]
+    awk -v f="${2:-$1}" '
+        /^[[:space:]]*#/ { next }
+        /pip3?[[:space:]]+install[[:space:]]/ {
+            line = $0; sub(/.*pip3?[[:space:]]+install[[:space:]]+/, "", line); sub(/[[:space:]]+#.*/, "", line)
+            gsub(/\$\{\{[^}]*\}\}/, "EXPR", line)  # ${{ env.X }} is one word
+            n = split(line, w, /[[:space:]]+/); skip = 0
+            for (i = 1; i <= n; i++) {
+                t = w[i]; gsub(/["\047]/, "", t)
+                if (skip) { skip = 0; continue }
+                if (t ~ /^-(e|r|c)$/ || t ~ /^--(editable|requirement|constraint)$/) { skip = 1; continue }
+                if (t == "" || t ~ /^-/ || t ~ /^[.\/]/ || t ~ /==/) continue
+                printf "%s:%d: %s\n", f, NR, $0; break
+            }
+        }' "$1"
+}
+
 @test "pins: 범위 안의 모든 *_VERSION 선언이 큰따옴표 값이고 바로 윗줄에 # renovate: 주석이 있다" {
     local f out bad="" n=0
     while IFS= read -r f; do
@@ -114,6 +133,31 @@ EOF
     done
     if grep -q ':9: ' <<< "$out"; then echo "uses: SHA pin flagged (native manager)"; return 1; fi
     [ "$n" -eq 10 ]
+}
+
+@test "pins: CI 템플릿의 pip install 이 모두 == 로 버전을 고정한다 (E4)" {
+    local f out bad=""
+    while IFS= read -r f; do
+        out="$(unpinned_pip "$PROJECT_ROOT/$f" "$f")" || { echo "scan failed on $f"; return 1; }
+        bad="$bad$out"
+    done < <(pin_files)
+    [ -z "$bad" ] || { echo "unpinned pip install (pin with an annotated *_VERSION variable):"; echo "$bad"; return 1; }
+}
+
+@test "pins: 반증 — 버전 없는 pip install 은 잡고, 경로·고정한 설치는 넘긴다 (E4)" {
+    local fx="$BATS_TEST_TMPDIR/pip.yml" out line
+    cat > "$fx" <<'EOF'
+      - run: pip install ruff
+      - run: |
+          pip install -e ".[dev]"
+          pip install "mypy==${{ env.MYPY_VERSION }}"
+          pip3 install --quiet pip-audit
+          pip install -r requirements.txt
+          python -m pip install "x==1" y
+EOF
+    out="$(unpinned_pip "$fx")"
+    for line in 1 5 7; do grep -q ":$line: " <<< "$out" || { echo "line $line not detected: $out"; return 1; }; done
+    for line in 3 4 6; do if grep -q ":$line: " <<< "$out"; then echo "line $line flagged: $out"; return 1; fi; done
 }
 
 @test "pins: # renovate: 주석의 datasource 가 Renovate 가 아는 값이다" {
