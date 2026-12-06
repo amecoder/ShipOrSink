@@ -15,7 +15,22 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
+SHELLS = frozenset(
+    {"bash", "sh", "zsh", "dash", "ksh", "fish", "su", "runuser", "ash", "mksh"}
+    | {"rbash", "csh", "tcsh", "yash", "posh", "oksh", "lksh", "sash", "rc", "es"}
+    | {"elvish", "nu", "xonsh", "pwsh", "powershell"}
+)
+# a versioned shell binary: bash5, bash-5.2, zsh-5.9
+VERSIONED_SHELL_RE = re.compile(
+    r"(?:bash|sh|zsh|dash|ksh|mksh|ash|yash|csh|tcsh)[-.\d]+"
+)
+
+
+def shell_name(name: str) -> bool:
+    """True for a shell that runs `-c` strings and scripts from its input."""
+    return name in SHELLS or bool(VERSIONED_SHELL_RE.fullmatch(name))
+
+
 SHELL_VALUE_OPTS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 SU_VALUE_OPTS = frozenset({"-s", "--shell", "-g", "--group", "-G", "--supp-group"})
 TAR_WORDS = frozenset({"tar", "bsdtar", "gtar"})
@@ -239,3 +254,13 @@ def dir_targets(dirs: Sequence[str], c: Call) -> list[Target]:
         bases = moved(bases, d, c.fallback)
         out += [Target(b, ancestor=True) for b in bases]
     return out
+
+
+def strip_grouping(token: str) -> str:
+    """Drop subshell parens and a trailing `;` glued to a token: `(cd` -> `cd`."""
+    return token.lstrip("(").rstrip(");") or token
+
+
+def word(token: str) -> str:
+    """Command name of a token: `/usr/bin/rm` -> `rm`, `` rm` `` (end of `echo rm`) -> `rm`."""
+    return strip_grouping(token).lstrip("|&").strip("`").rsplit("/", 1)[-1]

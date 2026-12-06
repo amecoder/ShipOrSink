@@ -31,7 +31,7 @@ from sos_shell_cmds import (
     SEGMENT_MUTATING,
     SEVEN_ZIP,
     SHELL_VALUE_OPTS,
-    SHELLS,
+    shell_name,
     SU_VALUE_OPTS,
     TAR_WORDS,
     UNZIP_READONLY,
@@ -62,9 +62,10 @@ def inner_script(name: str, args: Sequence[str]) -> str | None:
     """Script string run by `bash -c <s>`, `su -c <s>` or `eval <s>`, else None."""
     if name == "eval":
         return " ".join(args) or None
-    if name not in SHELLS:
+    if not shell_name(name):
         return None
-    value_opts = SU_VALUE_OPTS if name == "su" else SHELL_VALUE_OPTS
+    su = name in ("su", "runuser")
+    value_opts = SU_VALUE_OPTS if su else SHELL_VALUE_OPTS
     k = 0
     while k < len(args):
         a = args[k]
@@ -73,8 +74,11 @@ def inner_script(name: str, args: Sequence[str]) -> str | None:
             continue
         if a.startswith("--") and a in ("--command",):
             return args[k + 1] if k + 1 < len(args) else None
+        if su and not a.startswith("-"):
+            k += 1  # the user to switch to
+            continue
         if not a.startswith(("-", "+")) or a in ("-", "--"):
-            return None  # a script file or user operand: not read here
+            return None  # a script file: not read here
         if not a.startswith("--") and "c" in a[1:]:
             rest = [x for x in args[k + 1 :] if not x.startswith("-")]
             return rest[0] if rest else None
