@@ -83,7 +83,7 @@ if [[ -n "$COMMAND" ]]; then
   COMMAND_UPPER=$(printf '%s' "$COMMAND" | tr '[:lower:]' '[:upper:]')
 
   # 위임 실행 안의 push/PR — 내용을 볼 수 없으므로 차단
-  has_flag INDIRECT && block "push / PR creation through an indirect shell (sh -c, eval, xargs, \$( ), alias, a script file that cannot be read) — run the git/gh command directly"
+  has_flag INDIRECT && block "indirect execution (… | bash, sh -c, eval, xargs, \$( ), alias, a script file that cannot be read) is blocked — the guard cannot see what runs, so it could hide a push or PR creation. Run the command directly"
 
   # ap:* 라벨(판정 채점 · 심각 결함 ap:s0/ap:s1)은 사람만 단다 — 달기 · 떼기 · 라벨 목록 교체
   has_flag APLABEL && block "ap:* labels are human-only (scoring and severe-defect labels) — ask the user to add or remove them"

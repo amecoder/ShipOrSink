@@ -155,7 +155,21 @@ PR 전에는 전체 회귀 테스트가 통과하고 미승인 ledger 행이 없
 - 인터프리터가 입력으로 받은 코드의 실행
 - 파일 내용을 넘긴 xargs: `cat list | xargs rm`
 - 글자 그대로가 아닌 명령 치환: `rm "$(cat name)"`. `$(echo 글)`, `$(printf %s 글)`, `$(which 이름)` 은 그 글로 읽는다
-- 쓰기 명령 목록 밖의 명령: `git checkout .`, `git reset --hard`, `git clean`, `tar -cf`, `zip`, `split`, `sed 'w 파일'`, `awk` 의 `>` 등. 다음 릴리스에서 다룬다
+- 스크립트 파일로 넘긴 프로그램: `sed -f 파일`, `awk -f 파일`. 명령줄에 적은 sed 스크립트와 awk 프로그램은 쓰는 파일만 읽는다
+- 다른 변수로 만든 awk 경로: `d="tests"; f=d "/f"`. 글자를 직접 담은 변수와 `-v`·연산자 대입만 푼다
+- 쓰기 명령 목록 밖의 명령: 컴파일된 바이너리, `make` 처럼 무엇을 쓸지 명령에 드러나지 않는 것. 목록은 `sos_shell_cmds.py` 의 `SEGMENT_MUTATING`·`OUTPUT_OPTS` 와 각 판독기에 있다
+
+git 은 커밋 diff 에 흔적이 남는 것을 일부러 열어 둔다. ship 단계의 `test-diff-check` 가 그 diff 를 읽는다.
+
+- rev 없는 되돌리기: `git checkout .`, `git checkout -- <경로>`, `git restore <경로>`, `git reset --hard`, `git reset --hard HEAD`, `git reset [<rev>] -- <경로>`. 커밋된 잠금본으로 돌아갈 뿐이다. 다만 잠긴 경로를 글자로 적은 `git checkout -- tests/x` 와 `git restore tests/x` 는 0.4.2 의 낱말 규칙이 계속 막는다
+- `git stash` 전체(`pop`·`apply` 포함)
+- `git merge`, `pull`, `rebase`, `cherry-pick`, `revert`, `switch`, `git checkout <브랜치>`
+
+흔적이 안 남는 git 꼴은 막는다.
+
+- 다른 rev 의 내용 가져오기: `git checkout <rev> <경로>`, `git restore --source=<rev>`, `git reset --hard|--merge|--keep <rev>`, `git read-tree -u`
+- 추적하지 않는 파일 지우기: `git clean -f`
+- 출력 파일 쓰기: `git worktree add`, `git archive -o`, `git format-patch -o`, `git bundle create`
 
 변수가 비면 저장소를 지우는 명령은 일부러 막는다.
 `rm -r ./"$D"/*` 와 `find $D -delete` 가 그렇다.

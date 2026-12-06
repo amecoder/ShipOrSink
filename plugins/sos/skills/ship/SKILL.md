@@ -8,12 +8,12 @@ description: >-
 
 # sos:ship — 검증하고 PR 까지
 
-`SOS_ROOT` 는 이 스킬의 Base directory 에서 두 단계 위다. 검증 단계 세부는 [verify-compound.md](../../references/verify-compound.md) 다.
+`SOS_ROOT` 는 이 스킬의 Base directory 에서 두 단계 위다. 명령에는 `$SOS_ROOT` 를 그 절대 경로로 펼쳐 쓰고 `cd` 를 붙이지 않는다 — 셸에는 그 변수가 없고, 되짚기 장치는 잠긴 턴에서 펼친 경로만 통과시킨다. 검증 단계 세부는 [verify-compound.md](../../references/verify-compound.md) 다.
 
 ## 순서
 
 1. **검증 묶음**: 빌드, 타입 검사, 린트, 전체 테스트를 돌린다. 하나라도 실패하면 `sos:done` 루프로 돌아간다.
-2. **완료 조건**: `done.sh` 를 다시 돌려 exit 0 을 확인한다.
+2. **완료 조건**: `bash <done.sh 절대 경로>` 로 다시 돌려 exit 0 을 확인한다.
 3. **회귀**: `sos:regress` 묶음 모드를 부른다.
 4. **테스트 약화 검사**:
    ```bash
@@ -26,7 +26,7 @@ description: >-
    | 검사 | 명령 | 결과 |
    |---|---|---|
    | 테스트 | `pytest -q` | 42 passed |
-   | 완료 조건 | `bash done.sh` | DONE 5/5, exit 0 |
+   | 완료 조건 | `bash <done.sh 절대 경로>` | DONE 5/5, exit 0 |
    | 테스트 약화 | `test-diff-check.py origin/main` | OK |
    | 리뷰 | 독립 서브에이전트 | 지적 0건 |
 

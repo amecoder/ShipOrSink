@@ -35,7 +35,13 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from restate_runs import APPLY_SCRIPT, apply_reads, pytest_reads  # noqa: E402
+from restate_runs import (  # noqa: E402
+    APPLY_SCRIPT,
+    DIR_CHANGE,
+    PLUGIN_ENV,
+    apply_reads,
+    runs_only,
+)
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 UNSAFE = re.compile(r"[^\w.-]")
@@ -559,7 +565,7 @@ def awk_reads(args: list[str]) -> bool:
     return i < len(args) and not AWK_UNSAFE.search(args[i])
 
 
-def assignments_read(argv: list[str]) -> bool:
+def assignments_read(argv: list[str], moved: bool = False) -> bool:
     """Leading NAME=value words: judge what they set, then the command after them."""
     names: list[str] = []
     rest = list(argv)
@@ -568,7 +574,10 @@ def assignments_read(argv: list[str]) -> bool:
         rest = rest[1:]
     if not rest:
         return not any(SHELL_ACTS_ON.fullmatch(name) for name in names)
-    return all(ENV_FOR_COMMAND.fullmatch(name) for name in names) and reads_only(rest)
+    plugin_env = any(PLUGIN_ENV.fullmatch(name) for name in names)
+    return all(ENV_FOR_COMMAND.fullmatch(name) for name in names) and reads_only(
+        rest, moved, plugin_env
+    )
 
 
 def gh_api_reads(args: list[str]) -> bool:
@@ -616,11 +625,11 @@ def xargs_command(args: list[str]) -> list[str] | None:
     return args[i:]
 
 
-def reads_only(argv: list[str]) -> bool:
-    """True when this one command is on the pass list."""
+def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -> bool:
+    """True when this one command is on the pass list. moved and plugin_env go to runs_only."""
     cmd, args = argv[0], argv[1:]
     if ASSIGNMENT.fullmatch(cmd):
-        return assignments_read(argv)
+        return assignments_read(argv, moved)
     if cmd in PLAIN_COMMANDS:
         return True
     if cmd in VERSION_COMMANDS and (
@@ -661,13 +670,13 @@ def reads_only(argv: list[str]) -> bool:
     if cmd == "xargs":
         inner = xargs_command(args)
         return inner is not None and (
-            not inner or reads_only(inner)
+            not inner or reads_only(inner, moved, plugin_env)
         )  # no command means echo
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
         return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
     if cmd == "bash" and args[:1] and APPLY_SCRIPT.search(args[0]):
         return apply_reads(args[1:])
-    if pytest_reads(argv):
+    if runs_only(argv, moved, plugin_env):
         return True
     if cmd in ("bash", "python3"):
         suffix = ".sh" if cmd == "bash" else ".py"
@@ -684,12 +693,16 @@ def blocked_part(command: str) -> str | None:
     segments = split_command(command)
     if segments is None:
         return "파일로 내보내기(>), $( ), 백틱, 여기 문서(<<), 괄호 가운데 하나가 든 셸 명령"
+    parsed: list[tuple[str, list[str]]] = []
     for segment in segments:
         try:
-            argv = shlex.split(segment)
+            parsed.append((segment, shlex.split(segment)))
         except ValueError:
             return f"해석할 수 없는 셸 명령 `{segment.strip()[:80]}`"
-        if argv and not reads_only(argv):
+    # any word naming cd/pushd/popd counts, even after NAME=value: relative paths then mean another folder
+    moved = any(DIR_CHANGE.intersection(argv) for _, argv in parsed)
+    for segment, argv in parsed:
+        if argv and not reads_only(argv, moved):
             return f"셸 명령 `{segment.strip()[:80]}`"
     return None
 
@@ -710,6 +723,11 @@ def run_tool(data: dict[str, Any]) -> None:
     with open(path, encoding="utf-8") as fh:
         if json.load(fh).get("state") != "locked":
             return
+    cwd = data.get("cwd")
+    if isinstance(cwd, str) and os.path.isdir(cwd):
+        os.chdir(
+            cwd
+        )  # relative paths in the command are resolved where the shell runs it
     tool_input = data.get("tool_input")
     what = blocked(
         str(data.get("tool_name") or ""),

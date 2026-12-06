@@ -21,6 +21,8 @@ from sos_shell_cmds import (
     FIND_EXEC,
     Call,
     expand,
+    fragments,
+    short_flags,
     literal_dir,
     moved,
     strip_grouping,
@@ -44,6 +46,8 @@ from sos_shell_stdin import (
 from sos_shell_subst import Unbalanced, normalize, substitutions
 
 MAX_DEPTH = 3
+ED_WORDS = frozenset({"ed", "red", "ex"})
+VIM_WORDS = frozenset({"vi", "vim", "nvim"})
 MUTATING_WORDS = frozenset(
     {"rm", "mv", "cp", "truncate", "tee", "dd", "install", "unlink", "shred"}
 )
@@ -585,7 +589,8 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
     out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
     # a substitution runs in a directory the shell reaches at that point
     here = tuple(dict.fromkeys(b for bs in bases for b in bs)) or (cwd,)
-    texts, writer = stdin_scripts(tokens, used)
+    texts, writer, edits = stdin_scripts(tokens, used)
+    out += fragments(edits, here)  # `printf 'w tests/x' | ed f`: commands it runs
     texts += [t for seg in segments(tokens) for t in runner_texts(tokens, seg, used)]
     out += [
         t
@@ -598,8 +603,11 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
     return list(dict.fromkeys(out))
 
 
-def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[int]]:
-    """(Texts to judge as scripts, tokens input may carry to a writer) (E8).
+def stdin_scripts(
+    tokens: list[str], used: set[int]
+) -> tuple[list[str], list[int], list[str]]:
+    """(Texts to judge as scripts, tokens input may carry to a writer, words
+    fed to a line editor) (E8).
 
     Per pipeline: a shell reading its script from input, or input (a pipe,
     here-string, here-doc, `< <( )`) reaching anything that runs text (a
@@ -609,6 +617,7 @@ def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[in
     by_first = {seg[0]: seg for seg in segments(tokens)}
     texts: list[str] = []
     writer: list[int] = []
+    edits: list[str] = []
     for stages in pipelines(tokens, SEPARATORS):
         hit = False
         left: list[str] = []
@@ -621,6 +630,7 @@ def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[in
             hit |= fed and any(runs_text(c[0]) for c in calls)
             words = left + here_words(tokens, stage) if fed else []
             texts += xargs_texts(tokens, stage, used, words)
+            edits += words if any(edits_input(c) for c in calls) else []
             left += fed_words([(c[0], c[1]) for c in calls]) + here_words(tokens, stage)
         if hit:
             ix = [i for st in stages for i in st]
@@ -632,7 +642,15 @@ def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[in
             texts += script_texts([tokens[i] for i in ix], joined)
             if is_mutating([p for i in ix for p in PIECES_RE.split(tokens[i]) if p]):
                 writer += ix
-    return texts, writer
+    return texts, writer, edits
+
+
+def edits_input(call: tuple[str, list[str], str]) -> bool:
+    """True for ed / ex, or vim in ex mode, which run commands read from input."""
+    name, args, _ = call
+    if name in ED_WORDS:
+        return True
+    return name in VIM_WORDS and bool({"e", "E", "s"} & short_flags(args))
 
 
 def direct_input(call: tuple[str, list[str], str]) -> bool:

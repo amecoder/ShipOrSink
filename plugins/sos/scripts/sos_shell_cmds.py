@@ -34,7 +34,7 @@ def shell_name(name: str) -> bool:
 SHELL_VALUE_OPTS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
 SU_VALUE_OPTS = frozenset({"-s", "--shell", "-g", "--group", "-G", "--supp-group"})
 TAR_WORDS = frozenset({"tar", "bsdtar", "gtar"})
-SEVEN_ZIP = frozenset({"7z", "7za", "7zz"})
+SEVEN_ZIP = frozenset({"7z", "7za", "7zz", "7zr"})
 UNZIP_READONLY = frozenset("ltvZpz")
 INTERP_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby)$")
 FRAGMENT_RE = re.compile(r"[A-Za-z0-9_./-]+")
@@ -58,13 +58,47 @@ INPLACE_BUNDLE_RE = re.compile(r"^(?:--in-place|-[A-Za-z]*i)")
 SEGMENT_MUTATING = frozenset(
     {"rsync", "ln", "chmod", "chown", "touch", "rmdir", "sponge"}
     | {"gunzip", "unxz", "bunzip2", "gzip", "bzip2", "xz", "zstd", "unzstd"}
+    | {"mkfifo", "mknod", "fallocate", "mktemp", "rename", "prename"}
+    | {"ed", "ex", "vi", "vim", "nvim"}
 )
-# options whose value is a file the command writes: (command, option)
-OUTPUT_OPTS = {
-    "sort": ("-o", "--output"),
-    "curl": ("-o", "--output"),
-    "wget": ("-O", "--output-document"),
-    "patch": ("-o", "--output"),
+# options whose value is a file or directory the command writes:
+# command -> ((short, long), ...); "" when the option has no such spelling
+OUTPUT_OPTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "sort": (("-o", "--output"),),
+    "shuf": (("-o", "--output"),),
+    "curl": (
+        ("-o", "--output"),
+        ("-D", "--dump-header"),
+        ("-c", "--cookie-jar"),
+        ("", "--output-dir"),
+        ("", "--trace"),
+        ("", "--trace-ascii"),
+        ("", "--stderr"),
+        ("", "--etag-save"),
+        ("", "--libcurl"),
+        ("", "--hsts"),
+        ("", "--alt-svc"),
+    ),
+    "wget": (
+        ("-O", "--output-document"),
+        ("-P", "--directory-prefix"),
+        ("-o", "--output-file"),
+        ("-a", "--append-output"),
+    ),
+    "patch": (("-o", "--output"),),
+    "csplit": (("-f", "--prefix"),),
+    "mktemp": (("-p", "--tmpdir"),),
+}
+# short options that take a value, per command: in a bundle like `-sD f` the
+# value starts after the first of these letters
+VALUE_LETTERS = {
+    "curl": frozenset("AbcCdDeEFHKmoPQrTtuUwxXyYz"),
+    "wget": frozenset("aABDeiIlOoPQtTUwX"),
+    "sort": frozenset("kotST"),
+    "shuf": frozenset("ino"),
+    "csplit": frozenset("fbn"),
+    "mktemp": frozenset("p"),
+    "patch": frozenset("pidoBrVYzDF"),
 }
 COPY_WORDS = frozenset({"cp", "mv", "install", "ln"})
 COPY_VALUE_OPTS = frozenset(
@@ -94,6 +128,7 @@ class Target:
     source: bool = False  # a file the command reads to decide (a patch file)
     file_only: bool = False  # 0.4.2 rule: judge as a file, not as a locked dir name
     glob: str = ""  # with `ancestor`: only files below matching this pattern count
+    hint: str = ""  # what to do instead, added to the hook's message
 
 
 @dataclass(frozen=True)
@@ -191,6 +226,12 @@ def targets(
     return out
 
 
+def fragments(tokens: Sequence[str], bases: Sequence[Path]) -> list[Target]:
+    """Every path-like fragment of `tokens` as a target."""
+    frags = [f for t in tokens for f in FRAGMENT_RE.findall(t)]
+    return targets(dict.fromkeys(frags), bases)
+
+
 def unknown(bases: Sequence[Path]) -> list[Target]:
     """Targets saying the command changes files under `bases` that cannot be named."""
     return [Target(b, unknown=True) for b in bases]
@@ -230,13 +271,86 @@ def option_values(args: Sequence[str], short: str, long: str = "") -> list[str]:
     out: list[str] = []
     for k, a in enumerate(args):
         nxt = args[k + 1] if k + 1 < len(args) else ""
-        if a == short or (long and a == long):
+        if (short and a == short) or (long and a == long):
             out.append(nxt)
-        elif a.startswith(short) and len(a) > len(short) and not a.startswith("--"):
+        elif (
+            short
+            and a.startswith(short)
+            and len(a) > len(short)
+            and not a.startswith("--")
+        ):
             out.append(a[len(short) :])
         elif long and a.startswith(long + "="):
             out.append(a[len(long) + 1 :])
     return out
+
+
+def short_values(
+    args: Sequence[str], letter: str, value_letters: frozenset[str] = frozenset()
+) -> list[str]:
+    """Values of short option `letter` anywhere in a bundle: `-o f`, `-sDf`, `-sD f`.
+
+    A bundle ends at the first letter that takes a value (`value_letters`).
+    """
+    out: list[str] = []
+    for k, a in enumerate(args):
+        if a == "--":
+            break
+        if not a.startswith("-") or a.startswith("--") or len(a) < 2:
+            continue
+        for n, ch in enumerate(a[1:], start=2):
+            if ch == letter:
+                out.append(a[n:] or (args[k + 1] if k + 1 < len(args) else ""))
+                break
+            if ch in value_letters:
+                break
+    return out
+
+
+def has_short(
+    args: Sequence[str], letter: str, value_letters: frozenset[str] = frozenset()
+) -> bool:
+    """True when flag `letter` is in a short bundle before any value letter."""
+    for a in args:
+        if a == "--":
+            break
+        if not a.startswith("-") or a.startswith("--"):
+            continue
+        for ch in a[1:]:
+            if ch == letter:
+                return True
+            if ch in value_letters:
+                break
+    return False
+
+
+def long_match(arg: str, long: str, least: str) -> bool:
+    """True when `arg` is `long` or a prefix of it at least as long as `least`.
+
+    git and GNU getopt accept unambiguous prefixes (`--ha` for `--hard`);
+    `least` is the shortest prefix that names only `long`.
+    """
+    name = arg.split("=", 1)[0]
+    return name.startswith(least) and long.startswith(name)
+
+
+def long_values(args: Sequence[str], long: str, least: str) -> list[str]:
+    """Values of `--long=v` / `--long v`, prefixes from `least` on included."""
+    out: list[str] = []
+    for k, a in enumerate(args):
+        if a == "--":
+            break
+        if a.startswith("--") and long_match(a, long, least):
+            if "=" in a:
+                out.append(a.split("=", 1)[1])
+            elif k + 1 < len(args):
+                out.append(args[k + 1])
+    return out
+
+
+def has_long(args: Sequence[str], long: str, least: str) -> bool:
+    """True when `--long` or an accepted prefix of it is among `args`."""
+    return any(a.startswith("--") and long_match(a, long, least) for a in args)
 
 
 def dir_targets(dirs: Sequence[str], c: Call) -> list[Target]:
