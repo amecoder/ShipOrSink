@@ -20,23 +20,26 @@ from pathlib import Path
 from sos_shell_cmds import (
     FIND_EXEC,
     Call,
-    Target,
     expand,
     literal_dir,
     moved,
+    strip_grouping,
+    Target,
     targets,
+    word,
 )
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
 from sos_shell_stdin import (
     fed_words,
+    here_words,
     is_shell,
     pipelines,
     reads_input,
-    runner_scripts,
+    runner_texts,
     runs_text,
     script_texts,
     with_params,
-    xargs_scripts,
+    xargs_texts,
 )
 from sos_shell_subst import Unbalanced, normalize, substitutions
 
@@ -62,8 +65,6 @@ PIECES_RE = re.compile(r"[\s'\"`;&|()<>=\\]+")
 FEED_RE = re.compile(r"^\d*<<")
 # a redirect operator ending a word whose file is the next word (E8)
 OPEN_REDIRECT_RE = re.compile(r"(?:>&?|>>|>\||<>)$")
-# commands that run a literal string argument as shell code (E8, sos_shell_stdin)
-RUNNER_WORDS = frozenset({"trap", "env", "flock", "script", "watch", "parallel"})
 SHELL_WORDS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
 # Any word that may change the shell directory, wherever it appears in the command
 DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
@@ -103,16 +104,6 @@ WRAPPERS = {
     "chrt": (frozenset(), 1),
     "xargs": (frozenset({"-I", "-n", "-P", "-L", "-s", "-d", "-E", "-a"}), 0),
 }
-
-
-def strip_grouping(token: str) -> str:
-    """Drop subshell parens and a trailing `;` glued to a token: `(cd` -> `cd`."""
-    return token.lstrip("(").rstrip(");") or token
-
-
-def word(token: str) -> str:
-    """Command name of a token: `/usr/bin/rm` -> `rm`, `` rm` `` (end of `echo rm`) -> `rm`."""
-    return strip_grouping(token).lstrip("|&").strip("`").rsplit("/", 1)[-1]
 
 
 def closers(token: str) -> int:
@@ -628,12 +619,9 @@ def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[in
             fed |= any(c[2].startswith("<(") for c in calls)
             hit |= any(direct_input(c) for c in calls)
             hit |= fed and any(runs_text(c[0]) for c in calls)
-            if fed:
-                words = left + here_words(tokens, stage)
-                texts += [
-                    t for seg in mine for t in xargs_texts(tokens, seg, used, words)
-                ]
-            left += fed_words([(c[0], c[1]) for c in calls])
+            words = left + here_words(tokens, stage) if fed else []
+            texts += xargs_texts(tokens, stage, used, words)
+            left += fed_words([(c[0], c[1]) for c in calls]) + here_words(tokens, stage)
         if hit:
             ix = [i for st in stages for i in st]
             joined = [
@@ -663,38 +651,6 @@ def calls_of(
 ) -> list[tuple[str, list[str], str]]:
     segs = [by_first[i] for i in ix if i in by_first]
     return [c for seg in segs if (c := seg_call(tokens, seg, used))]
-
-
-def here_words(tokens: list[str], stage: list[int]) -> list[str]:
-    """Words a here-string in `stage` feeds: `xargs rm <<< 'a b'` -> [a, b]."""
-    out: list[str] = []
-    for n, i in enumerate(stage):
-        if tokens[i].lstrip("0123456789").startswith("<<<"):
-            text = tokens[i].lstrip("0123456789")[3:]
-            text = text or (tokens[stage[n + 1]] if n + 1 < len(stage) else "")
-            out += text.split()
-    return out
-
-
-def xargs_texts(
-    tokens: list[str], seg: list[int], used: set[int], fed: list[str]
-) -> list[str]:
-    """Commands `xargs` in `seg` runs with the fed words."""
-    for n, i in enumerate(seg):
-        if word(tokens[i]) == "xargs":
-            args = [strip_grouping(tokens[j]) for j in seg[n + 1 :] if j not in used]
-            return xargs_scripts(args, fed)
-    return []
-
-
-def runner_texts(tokens: list[str], seg: list[int], used: set[int]) -> list[str]:
-    """Strings trap, env -S, flock -c, script -c, watch and parallel run (E8)."""
-    for n, i in enumerate(seg):
-        name = word(tokens[i])
-        if name in RUNNER_WORDS:
-            args = [strip_grouping(tokens[j]) for j in seg[n + 1 :] if j not in used]
-            return runner_scripts(name, args)
-    return []
 
 
 def seg_call(

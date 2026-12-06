@@ -12,7 +12,7 @@ import re
 import shlex
 from collections.abc import Collection, Sequence
 
-from sos_shell_cmds import SHELL_VALUE_OPTS, shell_name
+from sos_shell_cmds import SHELL_VALUE_OPTS, shell_name, strip_grouping, word
 from sos_shell_subst import decode
 
 # besides shells: these run the script they read from input or a file
@@ -23,7 +23,10 @@ XARGS_VALUE_OPTS = frozenset(
     | {"--max-lines", "--max-chars", "--delimiter", "--eof", "--arg-file"}
 )
 # producers whose operands are the words they print: (command, operands to skip)
-FEEDERS = {"echo": 0, "printf": 1, "find": 0, "ls": 0, "grep": 1, "rg": 1, "fd": 0}
+FEEDERS = {"echo": 0, "printf": 1, "ls": 0, "grep": 1, "rg": 1, "fd": 0}
+FIND_PATTERNS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename"})
+# commands that run a literal string argument as shell code
+RUNNER_WORDS = frozenset({"trap", "env", "flock", "script", "watch", "parallel"})
 COMPOUND_OPEN = frozenset({"while", "until", "for", "if", "case", "{", "("})
 COMPOUND_CLOSE = frozenset({"done", "fi", "esac", "}", ")"})
 STDIN_FILES = frozenset({"/dev/stdin", "/dev/fd/0", "-"})
@@ -140,6 +143,8 @@ def xargs_scripts(args: Sequence[str], fed: Sequence[str]) -> list[str]:
     `xargs rm` fed `x` runs `rm x`; `xargs -I{} sh -c 'rm {}'` runs the
     command once per word with {} replaced.
     """
+    args = joined_substitutions(args)
+    fed = [*fed, *arg_file_words(args)]
     k, rep = 0, ""
     while k < len(args) and args[k].startswith("-"):
         a = args[k]
@@ -161,10 +166,53 @@ def fed_words(calls: Sequence[tuple[str, Sequence[str]]]) -> list[str]:
     """Words producers on the left of a pipe print: echo/printf arguments, find/ls paths."""
     out: list[str] = []
     for name, args in calls:
+        if name == "find":
+            out += find_words(args)
+            continue
         if name not in FEEDERS:
             continue
-        ops = [a for a in args if not a.startswith("-")][FEEDERS[name] :]
-        out += [w for a in ops for w in a.split()]
+        ops = [a for a in args if not a.startswith("-")]
+        skip = FEEDERS[name] if name != "printf" or (ops and "%" in ops[0]) else 0
+        out += [w for a in ops[skip:] for w in decode(a).split()]
+    return out
+
+
+def find_words(args: Sequence[str]) -> list[str]:
+    """What `find` prints, as start/pattern: `find . -name x` -> ./x, `find t` -> t/*.
+
+    find prints what it finds below its start paths, not the start itself, so
+    `find . -name __pycache__ | xargs rm -rf` does not read as `rm -rf .`.
+    """
+    k = 0
+    while k < len(args) and not args[k].startswith(("-", "(", "!")):
+        k += 1
+    starts = list(args[:k]) or ["."]
+    pats = [args[j + 1] for j in range(k, len(args) - 1) if args[j] in FIND_PATTERNS]
+    return [f"{st.rstrip('/') or '/'}/{p}" for st in starts for p in pats or ["*"]]
+
+
+def joined_substitutions(args: Sequence[str]) -> list[str]:
+    """`args` with a process substitution split over words joined: `<(echo`, `x)`."""
+    out: list[str] = []
+    open_ = False
+    for a in args:
+        if open_:
+            out[-1] += " " + a
+        else:
+            out.append(a)
+        open_ = out[-1].startswith("<(") and not out[-1].endswith(")")
+    return out
+
+
+def arg_file_words(args: Sequence[str]) -> list[str]:
+    """Words `xargs -a <(echo …)` reads from a literal echo or printf."""
+    out: list[str] = []
+    for k, a in enumerate(args[:-1]):
+        nxt = args[k + 1]
+        if a in ("-a", "--arg-file") and nxt.startswith("<(") and nxt.endswith(")"):
+            words = nxt[2:-1].split()
+            if words and words[0] in ("echo", "printf"):
+                out += fed_words([(words[0], words[1:])])
     return out
 
 
@@ -187,3 +235,60 @@ def pipelines(
             cur.append(i)
     out.append([*stages, cur])
     return [[st for st in p if st] for p in out if any(p)]
+
+
+def here_words(tokens: Sequence[str], stage: Sequence[int]) -> list[str]:
+    """Words a here-string or here-doc in `stage` feeds: `xargs rm <<< 'a b'` -> [a, b]."""
+    out: list[str] = []
+    for n, i in enumerate(stage):
+        op = tokens[i].lstrip("0123456789")
+        if op.startswith("<<<"):
+            text = op[3:] or (tokens[stage[n + 1]] if n + 1 < len(stage) else "")
+            out += text.split()
+        elif op.startswith("<<"):
+            delim = op[2:].lstrip("-").strip("'\"\\")
+            if not delim and n + 1 < len(stage):
+                delim = tokens[stage[n + 1]].strip("'\"\\")
+            out += heredoc_words(tokens, i, delim)
+    return out
+
+
+def heredoc_words(tokens: Sequence[str], i: int, delim: str) -> list[str]:
+    """Body words of the here-doc opened at tokens[i]: from the next line to `delim`."""
+    try:
+        start = list(tokens).index(";", i) + 1  # split() turns the newline into `;`
+    except ValueError:
+        return []
+    out: list[str] = []
+    for t in tokens[start:]:
+        if t == delim:
+            break
+        if t != ";":
+            out.append(t)
+    return out
+
+
+def xargs_texts(
+    tokens: Sequence[str], seg: Sequence[int], used: Collection[int], fed: list[str]
+) -> list[str]:
+    """Commands `xargs` in a pipeline stage runs with the fed words."""
+    for n, i in enumerate(seg):
+        if word(tokens[i]) == "xargs":
+            raw = joined_substitutions(
+                [tokens[j] for j in seg[n + 1 :] if j not in used]
+            )
+            args = [a if a.startswith("<(") else strip_grouping(a) for a in raw]
+            return xargs_scripts(args, fed)
+    return []
+
+
+def runner_texts(
+    tokens: Sequence[str], seg: Sequence[int], used: Collection[int]
+) -> list[str]:
+    """Strings trap, env -S, flock -c, script -c, watch and parallel run (E8)."""
+    for n, i in enumerate(seg):
+        name = word(tokens[i])
+        if name in RUNNER_WORDS:
+            args = [strip_grouping(tokens[j]) for j in seg[n + 1 :] if j not in used]
+            return runner_scripts(name, args)
+    return []

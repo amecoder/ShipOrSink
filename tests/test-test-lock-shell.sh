@@ -835,6 +835,22 @@ rm -rf "$A""$B"/*
 $PYTHON -c 'print(1)'
 cat list.txt | xargs echo
 EOF
+# third review: find start paths are not the fed words; other literal feeds
+check 0 "$R" <<'EOF'
+find . -name __pycache__ | xargs rm -rf
+find . -name node_modules | xargs rm -rf
+find . -name "*.pyc" | xargs rm -rf
+find . -maxdepth 2 -name dist | xargs rm -r
+EOF
+check 2 "$R" <<'EOF'
+cat <<< tests/new.py | xargs touch
+cat <<< tests/test_auth.py | xargs chmod +x
+printf 'tests/new.py\n' | xargs touch
+xargs -a <(echo tests/new.py) touch
+find tests -name '*.py' | xargs chmod +x
+EOF
+e5 blocked 2 "xargs touch <<EOF${NL}tests/new.py${NL}EOF"
+e5 blocked 2 "cat <<EOF | xargs chmod +x${NL}tests/test_auth.py${NL}EOF"
 
 rm -rf "$R" "$R2" "$O"
 summary

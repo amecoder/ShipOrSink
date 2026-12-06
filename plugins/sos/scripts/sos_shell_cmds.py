@@ -254,3 +254,13 @@ def dir_targets(dirs: Sequence[str], c: Call) -> list[Target]:
         bases = moved(bases, d, c.fallback)
         out += [Target(b, ancestor=True) for b in bases]
     return out
+
+
+def strip_grouping(token: str) -> str:
+    """Drop subshell parens and a trailing `;` glued to a token: `(cd` -> `cd`."""
+    return token.lstrip("(").rstrip(");") or token
+
+
+def word(token: str) -> str:
+    """Command name of a token: `/usr/bin/rm` -> `rm`, `` rm` `` (end of `echo rm`) -> `rm`."""
+    return strip_grouping(token).lstrip("|&").strip("`").rsplit("/", 1)[-1]
