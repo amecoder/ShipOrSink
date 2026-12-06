@@ -40,33 +40,53 @@ PYTEST_UNSAFE_LONG = (
 # uv run options that keep uv.lock and the environment as they are
 UV_NO_LOCK_WRITE = frozenset({"--frozen", "--no-sync"})
 MYPY_CMD = re.compile(r"(?:(?:^|.*/)bin/)?mypy")
-# mypy options that install packages, load another config, run another interpreter or write a chosen path.
-# --python-executable runs the given program; it, --cache-map and @FILE (checked apart) are extra holes.
-MYPY_UNSAFE_LONG = (
-    "--install-types",
-    "--config-file",
-    "--junit-xml",
-    "--cache-dir",
-    "--cache-map",
-    "--python-executable",
+# mypy runs only with options on this list: they change what is checked or how it is printed.
+# Anything else (unknown options, abbreviations, --pdb, report or stats files, @FILE) is refused.
+MYPY_FLAG_PREFIXES = (
+    "--strict",
+    "--warn-",
+    "--no-warn-",
+    "--disallow-",
+    "--allow-",
+    "--no-implicit-",
+    "--show-",
+    "--hide-",
 )
-# every mypy 1.13 report option (mypy/report.py register_reporter), matched as a prefix too
-MYPY_REPORTS = tuple(
-    f"--{r}-report"
-    for r in (
-        "any-exprs",
-        "cobertura-xml",
-        "html",
-        "linecount",
-        "linecoverage",
-        "lineprecision",
-        "memory-xml",
-        "txt",
-        "xml",
-        "xslt-html",
-        "xslt-txt",
-    )
+MYPY_FLAGS = frozenset(
+    {
+        "--check-untyped-defs",
+        "--ignore-missing-imports",
+        "--pretty",
+        "--no-error-summary",
+        "--no-color-output",
+        "--explicit-package-bases",
+        "--namespace-packages",
+        "--no-namespace-packages",
+        "--no-incremental",
+        "--no-site-packages",
+        "--no-silence-site-packages",
+        "--local-partial-types",
+    }
 )
+MYPY_VALUE_OPTS = frozenset(
+    {
+        "--enable-error-code",
+        "--disable-error-code",
+        "--python-version",
+        "--platform",
+        "--follow-imports",
+        "-p",
+        "--package",
+        "-m",
+        "--module",
+        "--exclude",
+        "--cache-dir",
+    }
+)
+# a command that changes the shell's directory: relative paths would no longer mean what the hook saw
+DIR_CHANGE = frozenset({"cd", "pushd", "popd"})
+# assignments that could stand in for the plugin's own location
+PLUGIN_ENV = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*")
 
 
 def pytest_args_safe(args: list[str]) -> bool:
@@ -114,26 +134,27 @@ def pytest_reads(argv: list[str]) -> bool:
     return tool_reads(argv, "pytest", PYTEST_CMD, pytest_args_safe)
 
 
-def mypy_option_safe(name: str, value: str | None) -> bool:
-    """One long mypy option. argparse takes any unambiguous prefix (--install-typ), so a name that
-    starts a blocked option is blocked too."""
-    if name.endswith("-report") or any(b.startswith(name) for b in MYPY_REPORTS):
-        return False
-    if "--cache-dir".startswith(name) and len(name) > len("--cache-"):
-        return value == "/dev/null"
-    return not any(b.startswith(name) for b in MYPY_UNSAFE_LONG)
+def mypy_value_safe(name: str, value: str) -> bool:
+    return name != "--cache-dir" or value == "/dev/null"
 
 
 def mypy_args_safe(args: list[str]) -> bool:
-    """mypy arguments without an install, config, report, cache path or interpreter option (E3)."""
-    for i, a in enumerate(args):
-        if a.startswith("@"):
-            return False  # @FILE reads more arguments from a file
-        if not a.startswith("--") or a == "--":
-            continue
+    """mypy arguments from the read-only allowlist and paths (E3)."""
+    if any(a.startswith("@") for a in args):
+        return False  # @FILE reads more arguments from a file, wherever it stands
+    rest = list(args)
+    while rest:
+        a = rest.pop(0)
         name, eq, value = a.partition("=")
-        nxt = args[i + 1] if i + 1 < len(args) else None
-        if not mypy_option_safe(name, value if eq else nxt):
+        if not a.startswith("-"):
+            continue  # a path
+        if name in MYPY_VALUE_OPTS and name.startswith("--") and eq:
+            ok = mypy_value_safe(name, value)
+        elif a in MYPY_VALUE_OPTS and rest:
+            ok = mypy_value_safe(a, rest.pop(0))
+        else:
+            ok = a in MYPY_FLAGS or a.startswith(MYPY_FLAG_PREFIXES)
+        if not ok:
             return False
     return True
 
@@ -147,6 +168,8 @@ def diff_check_reads(argv: list[str]) -> bool:
     root = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
     if argv[0] not in ("python", "python3") or len(argv) != 3 or not root:
         return False
+    if any("$" in a for a in argv):
+        return False  # the shell would expand it; the hook does not
     script, base = argv[1], argv[2]
     real = os.path.realpath(os.path.join(root, "scripts", "test-diff-check.py"))
     # a base starting with "-" would reach git diff as an option (--output=FILE)
@@ -183,6 +206,8 @@ def done_reads(argv: list[str]) -> bool:
     Both files can only be written in an unlocked turn, so equal means the content from before the lock."""
     if argv[0] != "bash" or len(argv) != 2 or os.path.basename(argv[1]) != "done.sh":
         return False
+    if "$" in argv[1]:
+        return False  # the shell would expand it; the hook does not
     folder = done_dir()
     real = os.path.realpath(argv[1])
     if folder is None or real != os.path.join(folder, "done.sh"):
@@ -191,14 +216,17 @@ def done_reads(argv: list[str]) -> bool:
     return os.path.isfile(real) and os.path.isfile(frozen) and same_bytes(real, frozen)
 
 
-def runs_only(argv: list[str]) -> bool:
-    """A run-only command from this module: pytest (E2), mypy, test-diff-check.py, done.sh (E3)."""
-    return (
-        pytest_reads(argv)
-        or mypy_reads(argv)
-        or diff_check_reads(argv)
-        or done_reads(argv)
-    )
+def runs_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -> bool:
+    """A run-only command from this module: pytest (E2), mypy, test-diff-check.py, done.sh (E3).
+    moved: the command line changes directory, so relative paths cannot be resolved here.
+    plugin_env: SOS_*= or CLAUDE_PLUGIN_*= stands before the command."""
+    if pytest_reads(argv):
+        return True
+    if plugin_env:
+        return False
+    if mypy_reads(argv):
+        return True
+    return not moved and (diff_check_reads(argv) or done_reads(argv))
 
 
 def apply_reads(args: list[str]) -> bool:
