@@ -749,5 +749,92 @@ bash -lc 'pytest -q tests'
 grep -rn "rm tests" docs | head
 EOF
 
+
+echo "T30 E8 second review: same-class forms and false blocks of the first fix"
+check 2 "$R" <<'EOF'
+rm$IFS$9tests/test_auth.py
+rm${IFS}$9tests/test_auth.py
+rm${IFS}${x}tests/test_auth.py
+rm${IFS}te${x}sts/test_auth.py
+rm$IFS$(true)tests/test_auth.py
+rm${IFS:0:1}tests/test_auth.py
+{rm,}${x} tests/test_auth.py
+r{m,}${x} tests/test_auth.py
+{rm,rm}"$x" tests/test_auth.py
+rm ${E:-tests}/test_auth.py
+rm ${E:-tests/test_auth.py}
+rm ${E:=tests}/test_auth.py
+rm ${E-tests}/test_auth.py
+rm "${E:-tests}"/test_auth.py
+echo hi > ${E:-tests/test_auth.py}
+${E:-rm} tests/test_auth.py
+rm $"tests/test_auth.py"
+echo hi > $"tests/test_auth.py"
+ash -c 'rm tests/test_auth.py'
+tcsh -c 'rm tests/test_auth.py'
+mksh -c 'rm tests/test_auth.py'
+bash5 -c 'rm tests/test_auth.py'
+bash-5.2 -c 'rm tests/test_auth.py'
+busybox ash -c 'rm tests/test_auth.py'
+$(which sh) -c 'rm tests/test_auth.py'
+`which sh` -c 'rm tests/test_auth.py'
+trap 'rm tests/test_auth.py' EXIT
+env -S 'rm tests/test_auth.py'
+runuser -l x -c 'rm tests/test_auth.py'
+flock -c 'rm tests/test_auth.py' lockfile
+script -qc 'rm tests/test_auth.py' /dev/null
+watch 'rm tests/test_auth.py'
+parallel 'rm {}' ::: tests/test_auth.py
+at now <<< 'rm tests/test_auth.py'
+echo 'rm tests/test_auth.py' | at now
+bash -c 'rm "$1"' _ tests/test_auth.py
+bash -c 'rm "$@"' _ tests/test_auth.py
+sh -c 'rm "$0"' tests/test_auth.py
+sh -c 'echo hi > "$1"' _ tests/test_auth.py
+sh -c 'rm "$@"' -- tests/test_auth.py
+echo a>& tests/test_auth.py
+echo a {fd}> tests/test_auth.py
+echo a <> tests/test_auth.py
+EOF
+check 0 "$R" <<'EOF'
+rm -rf "$TMPDIR"/*
+rm -rf "${TMP:?}/"*
+rm -rf "$BUILD_DIR"/*
+rm -rf ${D}/*
+mv "$SRC"/* "$DST"/
+rsync -a "$A"/* "$B"/
+source .venv/bin/activate && pytest tests/ | tee out.log
+. venv/bin/activate; ruff check tests | tee ruff.log
+eval "$(pyenv init -)" && pytest tests | tee out.log
+$PYTHON -m pytest tests | tee out.log
+${PYTHON:-python} -m pytest tests | tee /tmp/o
+source .env; ls tests | xargs -I{} wc -l {}
+trap 'rm -f /tmp/x.lock' EXIT
+bash -c 'cat "$1"' _ tests/test_auth.py
+EOF
+# xargs fed by literal words on the left (Q1), and the rules Fable 5.2 asked to pin
+check 2 "$R" <<'EOF'
+echo tests/new.py | xargs touch
+echo tests | xargs rm -rf
+echo tests/test_auth.py | xargs -I{} sh -c 'echo hi > {}'
+echo tests/test_auth.py | xargs chmod +x
+grep -rl foo tests | xargs sed -i 's/a/b/'
+find tests -name '*.py' | xargs rm
+xargs rm <<< 'tests/test_auth.py'
+rm -r ./"$D"/*
+find $D -delete
+echo 'rm tests/test_auth.py' | bash
+bash <<< 'rm tests/test_auth.py'
+$(echo bash) -c 'touch tests/new.py'
+EOF
+check 0 "$R" <<'EOF'
+find tests -name '*.py' | xargs wc -l
+grep -rl foo tests | xargs grep -c bar
+echo src/app.py | xargs cat
+rm -rf "$A""$B"/*
+$PYTHON -c 'print(1)'
+cat list.txt | xargs echo
+EOF
+
 rm -rf "$R" "$R2" "$O"
 summary

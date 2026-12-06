@@ -27,7 +27,17 @@ from sos_shell_cmds import (
     targets,
 )
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
-from sos_shell_stdin import reads_input, runs_text, script_texts
+from sos_shell_stdin import (
+    fed_words,
+    is_shell,
+    pipelines,
+    reads_input,
+    runner_scripts,
+    runs_text,
+    script_texts,
+    with_params,
+    xargs_scripts,
+)
 from sos_shell_subst import Unbalanced, normalize, substitutions
 
 MAX_DEPTH = 3
@@ -48,8 +58,12 @@ CD_WORDS = frozenset({"cd", "pushd"})
 PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/", "~+/")
 # beyond MAX_DEPTH every piece of every word is a target: `bash -c 'rm x'` -> x
 PIECES_RE = re.compile(r"[\s'\"`;&|()<>=\\]+")
-# a token that feeds the next command's input: a pipe, a here-string or here-doc
-FEED_RE = re.compile(r"^\|&?$|^\d*<<")
+# a token that feeds a command's input: a here-string or here-doc
+FEED_RE = re.compile(r"^\d*<<")
+# a redirect operator ending a word whose file is the next word (E8)
+OPEN_REDIRECT_RE = re.compile(r"(?:>&?|>>|>\||<>)$")
+# commands that run a literal string argument as shell code (E8, sos_shell_stdin)
+RUNNER_WORDS = frozenset({"trap", "env", "flock", "script", "watch", "parallel"})
 SHELL_WORDS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "su"})
 # Any word that may change the shell directory, wherever it appears in the command
 DIR_WORD_RE = re.compile(r"(?<![\w./-])(?:cd|pushd|popd)(?![\w./-])")
@@ -153,6 +167,13 @@ def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]
                     found += [(i, rest)] if rest not in DISCARD_TARGETS else []
                 continue
         found += [(i, f) for f in glued_redirects(t)]
+        if OPEN_REDIRECT_RE.search(t) and i + 1 < len(
+            tokens
+        ):  # `a>& f`, `{fd}> f`, `<> f`
+            nxt = tokens[i + 1]
+            used.add(i + 1)
+            if not (t.endswith("&") and (nxt.isdigit() or nxt == "-")):
+                found.append((i, nxt))
     return found, used
 
 
@@ -573,45 +594,108 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
     out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
     # a substitution runs in a directory the shell reaches at that point
     here = tuple(dict.fromkeys(b for bs in bases for b in bs)) or (cwd,)
-    texts, feeds_writer = stdin_scripts(tokens, used)
+    texts, writer = stdin_scripts(tokens, used)
+    texts += [t for seg in segments(tokens) for t in runner_texts(tokens, seg, used)]
     out += [
         t
         for sub in [*subs, *texts]
         for b in here
         for t in write_targets(sub, b, root, depth + 1)
     ]
-    if (
-        feeds_writer
-    ):  # `echo tests/x | xargs sh -c 'rm "$@"'`: the input may be a target
-        out += [
-            t
-            for i, tok in enumerate(tokens)
-            for t in targets([strip_grouping(tok)], bases[i])
-        ]
+    # `echo tests/x | xargs sh -c 'rm "$@"'`: the input may be a target
+    out += [t for i in writer for t in targets([strip_grouping(tokens[i])], bases[i])]
     return list(dict.fromkeys(out))
 
 
-def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], bool]:
-    """(Texts to judge as scripts, whether that input may reach a writing command) (E8).
+def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[int]]:
+    """(Texts to judge as scripts, tokens input may carry to a writer) (E8).
 
-    They count when a shell reads its script from input, or when input (a
-    pipe, here-string, here-doc or `< <( )`) reaches anything that runs text
-    (a shell, eval, source). `printf '…' | sh`, `{ read x; eval "$x"; }`.
+    Per pipeline: a shell reading its script from input, or input (a pipe,
+    here-string, here-doc, `< <( )`) reaching anything that runs text (a
+    shell, eval, source, at) makes every command-looking word a script.
+    `xargs` and `parallel` run their command with the words fed to them.
     """
-    calls = [c for seg in segments(tokens) if (c := seg_call(tokens, seg, used))]
-    direct = any(
-        reads_input(name, args, stdin)
-        and inner_script("bash" if name.startswith("$") else name, args) is None
-        for name, args, stdin in calls
-    )
-    fed = any(FEED_RE.match(t) for t in tokens) or any(
-        c[2].startswith("<(") for c in calls
-    )
-    if not direct and not (fed and any(runs_text(c[0]) for c in calls)):
-        return [], False
-    joined = [" ".join(a) for _, args, _ in calls for a in (args, args[1:])]
-    pieces = [p for t in tokens for p in PIECES_RE.split(t) if p]
-    return script_texts(tokens, joined), is_mutating(pieces)
+    segs = segments(tokens)
+    texts: list[str] = []
+    writer: list[int] = []
+    for stages in pipelines(tokens, SEPARATORS):
+        hit = False
+        left: list[str] = []
+        for k, stage in enumerate(stages):
+            st = set(stage)
+            mine = [seg for seg in segs if seg[0] in st]
+            calls = [c for seg in mine if (c := seg_call(tokens, seg, used))]
+            fed = k > 0 or any(FEED_RE.match(tokens[i]) for i in stage)
+            fed |= any(c[2].startswith("<(") for c in calls)
+            hit |= any(direct_input(c) for c in calls)
+            hit |= fed and any(runs_text(c[0]) for c in calls)
+            if fed:
+                words = left + here_words(tokens, stage)
+                texts += [
+                    t for seg in mine for t in xargs_texts(tokens, seg, used, words)
+                ]
+            left += fed_words([(c[0], c[1]) for c in calls])
+        if hit:
+            ix = [i for st in stages for i in st]
+            joined = [
+                " ".join(a)
+                for c in calls_of(tokens, segs, ix, used)
+                for a in (c[1], c[1][1:])
+            ]
+            texts += script_texts([tokens[i] for i in ix], joined)
+            if is_mutating([p for i in ix for p in PIECES_RE.split(tokens[i]) if p]):
+                writer += ix
+    return texts, writer
+
+
+def direct_input(call: tuple[str, list[str], str]) -> bool:
+    """True when a shell call reads its script from input, not from -c."""
+    name, args, stdin = call
+    return reads_input(name, args, stdin) and inner_script(shell_of(name), args) is None
+
+
+def shell_of(name: str) -> str:
+    """`bash` for a command name built at run time, else the name."""
+    return "bash" if name.startswith(("$", "`")) else name
+
+
+def calls_of(
+    tokens: list[str], segs: list[list[int]], ix: list[int], used: set[int]
+) -> list[tuple[str, list[str], str]]:
+    st = set(ix)
+    return [c for seg in segs if seg[0] in st and (c := seg_call(tokens, seg, used))]
+
+
+def here_words(tokens: list[str], stage: list[int]) -> list[str]:
+    """Words a here-string in `stage` feeds: `xargs rm <<< 'a b'` -> [a, b]."""
+    out: list[str] = []
+    for n, i in enumerate(stage):
+        if tokens[i].lstrip("0123456789").startswith("<<<"):
+            text = tokens[i].lstrip("0123456789")[3:]
+            text = text or (tokens[stage[n + 1]] if n + 1 < len(stage) else "")
+            out += text.split()
+    return out
+
+
+def xargs_texts(
+    tokens: list[str], seg: list[int], used: set[int], fed: list[str]
+) -> list[str]:
+    """Commands `xargs` in `seg` runs with the fed words."""
+    for n, i in enumerate(seg):
+        if word(tokens[i]) == "xargs":
+            args = [strip_grouping(tokens[j]) for j in seg[n + 1 :] if j not in used]
+            return xargs_scripts(args, fed)
+    return []
+
+
+def runner_texts(tokens: list[str], seg: list[int], used: set[int]) -> list[str]:
+    """Strings trap, env -S, flock -c, script -c, watch and parallel run (E8)."""
+    for n, i in enumerate(seg):
+        name = word(tokens[i])
+        if name in RUNNER_WORDS:
+            args = [strip_grouping(tokens[j]) for j in seg[n + 1 :] if j not in used]
+            return runner_scripts(name, args)
+    return []
 
 
 def seg_call(
@@ -665,9 +749,14 @@ def command_targets(
     if sudo_shell(tokens, seg[:n]):  # `sudo -s 'rm x'`: the words run in a shell
         text = " ".join((strip_grouping(tokens[ci]), *args))
         return [t for b in here for t in write_targets(text, b, root, depth + 1)]
-    script = inner_script("bash" if name.startswith("$") else name, args)
+    script = inner_script(shell_of(name), args)
     if script is not None:
-        return [t for b in here for t in write_targets(script, b, root, depth + 1)]
+        texts = [script]
+        if is_shell(name) and script in args:  # `sh -c 'rm "$1"' _ x`
+            texts.append(with_params(script, args[args.index(script) + 1 :]))
+        return [
+            t for s in texts for b in here for t in write_targets(s, b, root, depth + 1)
+        ]
     call = Call(
         name=name,
         args=args,

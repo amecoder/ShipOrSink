@@ -43,8 +43,20 @@ ESCAPE_RE = re.compile(
 )
 LETTERS = {"a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "n": "\n", "r": "\r"}
 LETTERS |= {"t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
-# spans (start, end, kind) the running scan records for normalize(); None: off
-_marks: list[tuple[int, int, str]] | None = None
+# ${x:-word}, ${x-word}, ${x:=word}, ${x=word}, ${x:+word}, ${x+word}: word is its value
+DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=+](.*)\}", re.S)
+# $(echo literal), `printf %s literal`: the literal is the output
+CONST_RE = re.compile(
+    r"(?:\$\(|`)\s*(?:echo(?:\s+-[neE]+)*|printf\s+(?:%s|'%s(?:\\n)?'|\"%s(?:\\n)?\"))"
+    r"\s+([^$`()<>|&;\\]*?)\s*[)`]"
+)
+# $(which sh), `command -v bash`: the command named is what runs
+WHICH_RE = re.compile(
+    r"(?:\$\(|`)\s*(?:which|command\s+-v|type\s+-[pP])\s+([\w.+-]+)\s*[)`]"
+)
+# spans (start, end, kind, text to put there) the running scan records; None: off
+Mark = tuple[int, int, str, str]
+_marks: list[Mark] | None = None
 
 
 class Unbalanced(ValueError):
@@ -79,17 +91,20 @@ def normalize(command: str) -> tuple[str, ...]:
     if "#" in command:
         variants = _each(variants, ({"comment": _drop, "comment-body": _blank},))
     if "<<<" in command or any(c in command for c in ";&|$(){}`"):
-        base: dict[str, Callable[[str], str]] = {
+        base: dict[str, Edit] = {
             "sep": _pad,
             "ansi": _ansi,
             "brace": _braces,
+            "locale": _drop,
         }
-        empty = base | {"var": _drop}
-        variants = _each(variants, (base, empty, base | {"ifs": _space}))
+        full = {k: v for k, v in base.items() if k != "brace"}
+        full |= {"x": _value, "brace-x": _value}  # expansions empty, $IFS a space
+        variants = _each(variants, (base, full))
     return variants
 
 
-Reading = Mapping[str, Callable[[str], str]]
+Edit = Callable[[str, str], str]
+Reading = Mapping[str, Edit]
 
 
 def _each(variants: tuple[str, ...], readings: tuple[Reading, ...]) -> tuple[str, ...]:
@@ -101,36 +116,53 @@ def _each(variants: tuple[str, ...], readings: tuple[Reading, ...]) -> tuple[str
     return tuple(dict.fromkeys(out))
 
 
-def _drop(text: str) -> str:
+def _drop(text: str, data: str) -> str:
     return ""
 
 
-def _space(text: str) -> str:
+def _space(text: str, data: str) -> str:
     return " "
 
 
-def _pad(text: str) -> str:
+def _pad(text: str, data: str) -> str:
     return f" {text} "
 
 
-def _ansi(text: str) -> str:
+def _value(text: str, data: str) -> str:
+    return data
+
+
+def _ansi(text: str, data: str = "") -> str:
     """$'...' as the plain quoted text bash makes of it."""
     return shlex.quote(decode(text[2:-1] if text.endswith("'") else text[2:]))
 
 
-def _braces(word: str) -> str:
+def _braces(word: str, data: str = "") -> str:
     """`word` with its brace lists expanded, at most MAX_BRACES words."""
     done: list[str] = []
     todo = [word]
     while todo and len(done) + len(todo) < MAX_BRACES:
         w = todo.pop(0)
-        m = BRACE_RE.search(w)
+        m = _brace(w)
         if m is None:
             done.append(w)
             continue
         head, tail = w[: m.start()], w[m.end() :]
         todo += [head + alt + tail for alt in m.group(0)[1:-1].split(",")]
     return " ".join(done + todo)
+
+
+def _brace(word: str) -> re.Match[str] | None:
+    """The first brace list of `word` outside quotes."""
+    quote = ""
+    for k, ch in enumerate(word):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "{" and (m := BRACE_RE.match(word, k)):
+            return m
+    return None
 
 
 def decode(text: str) -> str:
@@ -147,11 +179,11 @@ def decode(text: str) -> str:
     return ESCAPE_RE.sub(one, text)
 
 
-def _blank(text: str) -> str:
+def _blank(text: str, data: str) -> str:
     return re.sub(r"['\"\\]", " ", text)
 
 
-def _spans(command: str) -> list[tuple[int, int, str]] | None:
+def _spans(command: str) -> list[Mark] | None:
     """Spans the scan records in `command`; None when it cannot read it."""
     global _marks
     _marks = []
@@ -165,19 +197,19 @@ def _spans(command: str) -> list[tuple[int, int, str]] | None:
         _marks = None
 
 
-def _apply(command: str, spans: list[tuple[int, int, str]], kinds: Reading) -> str:
+def _apply(command: str, spans: list[Mark], kinds: Reading) -> str:
     """`command` with each span of `kinds` replaced as `kinds` says."""
     out, last = [], 0
-    for start, end, kind in spans:
+    for start, end, kind, data in spans:
         if kind in kinds and start >= last:
-            out += [command[last:start], kinds[kind](command[start:end])]
+            out += [command[last:start], kinds[kind](command[start:end], data)]
             last = end
     return "".join(out) + command[last:]
 
 
-def _mark(start: int, end: int, kind: str) -> None:
+def _mark(start: int, end: int, kind: str, data: str = "") -> None:
     if _marks is not None:
-        _marks.append((start, end, kind))
+        _marks.append((start, end, kind, data))
 
 
 @contextmanager
@@ -205,14 +237,14 @@ def _mark_body(s: str, start: int, end: int, quoted: bool) -> None:
         inner = []  # unreadable as a script: leave the body as it is
     finally:
         _marks = outer
-    for a, b, kind in inner:
+    for a, b, kind, data in inner:
         if kind == "join" and b == len(body):
             continue  # joining the last line would swallow the delimiter line
         if kind == "comment":
             kind = "comment-body"
         elif kind == "join" and quoted:
             kind = "join-data"  # only a shell running the body joins it
-        outer.append((a + start, b + start, kind))
+        outer.append((a + start, b + start, kind, data))
 
 
 def _scan(
@@ -320,7 +352,9 @@ def _words(s: str) -> None:
 
     An expansion counts when its word has other text (`r${x}m`, `$(true)rm`,
     `t"$x"ests`) or is only unquoted expansions (`$x touch y`). A quoted
-    expansion alone (`"$DIR"`) or one next to slashes only (`$D/`) stays.
+    expansion alone (`"$DIR"`) or one before slashes only (`$D/`, `"$D"/*`)
+    stays: empty, it would name the root. Defaults (`${x:-w}`) and constant
+    substitutions (`$(echo w)`) read as their text, $IFS as a space.
     """
     i = 0
     while i < len(s):
@@ -328,33 +362,62 @@ def _words(s: str) -> None:
             i += 1
             continue
         start, plain = i, []
-        exps: list[tuple[int, int]] = []
+        exps: list[Mark] = []
         while i < len(s) and s[i] not in WORD_END:
             i, text = _word_piece(s, i, exps)
             plain.append(text)
         _mark_word(s, start, i, exps, "".join(plain))
 
 
-def _mark_word(
-    s: str, start: int, end: int, exps: list[tuple[int, int]], plain: str
-) -> None:
+def _mark_word(s: str, start: int, end: int, exps: list[Mark], plain: str) -> None:
     word = s[start:end]
-    alone = plain == "" and not set(word) & set("'\"")
-    if exps and (plain.strip("/") or alone):
-        for a, b in exps:
-            _mark(a, b, "var")
-            if s[a:b] in ("$IFS", "${IFS}"):
-                _mark(a, b, "ifs")
-    if BRACE_RE.search(word) and not set(word) & set("'\"$"):
+    lone = plain == "" and not set(word) & set("'\"")
+    leading = bool(exps) and exps[0][0] in (start, start + 1)
+    drop = lone or bool(plain.strip("/")) and not (leading and plain.startswith("/"))
+    kept = [e for e in exps if drop or e[2] != "var"]
+    for a, b, _, value in kept:
+        _mark(a, b, "x", value)
+    if _brace(word):
         _mark(start, end, "brace")
+        full = "".join(_put(s, start, end, kept))
+        _mark(start, end, "brace-x", _braces(full))
 
 
-def _word_piece(s: str, i: int, exps: list[tuple[int, int]]) -> tuple[int, str]:
+def _put(s: str, start: int, end: int, spans: list[Mark]) -> list[str]:
+    """Pieces of s[start:end] with each span replaced by its text."""
+    out, last = [], start
+    for a, b, _, value in spans:
+        out += [s[last:a], value]
+        last = b
+    return out + [s[last:end]]
+
+
+def _expansion(s: str, a: int, b: int) -> Mark:
+    """The span of the expansion s[a:b] with the text its full reading puts there."""
+    text = s[a:b]
+    if text == "$IFS" or text.startswith("${IFS"):
+        return a, b, "ifs", " "
+    if m := DEFAULT_RE.fullmatch(text):
+        return a, b, "default", m.group(1)
+    if m := WHICH_RE.fullmatch(text):
+        return a, b, "const", m.group(1)
+    if m := CONST_RE.fullmatch(text):
+        try:
+            return a, b, "const", " ".join(shlex.split(m.group(1)))
+        except ValueError:
+            pass
+    return a, b, "var", ""
+
+
+def _word_piece(s: str, i: int, exps: list[Mark]) -> tuple[int, str]:
     """(Index after the piece of a word at s[i], the literal text it adds)."""
     if s.startswith("$'", i):
         j = _single(s, i + 2, escapes=True)
         _mark(i, j, "ansi")
         return j, s[i + 2 : j]
+    if s.startswith('$"', i):
+        _mark(i, i + 1, "locale")  # $"..." is "..." outside a translated locale
+        i += 1
     with _quiet():
         j = _skip(s, i, None, quoted=False)
         inner = _dq_expansions(s, i + 1, j - 1) if s[i] == '"' else []
@@ -362,19 +425,21 @@ def _word_piece(s: str, i: int, exps: list[tuple[int, int]]) -> tuple[int, str]:
         return j, "0"  # arithmetic is never empty
     if s[i] == '"':
         exps += inner
-        return j, _without(s, i + 1, j - 1, inner)
+        return j, "".join(
+            _put(s, i + 1, j - 1, [(a, b, k, "") for a, b, k, _ in inner])
+        )
     if s[i] in "'\\":
         return j, s[i + 1 : j].rstrip("'")
     if j >= 0 and (s.startswith(("$(", "${"), i) or s[i] == "`"):
-        exps.append((i, j))
+        exps.append(_expansion(s, i, j))
         return j, ""
     if s[i] == "$" and (m := NAME_RE.match(s, i + 1)):
-        exps.append((i, m.end()))
+        exps.append(_expansion(s, i, m.end()))
         return m.end(), ""
     return i + 1, s[i]
 
 
-def _dq_expansions(s: str, i: int, end: int) -> list[tuple[int, int]]:
+def _dq_expansions(s: str, i: int, end: int) -> list[Mark]:
     """Expansions inside the double-quoted text s[i:end]."""
     out = []
     while i < end:
@@ -384,23 +449,14 @@ def _dq_expansions(s: str, i: int, end: int) -> list[tuple[int, int]]:
             i = _take(s, i, None)
         elif s.startswith(("$(", "${"), i) or s[i] == "`":
             j = _param(s, i + 2, None) if s.startswith("${", i) else _take(s, i, None)
-            out.append((i, j))
+            out.append(_expansion(s, i, j))
             i = j
         elif s[i] == "$" and (m := NAME_RE.match(s, i + 1)):
-            out.append((i, m.end()))
+            out.append(_expansion(s, i, m.end()))
             i = m.end()
         else:
             i += 1
     return out
-
-
-def _without(s: str, i: int, end: int, spans: list[tuple[int, int]]) -> str:
-    """s[i:end] without `spans`."""
-    out, last = [], i
-    for a, b in spans:
-        out.append(s[last:a])
-        last = b
-    return "".join(out) + s[last:end]
 
 
 def _skip(s: str, i: int, found: list[str] | None, quoted: bool) -> int:

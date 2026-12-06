@@ -153,6 +153,15 @@ PR 전에는 전체 회귀 테스트가 통과하고 미승인 ledger 행이 없
 - 인코딩된 글: `base64 -d | sh`
 - 같은 명령 안에서 스크립트 파일을 쓰고 실행하기
 - 인터프리터가 입력으로 받은 코드의 실행
+- 파일 내용을 넘긴 xargs: `cat list | xargs rm`
+- 글자 그대로가 아닌 명령 치환: `rm "$(cat name)"`. `$(echo 글)`, `$(printf %s 글)`, `$(which 이름)` 은 그 글로 읽는다
+- 쓰기 명령 목록 밖의 명령: `git checkout .`, `git reset --hard`, `git clean`, `tar -cf`, `zip`, `split`, `sed 'w 파일'`, `awk` 의 `>` 등. 다음 릴리스에서 다룬다
+
+변수가 비면 저장소를 지우는 명령은 일부러 막는다.
+`rm -r ./"$D"/*` 와 `find $D -delete` 가 그렇다.
+
+이 훅은 실수를 막는 장치이지 보안 경계가 아니다.
+PR 직전의 diff 검사(`test-diff-check`)가 테스트 약화를 한 번 더 확인한다.
 
 PR에서 사람이 ledger diff를 읽는 것이 마지막 관문이다.
 테스트 diff와 완료 조건의 변경도 함께 검토한다.
