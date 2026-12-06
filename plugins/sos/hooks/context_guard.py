@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""UserPromptSubmit / PostToolUse hook: tell Claude when the context window is filling up.
+
+Usage is input + cache_creation + cache_read tokens of the last main-thread assistant message in the
+transcript, divided by the context window (option `context_window`: auto|200k|1m). At or above the
+option `context_guard_pct` the model gets `additionalContext`: on every UserPromptSubmit, and once
+per session on PostToolUse (a marker file, removed again when usage drops below the threshold).
+
+Off unless `context_guard_pct` is an integer 1..95 (context-guard.sh checks it before Python starts).
+Fails open: any error ends with exit 0 and no output.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+TAIL_BYTES = 256 * 1024  # the last assistant message is near the end of the transcript
+WINDOW_200K = 200_000
+WINDOW_1M = 1_000_000
+WINDOWS = {"200k": WINDOW_200K, "1m": WINDOW_1M}
+USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
+
+MSG_COMPACT_OFF = (
+    "컨텍스트 {n}%(기준 {m}%). 지금 작업 하나만 검증까지 끝내고, 답 끝 「열린 작업」에 이어서 할 일을 "
+    "남긴 뒤 사용자에게 /clear 를 요청한다. /clear 는 직접 실행할 수 없다."
+)
+MSG_COMPACT_ON = (
+    "컨텍스트 {n}%(기준 {m}%). 자동 compact 가 켜져 있다. 답 끝 「열린 작업」 목록을 최신으로 "
+    "유지해 compact 뒤에도 남게 한다."
+)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """Parsed JSON object at path, or an empty dict when missing or unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def settings_chain(project: Path | None, home: Path) -> list[dict[str, Any]]:
+    """Settings files from highest to lowest precedence: local, project, user."""
+    files = []
+    if project is not None:
+        files += [
+            project / ".claude" / "settings.local.json",
+            project / ".claude" / "settings.json",
+        ]
+    files.append(home / ".claude" / "settings.json")
+    return [read_json(f) for f in files]
+
+
+def first_value(key: str, chain: list[dict[str, Any]]) -> Any:
+    return next((d[key] for d in chain if key in d), None)
+
+
+def window_size(option: str, tokens: int, chain: list[dict[str, Any]]) -> int:
+    if option in WINDOWS:
+        return WINDOWS[option]
+    if tokens > WINDOW_200K:
+        return WINDOW_1M
+    model = os.environ.get("ANTHROPIC_MODEL") or first_value("model", chain)
+    return WINDOW_1M if isinstance(model, str) and "[1m]" in model else WINDOW_200K
+
+
+def auto_compact_on(chain: list[dict[str, Any]], home: Path) -> bool:
+    """autoCompactEnabled from the settings files, then ~/.claude.json (older releases); default on."""
+    value = first_value(
+        "autoCompactEnabled", [*chain, read_json(home / ".claude.json")]
+    )
+    return value is not False
+
+
+def message_tokens(entry: Any) -> int | None:
+    """Context tokens of a main-thread assistant entry, or None for any other entry."""
+    if not isinstance(entry, dict) or entry.get("type") != "assistant":
+        return None
+    if entry.get("isSidechain") is True:
+        return None
+    msg = entry.get("message")
+    if not isinstance(msg, dict) or msg.get("model") == "<synthetic>":
+        return None
+    usage = msg.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    values = [usage.get(k, 0) for k in USAGE_KEYS]
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in values):
+        return None
+    total = sum(values)
+    return total if total > 0 else None
+
+
+def last_usage(transcript: str) -> int | None:
+    size = os.path.getsize(transcript)
+    with open(transcript, "rb") as fh:
+        fh.seek(max(0, size - TAIL_BYTES))
+        raw = fh.read().decode("utf-8", errors="ignore")
+    for line in reversed(raw.splitlines()):
+        try:
+            tokens = message_tokens(json.loads(line))
+        except ValueError:
+            continue  # first line of the tail may be cut
+        if tokens is not None:
+            return tokens
+    return None
+
+
+def marker_path(session_id: str) -> Path:
+    base = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("TMPDIR") or "/tmp"
+    name = SAFE_ID.sub("_", session_id) or "unknown"
+    return Path(base) / "sos-context-guard" / name
+
+
+def should_notify(event: str, above: bool, marker: Path) -> bool:
+    """UserPromptSubmit: every time above. PostToolUse: once until usage drops below again."""
+    if not above:
+        marker.unlink(missing_ok=True)
+        return False
+    if event == "UserPromptSubmit":
+        return True
+    if marker.exists():
+        return False
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    return True
+
+
+def guard(payload: dict[str, Any], threshold: int) -> str | None:
+    """The message to show, or None."""
+    event = payload.get("hook_event_name")
+    transcript = payload.get("transcript_path")
+    if event not in ("UserPromptSubmit", "PostToolUse") or payload.get("agent_id"):
+        return None
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        return None
+    tokens = last_usage(transcript)
+    if tokens is None:
+        return None
+    home = Path.home()
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+    chain = settings_chain(Path(project) if isinstance(project, str) else None, home)
+    option = (
+        os.environ.get("CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW", "auto").strip().lower()
+    )
+    percent = tokens * 100 / window_size(option, tokens, chain)
+    marker = marker_path(str(payload.get("session_id") or ""))
+    if not should_notify(event, percent >= threshold, marker):
+        return None
+    text = MSG_COMPACT_ON if auto_compact_on(chain, home) else MSG_COMPACT_OFF
+    return text.format(n=int(percent), m=threshold)
+
+
+def main() -> None:
+    threshold = int(os.environ.get("CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT", ""))
+    if not 1 <= threshold <= 95:
+        return
+    payload = json.load(sys.stdin)
+    if not isinstance(payload, dict):
+        return
+    message = guard(payload, threshold)
+    if message is None:
+        return
+    out = {
+        "hookSpecificOutput": {
+            "hookEventName": payload["hook_event_name"],
+            "additionalContext": "[sos 컨텍스트 가드] " + message,
+        }
+    }
+    sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (
+        Exception
+    ):  # fail-open: a broken guard must never block the prompt or the tool
+        pass
+    sys.exit(0)
