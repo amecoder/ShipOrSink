@@ -567,5 +567,187 @@ echo ${x#*/} # it's
 cat tests/test_auth.py # don't
 EOF
 
+
+echo "T28 E8 (0.4.4): separators without spaces, empty variables, shells reading stdin, deep nesting"
+check 2 "$R" <<'EOF'
+echo a;rm tests/test_auth.py
+echo a&&rm tests/test_auth.py
+echo a||rm tests/test_auth.py
+echo a|rm tests/test_auth.py
+echo a&rm tests/test_auth.py
+echo a|&rm tests/test_auth.py
+true;rm -rf tests
+echo a;cp src/app.py tests/test_auth.py
+echo a 2>&1|tee tests/test_auth.py
+(echo a;rm tests/test_auth.py)
+echo "$(echo a;rm tests/test_auth.py)"
+case x in x) echo a;;y) echo b;;esac;rm tests/test_auth.py
+$x\rm tests/test_auth.py
+${x}rm tests/test_auth.py
+$x"rm" tests/test_auth.py
+"$x"rm tests/test_auth.py
+$x'rm' tests/test_auth.py
+sudo $x\rm tests/test_auth.py
+echo a;$x\rm tests/test_auth.py
+bash <<< "rm tests/test_auth.py"
+bash <<<'rm tests/test_auth.py'
+sh -s <<< "rm tests/test_auth.py"
+bash -e<<<"rm tests/test_auth.py"
+echo 'rm tests/test_auth.py' | bash
+printf '%s\n' 'rm tests/test_auth.py' | sh
+printf 'rm tests/test_auth.py\n' | bash -s
+echo "cp src/app.py tests/test_auth.py" |& sh
+echo 'rm tests/test_auth.py' | tee /dev/null | bash
+EOF
+deep() { python3 -c 'import shlex,sys
+c = "rm tests/test_auth.py"
+for _ in range(int(sys.argv[2])): c = sys.argv[1] + " " + shlex.quote(c)
+print(c)' "$1" "$2"; }
+for n in 4 5 6 8; do
+  e5 blocked 2 "$(deep 'bash -c' "$n")"
+  e5 blocked 2 "$(deep eval "$n")"
+done
+check 0 "$R" <<'EOF'
+cat tests/test_auth.py&&echo ok
+git status;git diff
+ls tests|wc -l
+echo a 2>&1|tee src/log.txt
+pytest -q tests &>/dev/null
+echo x >|src/b.txt
+case x in a|b) echo hit;; esac
+find tests -name '*.py' -exec grep -l x {} \;
+echo $HOME/x ${HOME}/y "$HOME"/z
+rm -rf ${TMPDIR}/build
+bash scripts/run.sh
+echo x | bash scripts/run.sh
+cat <<< x
+echo 'rm tests/test_auth.py' | cat
+python3 -c 'print(1)'&&echo ok
+[[ -f tests/test_auth.py ]]&&echo ok
+for f in tests/*.py;do cat $f;done
+echo $?;echo $#;echo "$@"
+cmd &>/dev/null&&echo ok
+echo a>&2;echo b
+cat tests/test_auth.py|python3 -c 'import sys; print(sys.stdin.read())'
+echo x|bash -c 'cat'
+echo "rm tests/test_auth.py" > /dev/null
+EOF
+
+
+echo "T29 E8 review: more forms in the same four classes (2026-12-06, decided by Fable 5.2)"
+check 2 "$R" <<'EOF'
+echo 'rm tests/test_auth.py' | bash -euo pipefail
+bash -eo pipefail <<< 'rm tests/test_auth.py'
+echo 'rm tests/test_auth.py' | sh -eo errexit
+printf 'rm\ttests/test_auth.py\n' | sh
+printf 'touch\ttests/new.py\n' | sh
+echo -e 'touch\ttests/new.py' | sh
+printf 'rm\x20tests/test_auth.py' | sh
+printf 'rm\040tests/test_auth.py' | sh
+bash <<< $'rm tests/test_auth.py'
+bash <<<$'rm\ttests/test_auth.py'
+echo touch tests/new.py | sh
+echo chmod 600 tests/test_auth.py | sh
+echo dd of=tests/test_auth.py | sh
+printf '%s %s\n' touch tests/new.py | sh
+source /dev/stdin <<< "rm tests/test_auth.py"
+. /dev/stdin <<< "rm tests/test_auth.py"
+. <(echo 'rm tests/test_auth.py')
+source <(echo 'rm tests/test_auth.py')
+echo 'rm tests/test_auth.py' | . /dev/stdin
+bash < <(echo 'rm tests/test_auth.py')
+bash 0< <(echo 'rm tests/test_auth.py')
+echo 'rm tests/test_auth.py' | $SHELL
+echo 'rm tests/test_auth.py' | "$SHELL"
+echo 'rm tests/test_auth.py' | $0
+echo 'rm tests/test_auth.py' | ash
+echo 'rm tests/test_auth.py' | mksh
+echo 'rm tests/test_auth.py' | tcsh
+echo 'rm tests/test_auth.py' | busybox ash
+echo 'rm tests/test_auth.py' | toybox sh
+su root <<< 'rm tests/test_auth.py'
+sudo su <<< 'rm tests/test_auth.py'
+$SHELL -c 'rm tests/test_auth.py'
+sudo -H -E bash -c 'rm tests/test_auth.py'
+sudo -u root -H bash -c 'rm tests/test_auth.py'
+sudo -s 'rm tests/test_auth.py'
+sudo -i 'rm tests/test_auth.py'
+echo 'rm tests/test_auth.py' | sudo -H -E bash
+echo 'rm tests/test_auth.py' | sudo -C 3 bash
+echo 'rm tests/test_auth.py' | bash -c 'cat | sh'
+bash -c 'cat | sh' <<< 'rm tests/test_auth.py'
+echo 'rm tests/test_auth.py' | { read x; eval "$x"; }
+echo 'rm tests/test_auth.py' | { read x; $x; }
+echo 'rm tests/test_auth.py' | while read x; do sh -c "$x"; done
+echo 'rm tests/test_auth.py' | eval "$(cat)"
+echo 'rm tests/test_auth.py' | xargs -I{} sh -c {}
+echo tests/test_auth.py | xargs -I{} sh -c 'rm {}'
+echo tests/test_auth.py | xargs sh -c 'rm "$@"' _
+rm tests${x}/test_auth.py
+rm tests$x/test_auth.py
+rm te${x}sts/test_auth.py
+rm t"$x"ests/test_auth.py
+r${x}m tests/test_auth.py
+rm$x tests/test_auth.py
+$(true)rm tests/test_auth.py
+`true`rm tests/test_auth.py
+rm $(true)tests/test_auth.py
+rm${IFS}tests/test_auth.py
+rm$IFS tests/test_auth.py
+{rm,tests/test_auth.py}
+cp src/app.py tests/test_auth.py{,}
+$1rm tests/test_auth.py
+$@rm tests/test_auth.py
+$x$'rm' tests/test_auth.py
+${x}${y}rm tests/test_auth.py
+$x touch tests/new.py
+bash -c "\${x}rm tests/test_auth.py"
+bash -c "\$x\\rm tests/test_auth.py"
+case x in x)touch tests/new.py;;esac
+case x in (x)rm tests/test_auth.py;;esac
+case x in x)(touch tests/new.py);;esac
+if true;then(touch tests/new.py);fi
+for i in 1;do(touch tests/new.py);done
+echo a>&tests/test_auth.py
+echo a>&"tests/test_auth.py"
+echo a 2>&1>tests/test_auth.py
+echo a 1>&2>tests/test_auth.py
+echo a >&2>tests/test_auth.py
+echo a>tests/test_auth.py>/dev/null
+EOF
+# must stay open (Fable 5.2 condition for the input rule, and the review's common commands)
+check 0 "$R" <<'EOF'
+cat tests/test_auth.py | grep foo
+ls tests | xargs -I{} sh -c 'echo {}'
+git diff | bash -c 'cat | wc -l'
+cat tests/test_auth.py | while read l; do echo "$l"; done
+echo hi|bash -c cat
+bash -c 'echo a;echo b'
+grep -E 'a|b' tests/test_auth.py
+awk '{a;b}' tests/test_auth.py
+rm -rf "$TMPDIR"
+rm -rf $TMPDIR
+echo mkdir tests/d | sh
+rm -rf "$TMPDIR"/build
+cd "$HOME" && ls
+echo "$x" "${y}" $z
+cp src/app.py src/app.py.bak
+cp src/app.py{,.bak}
+echo {a,b}.txt
+bash -euo pipefail scripts/run.sh
+set -euo pipefail; echo ok
+sudo -u root ls tests
+echo a 2>&1 >src/log.txt
+echo "\$(rm tests/test_auth.py)"
+rm -rf "$BUILD"/out
+rm -f $LOG_DIR/*.log
+for f in $(git ls-files tests); do wc -l "$f"; done
+diff <(git show HEAD:tests/test_auth.py) tests/test_auth.py
+find . -name '*.py' -print0 | xargs -0 wc -l
+mkdir -p build/{a,b}
+bash -lc 'pytest -q tests'
+grep -rn "rm tests" docs | head
+EOF
+
 rm -rf "$R" "$R2" "$O"
 summary

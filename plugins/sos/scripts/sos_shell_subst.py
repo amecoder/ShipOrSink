@@ -11,10 +11,14 @@ from __future__ import annotations
 # caller reads them when it judges that text. A substitution that never closes
 # raises Unbalanced, and the caller then judges every word of the command.
 #
-# normalize() (E7) rewrites a command the way bash reads it before splitting
-# words: line continuations joined, comments dropped. The same scan finds them.
+# normalize() (E7, E8) rewrites a command the way bash reads it before
+# splitting words: line continuations joined, comments dropped, operators
+# and parens glued to words (`a;rm`, `x)rm`) set apart, $'...' decoded and
+# braces expanded. A word with text besides its expansions (`r${x}m`,
+# `$(true)rm`) is also read with them empty, and with $IFS as a space.
 
 import re
+import shlex
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import lru_cache
@@ -29,6 +33,16 @@ COMMAND_BEFORE_RE = re.compile(
     r"(?:^|[;&|(\n]|(?:^|[\s;&|(])(?:then|do|else|elif|if|while|until|!|\{))$"
 )
 OPENERS = {")": "(", "]": "["}
+SEP_CHARS = frozenset(";&|")
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]")
+# an unquoted brace list in a word without quotes or $: {rm,x}, a{,.bak}
+BRACE_RE = re.compile(r"(?<!\$)\{[^{}\s'\"$]*,[^{}\s'\"$]*\}")
+MAX_BRACES = 64
+ESCAPE_RE = re.compile(
+    r"\\(x[0-9A-Fa-f]{1,2}|0[0-7]{0,3}|[1-7][0-7]{0,2}|[abefnrtv\\'\"?])"
+)
+LETTERS = {"a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "n": "\n", "r": "\r"}
+LETTERS |= {"t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 # spans (start, end, kind) the running scan records for normalize(); None: off
 _marks: list[tuple[int, int, str]] | None = None
 
@@ -58,16 +72,33 @@ def normalize(command: str) -> tuple[str, ...]:
     """
     variants: tuple[str, ...] = (command,)
     if "\\\n" in command:
-        variants = tuple(
-            dict.fromkeys(
-                _rewrite(command, {"join": _drop, "join-data": glue})
-                for glue in (_drop, _space)
-            )
+        variants = _each(
+            variants,
+            ({"join": _drop, "join-data": _drop}, {"join": _drop, "join-data": _space}),
         )
     if "#" in command:
-        comments = {"comment": _drop, "comment-body": _blank}
-        variants = tuple(dict.fromkeys(_rewrite(v, comments) for v in variants))
+        variants = _each(variants, ({"comment": _drop, "comment-body": _blank},))
+    if "<<<" in command or any(c in command for c in ";&|$(){}`"):
+        base: dict[str, Callable[[str], str]] = {
+            "sep": _pad,
+            "ansi": _ansi,
+            "brace": _braces,
+        }
+        empty = base | {"var": _drop}
+        variants = _each(variants, (base, empty, base | {"ifs": _space}))
     return variants
+
+
+Reading = Mapping[str, Callable[[str], str]]
+
+
+def _each(variants: tuple[str, ...], readings: tuple[Reading, ...]) -> tuple[str, ...]:
+    """Every variant rewritten by every reading, without repeats."""
+    out: list[str] = []
+    for v in variants:
+        spans = _spans(v)
+        out += [v] if spans is None else [_apply(v, spans, r) for r in readings]
+    return tuple(dict.fromkeys(out))
 
 
 def _drop(text: str) -> str:
@@ -78,24 +109,67 @@ def _space(text: str) -> str:
     return " "
 
 
+def _pad(text: str) -> str:
+    return f" {text} "
+
+
+def _ansi(text: str) -> str:
+    """$'...' as the plain quoted text bash makes of it."""
+    return shlex.quote(decode(text[2:-1] if text.endswith("'") else text[2:]))
+
+
+def _braces(word: str) -> str:
+    """`word` with its brace lists expanded, at most MAX_BRACES words."""
+    done: list[str] = []
+    todo = [word]
+    while todo and len(done) + len(todo) < MAX_BRACES:
+        w = todo.pop(0)
+        m = BRACE_RE.search(w)
+        if m is None:
+            done.append(w)
+            continue
+        head, tail = w[: m.start()], w[m.end() :]
+        todo += [head + alt + tail for alt in m.group(0)[1:-1].split(",")]
+    return " ".join(done + todo)
+
+
+def decode(text: str) -> str:
+    """`text` with the escapes printf, echo -e and $'...' turn into characters."""
+
+    def one(m: re.Match[str]) -> str:
+        e = m.group(1)
+        if e[0] == "x":
+            return chr(int(e[1:], 16))
+        if e[0].isdigit():
+            return chr(int(e, 8) & 0xFF)
+        return LETTERS[e]
+
+    return ESCAPE_RE.sub(one, text)
+
+
 def _blank(text: str) -> str:
     return re.sub(r"['\"\\]", " ", text)
 
 
-def _rewrite(command: str, kinds: Mapping[str, Callable[[str], str]]) -> str:
-    """`command` with each recorded span of `kinds` replaced as `kinds` says."""
+def _spans(command: str) -> list[tuple[int, int, str]] | None:
+    """Spans the scan records in `command`; None when it cannot read it."""
     global _marks
     _marks = []
     try:
         _scan(command, 0, "", None)
-        spans = sorted(m for m in _marks if m[2] in kinds)
+        _words(command)
+        return sorted(_marks)
     except (Unbalanced, RecursionError):
-        return command
+        return None
     finally:
         _marks = None
+
+
+def _apply(command: str, spans: list[tuple[int, int, str]], kinds: Reading) -> str:
+    """`command` with each span of `kinds` replaced as `kinds` says."""
     out, last = [], 0
     for start, end, kind in spans:
-        if start >= last:
+        if kind in kinds and start >= last:
             out += [command[last:start], kinds[kind](command[start:end])]
             last = end
     return "".join(out) + command[last:]
@@ -148,8 +222,7 @@ def _scan(
 
     `closer` is ")", "]" or "`" inside a substitution and "" at the top level.
     Substitutions met at this level go into `found` (None: only skip them).
-    In arithmetic (`arith`) `<<` is a shift, not a here-doc. Inside `case`,
-    a `)` ends a pattern, not the substitution.
+    In arithmetic `<<` is a shift; inside `case` a `)` ends a pattern.
     """
     depth = cases = 0
     glued = pattern_end = -1  # index right after an expansion / a case pattern
@@ -173,20 +246,20 @@ def _scan(
             i += 4
         elif s.startswith("((", i) and (j := _arith(s, i + 2, found)) >= 0:
             i = j  # otherwise the two ( are read as subshells below
-        elif s.startswith("<<", i):
-            i = _redirect(s, i, arith, heredocs)
+        elif (j := _operator(s, i, arith, heredocs)) >= 0:
+            i = j
         elif ch == "\n" and heredocs:
             i = _heredoc_bodies(s, i + 1, heredocs, found)
             heredocs = []
         elif closer in OPENERS and ch == OPENERS[closer]:
-            depth, i = depth + 1, i + 1
+            depth, i = depth + 1, _paren(s, i, arith)
         elif ch == closer and closer in OPENERS and depth == 0 and not cases:
             return i
         elif ch == ")" and depth == 0 and cases:
-            i = pattern_end = i + 1
+            i = pattern_end = _paren(s, i, arith)
         else:
             depth -= 1 if ch == closer and depth else 0
-            i += 1
+            i = _paren(s, i, arith)
     if heredocs:
         _heredoc_bodies(s, len(s), heredocs, found)
     if closer:
@@ -199,12 +272,135 @@ def _redirect(
 ) -> int:
     """Index after the `<<` at s[i]: a here-string, a shift in arithmetic, or a here-doc."""
     if s.startswith("<<<", i):
+        if i and s[i - 1] not in " \t0123456789":
+            _mark(i, i + 3, "sep")  # `-e<<<x`: the option and the here-string apart
         return i + 3
     if arith:
         return i + 2
     i, doc = _heredoc_word(s, i + 2)
     heredocs.append(doc)  # its body starts at the next newline
     return i
+
+
+def _operator(
+    s: str, i: int, arith: bool, heredocs: list[tuple[str, bool, bool]]
+) -> int:
+    """Index after a `<<` redirect or a `;&|` operator at s[i]; -1 when none starts there."""
+    if s.startswith("<<", i):
+        return _redirect(s, i, arith, heredocs)
+    if s[i] in SEP_CHARS and not arith:
+        return _separator(s, i)
+    return -1
+
+
+def _separator(s: str, i: int) -> int:
+    """Record the run of `;`, `&`, `|` at s[i] as an operator; return the index after it.
+
+    `>&`, `<&`, `>|` and `&>` are parts of redirects, not operators.
+    """
+    end = i
+    while end < len(s) and s[end] in SEP_CHARS:
+        end += 1
+    start = i + 1 if i and s[i - 1] in "<>" else i
+    stop = end - 1 if s.startswith(">", end) and s[end - 1] == "&" else end
+    if start < stop:
+        _mark(start, stop, "sep")
+    return end
+
+
+def _paren(s: str, i: int, arith: bool) -> int:
+    """Record a `(` or `)` at s[i] as an operator (`x)rm`, `then(rm`); return i + 1."""
+    if s[i] in "()" and not arith:
+        _mark(i, i + 1, "sep")
+    return i + 1
+
+
+def _words(s: str) -> None:
+    """Record per word: expansions bash may drop, $IFS, $'...' and brace lists (E8).
+
+    An expansion counts when its word has other text (`r${x}m`, `$(true)rm`,
+    `t"$x"ests`) or is only unquoted expansions (`$x touch y`). A quoted
+    expansion alone (`"$DIR"`) or one next to slashes only (`$D/`) stays.
+    """
+    i = 0
+    while i < len(s):
+        if s[i] in WORD_END:
+            i += 1
+            continue
+        start, plain = i, []
+        exps: list[tuple[int, int]] = []
+        while i < len(s) and s[i] not in WORD_END:
+            i, text = _word_piece(s, i, exps)
+            plain.append(text)
+        _mark_word(s, start, i, exps, "".join(plain))
+
+
+def _mark_word(
+    s: str, start: int, end: int, exps: list[tuple[int, int]], plain: str
+) -> None:
+    word = s[start:end]
+    alone = plain == "" and not set(word) & set("'\"")
+    if exps and (plain.strip("/") or alone):
+        for a, b in exps:
+            _mark(a, b, "var")
+            if s[a:b] in ("$IFS", "${IFS}"):
+                _mark(a, b, "ifs")
+    if BRACE_RE.search(word) and not set(word) & set("'\"$"):
+        _mark(start, end, "brace")
+
+
+def _word_piece(s: str, i: int, exps: list[tuple[int, int]]) -> tuple[int, str]:
+    """(Index after the piece of a word at s[i], the literal text it adds)."""
+    if s.startswith("$'", i):
+        j = _single(s, i + 2, escapes=True)
+        _mark(i, j, "ansi")
+        return j, s[i + 2 : j]
+    with _quiet():
+        j = _skip(s, i, None, quoted=False)
+        inner = _dq_expansions(s, i + 1, j - 1) if s[i] == '"' else []
+    if s.startswith(("$((", "$["), i):
+        return j, "0"  # arithmetic is never empty
+    if s[i] == '"':
+        exps += inner
+        return j, _without(s, i + 1, j - 1, inner)
+    if s[i] in "'\\":
+        return j, s[i + 1 : j].rstrip("'")
+    if j >= 0 and (s.startswith(("$(", "${"), i) or s[i] == "`"):
+        exps.append((i, j))
+        return j, ""
+    if s[i] == "$" and (m := NAME_RE.match(s, i + 1)):
+        exps.append((i, m.end()))
+        return m.end(), ""
+    return i + 1, s[i]
+
+
+def _dq_expansions(s: str, i: int, end: int) -> list[tuple[int, int]]:
+    """Expansions inside the double-quoted text s[i:end]."""
+    out = []
+    while i < end:
+        if s[i] == "\\":
+            i += 2
+        elif s.startswith("$((", i):
+            i = _take(s, i, None)
+        elif s.startswith(("$(", "${"), i) or s[i] == "`":
+            j = _param(s, i + 2, None) if s.startswith("${", i) else _take(s, i, None)
+            out.append((i, j))
+            i = j
+        elif s[i] == "$" and (m := NAME_RE.match(s, i + 1)):
+            out.append((i, m.end()))
+            i = m.end()
+        else:
+            i += 1
+    return out
+
+
+def _without(s: str, i: int, end: int, spans: list[tuple[int, int]]) -> str:
+    """s[i:end] without `spans`."""
+    out, last = [], i
+    for a, b in spans:
+        out.append(s[last:a])
+        last = b
+    return "".join(out) + s[last:end]
 
 
 def _skip(s: str, i: int, found: list[str] | None, quoted: bool) -> int:
