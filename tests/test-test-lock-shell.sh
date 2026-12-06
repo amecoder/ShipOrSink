@@ -535,5 +535,37 @@ echo $(cat tests/test_auth.py | grep case)
 echo $((16#ff)) $(( x << 2 ))
 EOF
 
+echo "T27 E7 (0.4.4): comments and line continuations do not hide the next line"
+e5 blocked 2 "echo x # it's${NL}rm tests/test_auth.py${NL}# don't"
+e5 blocked 2 "rm \\${NL}tests/test_auth.py"
+e5 blocked 2 "r\\${NL}m tests/test_auth.py"
+e5 blocked 2 "echo \$\\${NL}(rm tests/test_auth.py)"
+e5 blocked 2 "echo \"\$(\\${NL}rm tests/test_auth.py)\""
+e5 blocked 2 "# x \\${NL}rm tests/test_auth.py"
+e5 blocked 2 "case x in x)# it's${NL}rm tests/test_auth.py;;${NL}esac # don't"
+e5 blocked 2 "ls # it's${NL}cp src/app.py tests/test_auth.py"
+e5 blocked 2 "echo a \\${NL}  # it's${NL}rm tests/test_auth.py # don't"
+e5 blocked 2 "bash <<'EOF'${NL}# it's${NL}rm tests/test_auth.py${NL}# don't${NL}EOF"
+e5 blocked 2 "rm \"tests/test_auth\\${NL}.py\""
+e5 blocked 2 "bash <<'EOF'${NL}# x \\${NL}rm tests/test_auth.py${NL}EOF"
+e5 blocked 2 "bash <<EOF${NL}rm \\${NL}tests/test_auth.py${NL}EOF"
+e5 blocked 2 "bash -c \"echo # it's${NL}rm tests/test_auth.py\""
+e5 blocked 2 "xargs rm <<EOF${NL}a # tests/test_auth.py${NL}EOF"
+e5 blocked 2 "xargs rm <<'EOF'${NL}a\\${NL}tests/test_auth.py${NL}EOF"
+e5 blocked 2 "bash <<'EOF'${NL}r\\${NL}m tests/test_auth.py${NL}EOF"
+e5 blocked 2 "bash <<'EOF'${NL}rm \\${NL}tests/test_auth.py${NL}EOF"
+e5 blocked 2 "echo \$(ls # it's${NL}rm tests/test_auth.py)"
+e5 allowed 0 "git commit -q \\${NL}  -m 'msg' \\${NL}  --allow-empty"
+e5 allowed 0 "pytest -q \\${NL}  tests/test_auth.py \\${NL}  -k auth"
+e5 allowed 0 "# list files${NL}ls # it's fine${NL}echo done # don't worry"
+e5 allowed 0 "echo 'it\\${NL}s' > src/b.py"
+check 0 "$R" <<'EOF'
+ls # it's
+echo "# not a comment" it's
+echo a#b
+echo ${x#*/} # it's
+cat tests/test_auth.py # don't
+EOF
+
 rm -rf "$R" "$R2" "$O"
 summary

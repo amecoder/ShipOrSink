@@ -10,8 +10,13 @@ from __future__ import annotations
 # backticks). Nested substitutions are left inside the returned text: the
 # caller reads them when it judges that text. A substitution that never closes
 # raises Unbalanced, and the caller then judges every word of the command.
+#
+# normalize() (E7) rewrites a command the way bash reads it before splitting
+# words: line continuations joined, comments dropped. The same scan finds them.
 
 import re
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from functools import lru_cache
 
 # `#` starts a comment as a new word; one glued to an expansion ($(x)#) is text
@@ -24,6 +29,8 @@ COMMAND_BEFORE_RE = re.compile(
     r"(?:^|[;&|(\n]|(?:^|[\s;&|(])(?:then|do|else|elif|if|while|until|!|\{))$"
 )
 OPENERS = {")": "(", "]": "["}
+# spans (start, end, kind) the running scan records for normalize(); None: off
+_marks: list[tuple[int, int, str]] | None = None
 
 
 class Unbalanced(ValueError):
@@ -37,6 +44,101 @@ def substitutions(command: str) -> list[str]:
     found: list[str] = []
     _scan(command, 0, "", found)
     return found
+
+
+def normalize(command: str) -> tuple[str, ...]:
+    """Ways bash may read `command`: continuations joined, then comments dropped (E7).
+
+    A comment in a here-doc body is kept, with its quotes and backslashes
+    blanked: the body may be data a command reads (`xargs rm <<EOF`), and
+    blanking only splits words further. A continuation in a quoted body is
+    joined by a shell reading it as a script but not by a command reading
+    it as data, so both readings come back. A command the scan cannot read
+    stays as it is; the caller's Unbalanced path then judges every word.
+    """
+    variants: tuple[str, ...] = (command,)
+    if "\\\n" in command:
+        variants = tuple(
+            dict.fromkeys(
+                _rewrite(command, {"join": _drop, "join-data": glue})
+                for glue in (_drop, _space)
+            )
+        )
+    if "#" in command:
+        comments = {"comment": _drop, "comment-body": _blank}
+        variants = tuple(dict.fromkeys(_rewrite(v, comments) for v in variants))
+    return variants
+
+
+def _drop(text: str) -> str:
+    return ""
+
+
+def _space(text: str) -> str:
+    return " "
+
+
+def _blank(text: str) -> str:
+    return re.sub(r"['\"\\]", " ", text)
+
+
+def _rewrite(command: str, kinds: Mapping[str, Callable[[str], str]]) -> str:
+    """`command` with each recorded span of `kinds` replaced as `kinds` says."""
+    global _marks
+    _marks = []
+    try:
+        _scan(command, 0, "", None)
+        spans = sorted(m for m in _marks if m[2] in kinds)
+    except (Unbalanced, RecursionError):
+        return command
+    finally:
+        _marks = None
+    out, last = [], 0
+    for start, end, kind in spans:
+        if start >= last:
+            out += [command[last:start], kinds[kind](command[start:end])]
+            last = end
+    return "".join(out) + command[last:]
+
+
+def _mark(start: int, end: int, kind: str) -> None:
+    if _marks is not None:
+        _marks.append((start, end, kind))
+
+
+@contextmanager
+def _quiet() -> Iterator[None]:
+    """Record nothing inside: a scan of another string, or a cached one."""
+    global _marks
+    saved, _marks = _marks, None
+    try:
+        yield
+    finally:
+        _marks = saved
+
+
+def _mark_body(s: str, start: int, end: int, quoted: bool) -> None:
+    """Record the comments and joins of the here-doc body s[start:end] read as a script."""
+    global _marks
+    if _marks is None:
+        return
+    outer, body = _marks, s[start:end]
+    _marks = []
+    try:
+        _scan(body, 0, "", None)
+        inner = _marks
+    except (Unbalanced, RecursionError):
+        inner = []  # unreadable as a script: leave the body as it is
+    finally:
+        _marks = outer
+    for a, b, kind in inner:
+        if kind == "join" and b == len(body):
+            continue  # joining the last line would swallow the delimiter line
+        if kind == "comment":
+            kind = "comment-body"
+        elif kind == "join" and quoted:
+            kind = "join-data"  # only a shell running the body joins it
+        outer.append((a + start, b + start, kind))
 
 
 def _scan(
@@ -64,7 +166,8 @@ def _scan(
             i = glued = j
         elif ch == "#" and new_word and not arith:
             nl = s.find("\n", i)
-            i = len(s) if nl < 0 else nl
+            i, start = (len(s) if nl < 0 else nl), i
+            _mark(start, i, "comment")
         elif word:
             cases = cases + 1 if word.group(1) == "case" else max(cases - 1, 0)
             i += 4
@@ -107,6 +210,8 @@ def _redirect(
 def _skip(s: str, i: int, found: list[str] | None, quoted: bool) -> int:
     """Index after the escape, quote or expansion at s[i]; -1 when none starts there."""
     if s[i] == "\\":
+        if s.startswith("\n", i + 1):
+            _mark(i, i + 2, "join")
         return i + 2
     if s[i] == "'" and not quoted:
         return _single(s, i + 1, escapes=False)
@@ -176,7 +281,8 @@ def _arith_end(s: str, i: int) -> tuple[int, tuple[str, ...]]:
     """_arith without side effects, once per position: `((` inside `((` would retry."""
     nested: list[str] = []
     try:
-        end = _scan(s, i, ")", nested, arith=True)
+        with _quiet():
+            end = _scan(s, i, ")", nested, arith=True)
     except Unbalanced:
         return -1, ()
     return (end + 2, tuple(nested)) if s.startswith("))", end) else (-1, ())
@@ -213,6 +319,8 @@ def _double(s: str, i: int, found: list[str] | None) -> int:
     while i < len(s):
         ch = s[i]
         if ch == "\\":
+            if s.startswith("\n", i + 1):
+                _mark(i, i + 2, "join")
             i += 2
         elif ch == '"':
             return i + 1
@@ -259,8 +367,10 @@ def _heredoc_bodies(
             if (line.lstrip("\t") if strip else line) == delim:
                 break
             i = end + 1
+        _mark_body(s, start, i, quoted)
         if not quoted:
-            _body(s[start:i], found)
+            with _quiet():
+                _body(s[start:i], found)
         nl = s.find("\n", i)
         i = len(s) if nl < 0 else nl + 1
     return i
