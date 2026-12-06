@@ -1217,5 +1217,24 @@ wget -O @O@/x http://a/x
 csplit -f @O@/p in 3
 split in @O@/p
 EOF
+
+echo "T44 (0.4.5 final review) zip pattern lists, vim/ex bundles with c"
+check 0 "$R" <<'EOF'
+zip -x 'tests/*' -r a.zip .
+zip -r -x 'tests/*' @O@/a.zip .
+zip -r -x 'tests/*' -- a.zip .
+zip -r a.zip . -i 'src/*' -x 'tests/*'
+zip -i 'src/*' -r @O@/a.zip .
+EOF
+check 2 "$R" <<'EOF'
+zip -x '*.pyc' -r tests/a.zip src
+zip -r -x '*.pyc' -- tests/a.zip src
+vim -esc 'w tests/f|q' src/app.py
+ex -sc 'w tests/f' src/app.py
+vim -u NONE -esc 'w tests/f' src/app.py
+vim -Nesc 'w tests/f' src/app.py
+vim -ensc 'w tests/f' src/app.py
+vim -escw\ tests/f src/app.py
+EOF
 rm -rf "$R" "$R2" "$O"
 summary

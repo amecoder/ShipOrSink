@@ -53,6 +53,9 @@ CSPLIT_VALUE_OPTS = frozenset({"-b", "-f", "-n", "--prefix", "--suffix-format"})
 SCP_VALUE_OPTS = frozenset({"-c", "-D", "-F", "-i", "-J", "-l", "-o", "-P", "-S", "-X"})
 SEVEN_ZIP_WRITES = frozenset({"a", "u", "d", "rn"})
 ZIP_VALUE_OPTS = frozenset({"-b", "-n", "-t", "-tt", "-P", "-O", "-Z", "-s"})
+ZIP_LIST_OPTS = frozenset({"-x", "-i", "--exclude", "--include"})
+# vim short options that take a value: a bundle like `-esc cmd` ends at `c`
+VIM_VALUE_LETTERS = frozenset("cuUiTtqwW")
 SQLITE_VALUE_OPTS = frozenset(
     {"-cmd", "-separator", "-nullvalue", "-newline", "-init", "-vfs", "-escape"}
 )
@@ -119,9 +122,30 @@ def tar_targets(c: Call) -> list[Target]:
     return out
 
 
+def zip_operands(args: Sequence[str]) -> list[str]:
+    """Operands of zip; -x / -i take pattern lists up to the next option."""
+    out: list[str] = []
+    k, only, listing = 0, False, False
+    while k < len(args):
+        a = args[k]
+        if only:
+            out.append(a)
+        elif a == "--":
+            only = True
+        elif a in ZIP_LIST_OPTS:
+            listing = True
+        elif a.startswith("-") and a != "-":
+            listing = False
+            k += 1 if a in ZIP_VALUE_OPTS else 0
+        elif not listing:
+            out.append(a)
+        k += 1
+    return out
+
+
 def zip_targets(c: Call) -> list[Target]:
     """The archive zip writes; with -m / --move the files it removes too."""
-    ops = operands(c.args, ZIP_VALUE_OPTS)
+    ops = zip_operands(c.args)
     out = targets(ops[:1] + option_values(c.args, "-O", "--output-file"), c.bases)
     if "m" in short_flags(c.args) or "--move" in c.args:
         out += targets(ops[1:], c.bases, ancestor=True)
@@ -182,8 +206,9 @@ def sqlite_targets(c: Call) -> list[Target]:
 
 
 def editor_targets(c: Call) -> list[Target]:
-    """Paths in commands given to vim / ex with -c, --cmd or +cmd."""
-    cmds = option_values(c.args, "-c", "--cmd")
+    """Paths in commands given to vim / ex with -c (also in `-esc`), --cmd or +cmd."""
+    cmds = short_values(c.args, "c", VIM_VALUE_LETTERS)
+    cmds += option_values(c.args, "", "--cmd")
     cmds += [a[1:] for a in c.args if a.startswith("+")]
     return fragments(cmds, c.bases)
 
