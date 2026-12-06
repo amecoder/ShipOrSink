@@ -40,7 +40,8 @@ mk_transcript "$R/report.jsonl" "$REPORT"
 mk_transcript "$R/ask.jsonl" "$ASK"
 
 GATE_ENV=(env CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_OPTION_RESTATE_GATE=true
-          CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= "CLAUDE_PLUGIN_DATA=$R/data")
+          CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= "CLAUDE_PLUGIN_DATA=$R/data"
+          "CLAUDE_PLUGIN_ROOT=$PLUGIN")
 OUT="" RC=0
 # prompt <session> <prompt text> [transcript] [extra env assignment...]
 prompt() {
@@ -696,5 +697,97 @@ pytest -xc a.ini
 pytest -vo x=y
 PYTEST_ADDOPTS=-pevil pytest
 EOF
+
+echo "[E3] 0.4.5: sos 의 test-diff-check.py·mypy·동결된 done.sh 는 통과하고, 가짜 경로·쓰기 옵션·바뀐 done.sh 는 막힌다"
+prompt e3 "수정해 줘"
+TDC="$PLUGIN/scripts/test-diff-check.py"
+mkdir -p "$R/fake/scripts" && cp "$TDC" "$R/fake/scripts/test-diff-check.py"
+ln -s "$TDC" "$R/tdc-link.py"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3 pass "$c"; done <<EOF
+python3 $TDC main
+python $TDC origin/main
+python3 $R/tdc-link.py main
+mypy
+mypy --strict src
+mypy --strict --python-version 3.12 plugins/sos/hooks/a.py
+mypy --cache-dir=/dev/null src
+mypy --cache-dir /dev/null src
+python -m mypy --strict src
+python3 -m mypy src
+.venv/bin/mypy src
+/opt/py/bin/mypy --strict .
+.venv/bin/python -m mypy src
+uv run --frozen mypy src
+uv run --no-sync mypy --strict src
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3 deny "$c"; done <<EOF
+python3 $R/fake/scripts/test-diff-check.py main
+python3 $TDC
+python3 $TDC main extra
+python3 $TDC --output=tests/x
+python3 -I $TDC main
+bash $TDC main
+mypy --install-types src
+mypy --install-types --non-interactive src
+mypy --install-typ src
+mypy --config-file=evil.ini src
+mypy --config-file evil.ini src
+mypy --junit-xml=tests/test_a.py src
+mypy --junit-xml out.xml src
+mypy --cache-dir=tests src
+mypy --cache-dir tests src
+mypy --cache-dir
+mypy --html-report out src
+mypy --html-rep out src
+mypy --txt-report=out src
+mypy --xml-report out src
+mypy --linecount-report out src
+mypy --any-exprs-report out src
+mypy --cobertura-xml-report out src
+mypy --lineprecision-report out src
+mypy --linecoverage-report out src
+mypy --memory-xml-report out src
+mypy --xslt-html-report out src
+mypy --xslt-txt-report out src
+mypy --python-executable ./evil src
+mypy --cache-map a.py a.meta.json tests/test_a.py
+mypy @args.txt
+dmypy run -- src
+dmypy start
+python -m mypy --install-types src
+python -I -m mypy src
+python -m mypy.stubgen src
+uv run mypy src
+uv run --frozen --with evil mypy src
+.venv/bin/mypy --config-file x.ini src
+EOF
+
+# done.sh in the quick location: <git dir>/sos/done/<branch with / and % encoded>/done.sh
+REPO="$R/repo"
+git init -q -b feat/a%b/c "$REPO"
+DD="$REPO/.git/sos/done/feat%2Fa%25b%2Fc"
+mkdir -p "$DD" "$REPO/other" "$REPO/.git/sos/done/main"
+printf '#!/usr/bin/env bash\necho DONE 1/1\n' >"$DD/done.sh"
+for f in "$DD/done.sh.frozen" "$REPO/other/done.sh" "$REPO/other/done.sh.frozen" \
+         "$REPO/.git/sos/done/main/done.sh" "$REPO/.git/sos/done/main/done.sh.frozen"; do
+  cp "$DD/done.sh" "$f"
+done
+pushd "$REPO" >/dev/null || exit 99
+expect_bash e3 pass "bash $DD/done.sh"
+expect_bash e3 pass "bash .git/sos/done/feat%2Fa%25b%2Fc/done.sh"
+expect_bash e3 deny "bash $DD/done.sh -x"
+expect_bash e3 deny "bash -x $DD/done.sh"
+expect_bash e3 deny "sh $DD/done.sh"
+expect_bash e3 deny "bash other/done.sh"
+expect_bash e3 deny "bash .git/sos/done/main/done.sh"
+printf 'echo extra\n' >>"$DD/done.sh"
+expect_bash e3 deny "bash $DD/done.sh"
+cp "$DD/done.sh" "$DD/done.sh.frozen"
+expect_bash e3 pass "bash $DD/done.sh"
+rm "$DD/done.sh.frozen"
+expect_bash e3 deny "bash $DD/done.sh"
+cp "$DD/done.sh" "$DD/done.sh.frozen"
+popd >/dev/null || exit 99
+expect_bash e3 deny "bash $DD/done.sh"
 
 summary

@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from restate_runs import APPLY_SCRIPT, apply_reads, pytest_reads  # noqa: E402
+from restate_runs import APPLY_SCRIPT, apply_reads, runs_only  # noqa: E402
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 UNSAFE = re.compile(r"[^\w.-]")
@@ -667,7 +667,7 @@ def reads_only(argv: list[str]) -> bool:
         return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
     if cmd == "bash" and args[:1] and APPLY_SCRIPT.search(args[0]):
         return apply_reads(args[1:])
-    if pytest_reads(argv):
+    if runs_only(argv):
         return True
     if cmd in ("bash", "python3"):
         suffix = ".sh" if cmd == "bash" else ".py"
