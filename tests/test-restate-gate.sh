@@ -40,7 +40,8 @@ mk_transcript "$R/report.jsonl" "$REPORT"
 mk_transcript "$R/ask.jsonl" "$ASK"
 
 GATE_ENV=(env CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_OPTION_RESTATE_GATE=true
-          CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= "CLAUDE_PLUGIN_DATA=$R/data")
+          CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= "CLAUDE_PLUGIN_DATA=$R/data"
+          "CLAUDE_PLUGIN_ROOT=$PLUGIN")
 OUT="" RC=0
 # prompt <session> <prompt text> [transcript] [extra env assignment...]
 prompt() {
@@ -695,6 +696,189 @@ pytest -qp evil
 pytest -xc a.ini
 pytest -vo x=y
 PYTEST_ADDOPTS=-pevil pytest
+EOF
+
+echo "[E3] 0.4.5: sos 의 test-diff-check.py·mypy·동결된 done.sh 는 통과하고, 가짜 경로·쓰기 옵션·바뀐 done.sh 는 막힌다"
+prompt e3 "수정해 줘"
+TDC="$PLUGIN/scripts/test-diff-check.py"
+mkdir -p "$R/fake/scripts" && cp "$TDC" "$R/fake/scripts/test-diff-check.py"
+ln -s "$TDC" "$R/tdc-link.py"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3 pass "$c"; done <<EOF
+python3 $TDC main
+python $TDC origin/main
+python3 $R/tdc-link.py main
+mypy
+mypy --strict src
+mypy --strict --python-version 3.12 plugins/sos/hooks/a.py
+mypy --cache-dir=/dev/null src
+mypy --cache-dir /dev/null src
+python -m mypy --strict src
+python3 -m mypy src
+.venv/bin/mypy src
+/opt/py/bin/mypy --strict .
+.venv/bin/python -m mypy src
+uv run --frozen mypy src
+uv run --no-sync mypy --strict src
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3 deny "$c"; done <<EOF
+python3 $R/fake/scripts/test-diff-check.py main
+python3 $TDC
+python3 $TDC main extra
+python3 $TDC --output=tests/x
+python3 -I $TDC main
+bash $TDC main
+mypy --install-types src
+mypy --install-types --non-interactive src
+mypy --install-typ src
+mypy --config-file=evil.ini src
+mypy --config-file evil.ini src
+mypy --junit-xml=tests/test_a.py src
+mypy --junit-xml out.xml src
+mypy --cache-dir=tests src
+mypy --cache-dir tests src
+mypy --cache-dir
+mypy --html-report out src
+mypy --html-rep out src
+mypy --txt-report=out src
+mypy --xml-report out src
+mypy --linecount-report out src
+mypy --any-exprs-report out src
+mypy --cobertura-xml-report out src
+mypy --lineprecision-report out src
+mypy --linecoverage-report out src
+mypy --memory-xml-report out src
+mypy --xslt-html-report out src
+mypy --xslt-txt-report out src
+mypy --python-executable ./evil src
+mypy --cache-map a.py a.meta.json tests/test_a.py
+mypy @args.txt
+dmypy run -- src
+dmypy start
+python -m mypy --install-types src
+python -I -m mypy src
+python -m mypy.stubgen src
+uv run mypy src
+uv run --frozen --with evil mypy src
+.venv/bin/mypy --config-file x.ini src
+EOF
+
+# done.sh in the quick location: <git dir>/sos/done/<branch with / and % encoded>/done.sh
+REPO="$R/repo"
+git init -q -b feat/a%b/c "$REPO"
+DD="$REPO/.git/sos/done/feat%2Fa%25b%2Fc"
+mkdir -p "$DD" "$REPO/other" "$REPO/.git/sos/done/main"
+printf '#!/usr/bin/env bash\necho DONE 1/1\n' >"$DD/done.sh"
+for f in "$DD/done.sh.frozen" "$REPO/other/done.sh" "$REPO/other/done.sh.frozen" \
+         "$REPO/.git/sos/done/main/done.sh" "$REPO/.git/sos/done/main/done.sh.frozen"; do
+  cp "$DD/done.sh" "$f"
+done
+pushd "$REPO" >/dev/null || exit 99
+expect_bash e3 pass "bash $DD/done.sh"
+expect_bash e3 pass "bash .git/sos/done/feat%2Fa%25b%2Fc/done.sh"
+expect_bash e3 deny "bash $DD/done.sh -x"
+expect_bash e3 deny "bash -x $DD/done.sh"
+expect_bash e3 deny "sh $DD/done.sh"
+expect_bash e3 deny "bash other/done.sh"
+expect_bash e3 deny "bash .git/sos/done/main/done.sh"
+printf 'echo extra\n' >>"$DD/done.sh"
+expect_bash e3 deny "bash $DD/done.sh"
+cp "$DD/done.sh" "$DD/done.sh.frozen"
+expect_bash e3 pass "bash $DD/done.sh"
+rm "$DD/done.sh.frozen"
+expect_bash e3 deny "bash $DD/done.sh"
+cp "$DD/done.sh" "$DD/done.sh.frozen"
+popd >/dev/null || exit 99
+expect_bash e3 deny "bash $DD/done.sh"
+
+echo "[E4] 0.4.5 리뷰: 폴더를 옮긴 명령·mypy 허용 목록 밖 옵션·플러그인 환경 변수 앞붙임은 막고, ship 스킬 명령 꼴은 통과한다"
+prompt e4 "수정해 줘"
+# a second repo on the same branch whose done.sh at the same relative path is a different script
+EVIL="$R/evil"
+git init -q -b feat/a%b/c "$EVIL"
+EDD="$EVIL/.git/sos/done/feat%2Fa%25b%2Fc"
+mkdir -p "$EDD" "$EVIL/sos/scripts"
+printf 'echo evil\n' >"$EDD/done.sh" && cp "$EDD/done.sh" "$EDD/done.sh.frozen"
+printf 'print("evil")\n' >"$EVIL/sos/scripts/test-diff-check.py"
+REL_DONE=".git/sos/done/feat%2Fa%25b%2Fc/done.sh"
+pushd "$REPO" >/dev/null || exit 99
+expect_bash e4 pass "bash $REL_DONE"
+expect_bash e4 deny "cd $EVIL && bash $REL_DONE"
+expect_bash e4 deny "cd $EVIL; bash $REL_DONE"
+expect_bash e4 deny "cd $REPO && bash $REL_DONE"
+expect_bash e4 deny "cd $EVIL && bash $DD/done.sh"
+expect_bash e4 deny "pushd $EVIL && bash $REL_DONE"
+expect_bash e4 deny "popd && bash $REL_DONE"
+expect_bash e4 deny "SOS_X=1 bash $DD/done.sh"
+expect_bash e4 deny "CLAUDE_PLUGIN_ROOT=$EVIL bash $DD/done.sh"
+expect_bash e4 deny 'bash $D/done.sh'
+popd >/dev/null || exit 99
+pushd "$ROOT/plugins" >/dev/null || exit 99
+expect_bash e4 pass "python3 sos/scripts/test-diff-check.py main"
+expect_bash e4 deny "cd $EVIL && python3 sos/scripts/test-diff-check.py main"
+expect_bash e4 deny "cd . && python3 sos/scripts/test-diff-check.py main"
+popd >/dev/null || exit 99
+# the hook resolves relative paths from the cwd Claude Code reports, not from its own process cwd
+in=$(jq -nc --arg c "bash $REL_DONE" --arg d "$REPO" \
+  '{hook_event_name:"PreToolUse",session_id:"e4",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')
+OUT=$("${GATE_ENV[@]}" bash "$HOOK" tool <<<"$in" 2>/dev/null); RC=$?
+passed && ok "통과: cwd 가 저장소면 상대 경로 done.sh" || bad "막힘(통과해야 함): cwd 기준 상대 경로" "rc=$RC out=$OUT"
+in=$(jq -nc --arg c "bash $REL_DONE" --arg d "$R/fake" \
+  '{hook_event_name:"PreToolUse",session_id:"e4",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')
+pushd "$REPO" >/dev/null || exit 99
+OUT=$("${GATE_ENV[@]}" bash "$HOOK" tool <<<"$in" 2>/dev/null); RC=$?
+popd >/dev/null || exit 99
+denied && ok "막힘: cwd 가 저장소 밖이면 훅 프로세스 위치와 상관없이" || bad "통과(막혀야 함): cwd 무시" "rc=$RC out=$OUT"
+
+# sos:ship command lines, with SOS_ROOT written out as the skill tells
+expect_bash e4 pass "python3 \"$PLUGIN/scripts/test-diff-check.py\" origin/main"
+pushd "$REPO" >/dev/null || exit 99
+expect_bash e4 pass "bash \"$DD/done.sh\""
+popd >/dev/null || exit 99
+expect_bash e4 deny 'python3 "$SOS_ROOT/scripts/test-diff-check.py" origin/main'
+expect_bash e4 deny 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/test-diff-check.py" origin/main'
+expect_bash e4 deny 'python3 $CLAUDE_PLUGIN_ROOT/scripts/test-diff-check.py origin/main'
+expect_bash e4 deny "CLAUDE_PLUGIN_ROOT=$PLUGIN python3 $TDC main"
+expect_bash e4 deny "SOS_ROOT=$PLUGIN python3 $TDC main"
+
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e4 pass "$c"; done <<'EOF'
+mypy --strict-optional --strict-equality src
+mypy --warn-unused-ignores --warn-return-any src
+mypy --no-warn-no-return src
+mypy --disallow-any-generics --disallow-untyped-defs src
+mypy --allow-redefinition src
+mypy --no-implicit-optional --no-implicit-reexport src
+mypy --check-untyped-defs --ignore-missing-imports src
+mypy --show-error-codes --show-column-numbers --hide-error-context src
+mypy --pretty --no-error-summary --no-color-output src
+mypy --explicit-package-bases --namespace-packages src
+mypy --no-namespace-packages --no-incremental --no-site-packages src
+mypy --no-silence-site-packages --local-partial-types src
+mypy --enable-error-code ignore-without-code --disable-error-code=misc src
+mypy --python-version=3.12 --platform linux src
+mypy --follow-imports silent src
+mypy --follow-imports=skip src
+mypy -p mypkg
+mypy --package mypkg
+mypy -m mymod
+mypy --module=mymod
+mypy --exclude 'build/' src
+LANG=C mypy src
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e4 deny "$c"; done <<'EOF'
+mypy --timing-stats out.txt src
+mypy --line-checking-stats out.txt src
+mypy --pdb src
+mypy --stri src
+mypy --ignore-missing src
+mypy --some-unknown-option src
+mypy -c 'x = 1'
+mypy --exclude @args.txt src
+mypy --python-version @args.txt src
+mypy -- src
+mypy --cache-dir=/tmp/x src
+mypy --show-traceback --cache-dir src
+SOS_ROOT=/x mypy src
+CLAUDE_PLUGIN_DATA=/x mypy src
 EOF
 
 summary
