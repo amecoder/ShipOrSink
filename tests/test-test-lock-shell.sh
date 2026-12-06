@@ -929,9 +929,9 @@ git reset HEAD~1
 git reset --mixed HEAD~1
 EOF
 GUIDE_RESET="$(bash_in "$R" "git reset --hard HEAD~1" | python3 "$HOOK" 2>&1 >/dev/null)"
-expect "R: reset --hard <rev> names git revert" 0 "$([[ "$GUIDE_RESET" == *"git revert"* ]]; echo $?)"
+expect "R: reset --hard <rev> names git revert" 0 "$([[ "$GUIDE_RESET" == *"git revert"* ]] && echo 0 || echo 1)"
 GUIDE_CLEAN="$(bash_in "$R" "git clean -fd" | python3 "$HOOK" 2>&1 >/dev/null)"
-expect "R: git clean asks for a path outside the locked tests" 0 "$([[ "$GUIDE_CLEAN" == *"git clean -fd src"* ]]; echo $?)"
+expect "R: git clean asks for a path outside the locked tests" 0 "$([[ "$GUIDE_CLEAN" == *"git clean -fd src"* ]] && echo 0 || echo 1)"
 
 echo "T41 (0.4.5) git forms that stay open: the commit diff shows them"
 check 0 "$R" <<'EOF'
