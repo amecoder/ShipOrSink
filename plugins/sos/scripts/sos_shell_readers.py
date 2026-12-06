@@ -2,12 +2,13 @@ from __future__ import annotations
 
 # Readers for single commands, used by sos_shell.command_targets.
 #
-# Removal and moves (rm -r, rmdir, mv, find actions, rsync, git rm/mv) mark
-# their operands as ancestors; copies into a directory name the file they
-# create there. Archive extraction marks the directory it extracts into.
-# Patches are read for the paths they touch (sos_shell_patch). Interpreter
-# code (python -c, node -e, perl -e, ruby -e, or a here-doc fed to them)
-# counts every path-like fragment as a target.
+# Removal and moves (rm -r, rmdir, mv, find actions, rsync) mark their
+# operands as ancestors; copies into a directory name the file they create
+# there. Archive extraction marks the directory it extracts into. Patches are
+# read for the paths they touch (sos_shell_patch), git commands by
+# sos_shell_git, and writers named by position or inside sed / awk programs
+# by sos_shell_writers. Interpreter code (python -c, node -e, perl -e, ruby
+# -e, or a here-doc fed to them) counts every path-like fragment as a target.
 
 import shlex
 from collections.abc import Sequence
@@ -20,12 +21,11 @@ from sos_shell_cmds import (
     FIND_ACTIONS,
     FIND_EXEC,
     FIND_FILE_OUT,
-    FRAGMENT_RE,
-    GIT_VALUE_OPTS,
     GLOB_CHARS,
     INPLACE_BUNDLE_RE,
     INPLACE_TOOLS,
     INTERP_RE,
+    fragments,
     OUTPUT_OPTS,
     READONLY_WORDS,
     SEGMENT_MUTATING,
@@ -44,9 +44,12 @@ from sos_shell_cmds import (
     short_flags,
     targets,
 )
-from sos_shell_patch import git_patch_targets, patch_targets
+from sos_shell_git import git_targets
+from sos_shell_patch import patch_targets
+from sos_shell_writers import writer_targets
 
-SAME_REVS = frozenset({"HEAD", "@"})
+READONLY_DB = frozenset({"-readonly", "--readonly"})  # sqlite3 opens without writing
+
 # interpreter options that take the next token as their value
 INTERP_VALUE_OPTS = {
     "python": frozenset({"-W", "-X", "--check-hash-based-pycs"}),
@@ -193,61 +196,6 @@ def find_targets(c: Call) -> list[Target]:
     return out + targets(find_starts(c.args), c.bases, ancestor=True)
 
 
-def git_sub_index(args: Sequence[str]) -> int | None:
-    """Index of the git subcommand in `args`."""
-    k = 0
-    while k < len(args):
-        a = args[k]
-        if not a.startswith("-"):
-            return k
-        k += 2 if a in GIT_VALUE_OPTS else 1
-    return None
-
-
-def pathspec_targets(specs: Sequence[str], c: Call) -> list[Target]:
-    """Pathspecs as ancestors; glob or `:` magic pathspecs reach the whole repo."""
-    out: list[Target] = []
-    for s in specs:
-        if s.startswith(":") or GLOB_CHARS & set(s):
-            out.append(Target(c.fallback[-1], ancestor=True))
-        else:
-            out += targets([s], c.bases, ancestor=True)
-    return out
-
-
-def git_restore_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
-    """`git checkout <rev> -- <paths>` and `git restore --source`: old content back."""
-    if sub == "checkout":
-        if "--" not in rest:
-            return []
-        k = list(rest).index("--")
-        revs = [a for a in rest[:k] if not a.startswith("-")]
-        if not revs or set(revs) <= SAME_REVS:
-            return []  # from the index or HEAD: locked tests are unchanged there
-        return pathspec_targets(rest[k + 1 :], c)
-    sources = option_values(rest, "-s", "--source")
-    if not sources or set(sources) <= SAME_REVS:
-        return []
-    return pathspec_targets(operands(rest, frozenset({"-s", "--source"})), c)
-
-
-def git_targets(c: Call) -> list[Target]:
-    """git rm / mv (ancestors), checkout / restore from a revision, apply / am."""
-    i = git_sub_index(c.args)
-    if i is None:
-        return []
-    sub, rest = c.args[i], c.args[i + 1 :]
-    if sub in ("rm", "mv"):
-        ops = operands(rest)
-        ops = ops[:-1] if sub == "mv" and len(ops) > 1 else ops
-        return targets(ops, c.bases, ancestor=True)
-    if sub in ("checkout", "restore"):
-        return git_restore_targets(sub, rest, c)
-    if sub in ("apply", "am"):
-        return git_patch_targets(sub, rest, c)
-    return []
-
-
 def archive_targets(c: Call) -> list[Target]:
     """Directory an archive is extracted into (tar x, unzip, 7z x, cpio -i/-p)."""
     # `-dtests`, `-Csub`, `-Ddir`: a glued value is not a bundle of flags
@@ -311,12 +259,6 @@ def has_code_flag(kind: str, args: Sequence[str]) -> bool:
     return False
 
 
-def fragments(tokens: Sequence[str], bases: Sequence[Path]) -> list[Target]:
-    """Every path-like fragment of `tokens` as a target."""
-    frags = [f for t in tokens for f in FRAGMENT_RE.findall(t)]
-    return targets(dict.fromkeys(frags), bases)
-
-
 def interp_targets(c: Call) -> list[Target]:
     """Fragments of inline interpreter code (and its arguments)."""
     m = INTERP_RE.match(c.name)
@@ -334,8 +276,7 @@ def interp_targets(c: Call) -> list[Target]:
 def output_targets(c: Call) -> list[Target]:
     """Files named by output options (sort -o, curl -o, wget -O, dd of=)."""
     names = [a[3:] for a in c.args if c.name == "dd" and a.startswith("of=")]
-    if c.name in OUTPUT_OPTS:
-        short, long = OUTPUT_OPTS[c.name]
+    for short, long in OUTPUT_OPTS.get(c.name, ()):
         names += option_values(c.args, short, long)
     return targets(names, c.bases)
 
@@ -343,7 +284,8 @@ def output_targets(c: Call) -> list[Target]:
 def segment_targets(c: Call) -> list[Target]:
     """Targets of a simple command beyond the redirects and the coarse word list."""
     out = output_targets(c)
-    if c.name in SEGMENT_MUTATING:
+    readonly_db = c.name == "sqlite3" and READONLY_DB & set(c.args)
+    if c.name in SEGMENT_MUTATING and not readonly_db:
         out += targets(c.args, c.bases)
     if c.name in INPLACE_TOOLS and any(INPLACE_BUNDLE_RE.match(a) for a in c.args):
         out += targets(c.args, c.bases)
@@ -359,4 +301,4 @@ def segment_targets(c: Call) -> list[Target]:
         out += patch_targets(c)
     elif c.name in TAR_WORDS | SEVEN_ZIP | {"unzip", "cpio"}:
         out += archive_targets(c)
-    return out + interp_targets(c)
+    return out + writer_targets(c) + interp_targets(c)

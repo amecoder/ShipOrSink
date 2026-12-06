@@ -237,30 +237,33 @@ def check_file_tool(tool: str, inp: dict[str, Any], cwd: Path, repos: Repos) -> 
 
 
 def check_shell_target(t: Target, repos: Repos, home: Repo | None) -> None:
+    def deny(msg: str) -> None:
+        block(f"{msg} {t.hint}" if t.hint else msg)
+
     if t.source:
         return  # a file the command only reads (sos_shell flags it when also written)
     if t.ancestor and home is not None and home.root.is_relative_to(t.path):
         if t.path != home.root:
-            block(f"{t.path} 는 잠긴 테스트가 있는 저장소를 품고 있어 지울 수 없어.")
+            deny(f"{t.path} 는 잠긴 테스트가 있는 저장소를 품고 있어 지울 수 없어.")
     repo = repos.of(t.path)
     rel = repo.rel(t.path) if repo else None
     if repo is None or rel is None:
         return
     shown = where(repo, rel, home)
     if t.unknown:
-        block(
+        deny(
             f"이 명령이 {shown} 아래에서 바꿀 파일을 알 수 없어. 테스트가 잠겨 있으니 "
             "패치는 파일로 저장해 `patch -i <파일>` 처럼 넘기고, 푸는 폴더는 글자로 적어."
         )
     if rel == LEDGER_REL:
-        block(
+        deny(
             "TEST-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해."
         )
     if repo.locked(rel) if not t.file_only else repo.locked_file(rel):
-        block(f"{shown} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
+        deny(f"{shown} 는 잠긴 테스트라 셸 명령으로 바꿀 수 없어.")
     reason = repo.holds_locked(rel, t.glob) if t.ancestor else None
     if reason:
-        block(
+        deny(
             f"{shown} 를 통째로 지우거나 옮기거나 그 안에 풀면 {reason} 까지 바뀌어. 잠긴 동안은 안 돼."
         )
 

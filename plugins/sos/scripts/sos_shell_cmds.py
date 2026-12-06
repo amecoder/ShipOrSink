@@ -58,13 +58,33 @@ INPLACE_BUNDLE_RE = re.compile(r"^(?:--in-place|-[A-Za-z]*i)")
 SEGMENT_MUTATING = frozenset(
     {"rsync", "ln", "chmod", "chown", "touch", "rmdir", "sponge"}
     | {"gunzip", "unxz", "bunzip2", "gzip", "bzip2", "xz", "zstd", "unzstd"}
+    | {"mkfifo", "mknod", "fallocate", "mktemp", "rename", "prename"}
+    | {"ed", "ex", "vi", "vim", "nvim", "zip", "sqlite3"}
 )
-# options whose value is a file the command writes: (command, option)
-OUTPUT_OPTS = {
-    "sort": ("-o", "--output"),
-    "curl": ("-o", "--output"),
-    "wget": ("-O", "--output-document"),
-    "patch": ("-o", "--output"),
+# options whose value is a file or directory the command writes:
+# command -> ((short, long), ...); "" when the option has no such spelling
+OUTPUT_OPTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "sort": (("-o", "--output"),),
+    "shuf": (("-o", "--output"),),
+    "curl": (
+        ("-o", "--output"),
+        ("-D", "--dump-header"),
+        ("-c", "--cookie-jar"),
+        ("", "--output-dir"),
+        ("", "--trace"),
+        ("", "--trace-ascii"),
+        ("", "--stderr"),
+        ("", "--etag-save"),
+    ),
+    "wget": (
+        ("-O", "--output-document"),
+        ("-P", "--directory-prefix"),
+        ("-o", "--output-file"),
+        ("-a", "--append-output"),
+    ),
+    "patch": (("-o", "--output"),),
+    "csplit": (("-f", "--prefix"),),
+    "mktemp": (("-p", "--tmpdir"),),
 }
 COPY_WORDS = frozenset({"cp", "mv", "install", "ln"})
 COPY_VALUE_OPTS = frozenset(
@@ -94,6 +114,7 @@ class Target:
     source: bool = False  # a file the command reads to decide (a patch file)
     file_only: bool = False  # 0.4.2 rule: judge as a file, not as a locked dir name
     glob: str = ""  # with `ancestor`: only files below matching this pattern count
+    hint: str = ""  # what to do instead, added to the hook's message
 
 
 @dataclass(frozen=True)
@@ -191,6 +212,12 @@ def targets(
     return out
 
 
+def fragments(tokens: Sequence[str], bases: Sequence[Path]) -> list[Target]:
+    """Every path-like fragment of `tokens` as a target."""
+    frags = [f for t in tokens for f in FRAGMENT_RE.findall(t)]
+    return targets(dict.fromkeys(frags), bases)
+
+
 def unknown(bases: Sequence[Path]) -> list[Target]:
     """Targets saying the command changes files under `bases` that cannot be named."""
     return [Target(b, unknown=True) for b in bases]
@@ -230,9 +257,14 @@ def option_values(args: Sequence[str], short: str, long: str = "") -> list[str]:
     out: list[str] = []
     for k, a in enumerate(args):
         nxt = args[k + 1] if k + 1 < len(args) else ""
-        if a == short or (long and a == long):
+        if (short and a == short) or (long and a == long):
             out.append(nxt)
-        elif a.startswith(short) and len(a) > len(short) and not a.startswith("--"):
+        elif (
+            short
+            and a.startswith(short)
+            and len(a) > len(short)
+            and not a.startswith("--")
+        ):
             out.append(a[len(short) :])
         elif long and a.startswith(long + "="):
             out.append(a[len(long) + 1 :])

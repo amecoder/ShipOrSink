@@ -852,5 +852,236 @@ EOF
 e5 blocked 2 "xargs touch <<EOF${NL}tests/new.py${NL}EOF"
 e5 blocked 2 "cat <<EOF | xargs chmod +x${NL}tests/test_auth.py${NL}EOF"
 
+
+echo "T40 (0.4.5) git forms that bring old content back or write outside the commit"
+check 2 "$R" <<'EOF'
+git checkout HEAD~1 -- tests
+git checkout HEAD~1 -- tests/test_auth.py
+git restore --source=HEAD~1 tests
+git restore --source HEAD~1 tests/test_auth.py
+git restore -sHEAD~1 tests
+git restore -s HEAD~1 -- tests
+git checkout HEAD~1 tests
+git checkout HEAD~1 .
+git checkout main tests/test_auth.py
+git checkout abc123 sub/tests/x.test.js
+git reset --hard HEAD~1
+git reset --merge HEAD~1
+git reset --keep origin/main
+git reset -q --hard main
+git -C src reset --hard HEAD~2
+git clean -fd
+git clean -f
+git clean -fdx
+git clean -xdf .
+git clean -f tests
+git clean -fd -- tests/
+git clean --force sub
+git clean -fd -e '*.log'
+git -C tests clean -fd
+git read-tree -u -m HEAD~1
+git read-tree -mu HEAD
+git read-tree --reset -u HEAD
+git worktree add tests/wt
+git worktree add -b x tests/wt2
+git archive -o tests/x.tar HEAD
+git archive --output=tests/x.tar HEAD
+git archive --output tests/x.tar HEAD
+git format-patch -o tests -1
+git format-patch --output-directory=tests/p -1
+git format-patch --output-directory tests -1
+git bundle create tests/x.bundle HEAD
+EOF
+check 2 "$R/sub" <<'EOF'
+git clean -fd
+git clean -f .
+EOF
+check 2 "$R/tests" <<'EOF'
+git clean -fd
+EOF
+check 0 "$R" <<'EOF'
+git checkout HEAD~1 sub/src
+git checkout main src/app.py
+git checkout HEAD~1 -- sub/src
+git restore --source=HEAD~1 sub/src
+git restore -sHEAD~1 src/app.py
+git clean -n
+git clean -nd
+git clean -fdn
+git clean -fd --dry-run
+git clean -fd sub/src
+git clean -f -- sub/src/
+git clean -fdx -e .env sub/src
+git -C sub/src clean -fd
+git read-tree HEAD
+git read-tree -m HEAD~1
+git worktree add @O@/wt
+git worktree add -b feat/x @O@/wt2
+git worktree list
+git archive -o @O@/x.tar HEAD
+git archive HEAD > @O@/x.tar
+git format-patch -o @O@ -1
+git format-patch -1 --stdout > @O@/x.patch
+git bundle create @O@/x.bundle HEAD
+git bundle verify @O@/x.bundle
+git reset --soft HEAD~1
+git reset HEAD~1
+git reset --mixed HEAD~1
+EOF
+GUIDE_RESET="$(bash_in "$R" "git reset --hard HEAD~1" | python3 "$HOOK" 2>&1 >/dev/null)"
+expect "R: reset --hard <rev> names git revert" 0 "$([[ "$GUIDE_RESET" == *"git revert"* ]]; echo $?)"
+GUIDE_CLEAN="$(bash_in "$R" "git clean -fd" | python3 "$HOOK" 2>&1 >/dev/null)"
+expect "R: git clean asks for a path outside the locked tests" 0 "$([[ "$GUIDE_CLEAN" == *"git clean -fd src"* ]]; echo $?)"
+
+echo "T41 (0.4.5) git forms that stay open: the commit diff shows them"
+check 0 "$R" <<'EOF'
+git checkout .
+git checkout -- .
+git checkout HEAD .
+git checkout -- src/app.py
+git restore src/app.py
+git restore .
+git reset --hard
+git reset --hard HEAD
+git reset --hard @
+git reset --merge
+git reset HEAD~1 -- tests
+git reset -- tests/test_auth.py
+git reset -q HEAD -- tests
+git stash
+git stash -u
+git stash push -m wip
+git stash pop
+git stash apply
+git stash drop
+git merge feature
+git merge --no-ff feature
+git pull
+git pull --rebase origin main
+git rebase main
+git rebase -i HEAD~3
+git cherry-pick abc123
+git revert abc123
+git revert --no-edit HEAD
+git switch feature
+git switch -c feat/y
+git checkout feature
+git checkout -b feat/x
+git checkout -b feat/x origin/main
+git checkout -B feat/x main
+git checkout --track origin/x
+EOF
+
+echo "T42 (0.4.5) more writers outside git: output options, mutating words, positions"
+check 2 "$R" <<'EOF'
+shuf -o tests/test_auth.py src/app.py
+shuf --output=tests/x src/app.py
+curl -D tests/h.txt https://example.invalid
+curl --dump-header tests/h.txt https://example.invalid
+curl -c tests/c.txt https://example.invalid
+curl --cookie-jar tests/c.txt https://example.invalid
+curl --output-dir tests -O https://example.invalid/x
+curl --trace tests/t.txt https://example.invalid
+curl --trace-ascii tests/t.txt https://example.invalid
+curl --stderr tests/e.txt https://example.invalid
+curl --etag-save tests/e.txt https://example.invalid
+wget -P tests https://example.invalid/x
+wget --directory-prefix=tests https://example.invalid/x
+wget -o tests/log https://example.invalid/x
+wget --output-file tests/log https://example.invalid/x
+wget -a tests/log https://example.invalid/x
+wget --append-output=tests/log https://example.invalid/x
+csplit -f tests/part src/app.py 1
+csplit --prefix=tests/part src/app.py 1
+mktemp -p tests
+mktemp --tmpdir=tests x.XXXX
+mktemp tests/x.XXXXXX
+tar -cf tests/a.tar src
+tar czf tests/a.tgz src
+tar -czf tests/a.tgz src
+tar -cftests/a.tar src
+tar --create --file=tests/a.tar src
+tar -rf tests/a.tar src/app.py
+tar -uf tests/a.tar src
+tar -Af tests/a.tar b.tar
+mkfifo tests/fifo
+mknod tests/n p
+fallocate -l 1M tests/big
+rename 's/a/b/' tests/test_auth.py
+prename 's/a/b/' tests/test_auth.py
+ed -s tests/test_auth.py
+ex -sc wq tests/test_auth.py
+vi tests/test_auth.py
+vim tests/test_auth.py
+nvim tests/test_auth.py
+zip tests/a.zip src/app.py
+sqlite3 tests/db.sqlite 'create table t(x)'
+uniq src/app.py tests/test_auth.py
+uniq -c src/app.py tests/out
+split -l 1 src/app.py tests/part_
+split src/app.py sub/tests/p
+7z a tests/a.7z src
+7za u tests/a.7z src
+7zz d tests/a.7z x
+7z rn tests/a.7z a b
+scp host:/x tests/test_auth.py
+scp -P 22 host:/x tests/
+sed -n 'w tests/out' src/app.py
+sed 's/a/b/w tests/out' src/app.py
+sed -e 's/a/b/' -e 'w tests/out' src/app.py
+gsed --expression='w tests/out' src/app.py
+awk '{print > "tests/out"}' src/app.py
+gawk 'BEGIN{system("rm tests/test_auth.py")}'
+mawk -F: '{print > "tests/o"}' src/app.py
+nawk -v x=1 '{print > "tests/o"}' src/app.py
+awk -i inplace '{print}' tests/test_auth.py
+gawk --include=inplace '{print}' tests/test_auth.py
+gawk -i inplace -v x=1 '{print}' tests/test_auth.py
+EOF
+check 0 "$R" <<'EOF'
+shuf -o @O@/x src/app.py
+shuf src/app.py
+curl -s https://example.invalid
+curl -sSL -o @O@/x https://example.invalid
+curl -D - https://example.invalid
+curl -c @O@/c https://example.invalid
+wget -q -P @O@ https://example.invalid/x
+wget -O - https://example.invalid
+csplit -f @O@/p src/app.py 1
+mktemp
+mktemp -d
+mktemp -p @O@
+tar czf @O@/a.tgz src
+tar -cf @O@/a.tar tests
+tar -tf @O@/a.tar
+tar czf @O@/a.tgz -C src .
+mkdir -p tests/__pycache__
+mkdir tests/new
+mkfifo @O@/f
+fallocate -l 1M @O@/big
+zip @O@/a.zip src/app.py
+sqlite3 -readonly tests/db.sqlite 'select 1'
+sqlite3 @O@/db 'select 1'
+uniq src/app.py
+uniq -c tests/test_auth.py @O@/out
+sort src/app.py | uniq
+split -l 1 src/app.py @O@/part_
+split -l 1 src/app.py
+7z a @O@/a.7z tests
+7z l @O@/a.7z
+scp tests/test_auth.py host:/x
+scp host:/x @O@/
+sed -n '1,10p' tests/test_auth.py
+sed -n 's/a/b/p' tests/test_auth.py
+sed 's/foo/bar/' src/app.py
+sed -e 's/a/b/' tests/test_auth.py > @O@/x
+grep x tests/test_auth.py | sed 's/x/y/'
+awk '{print $1}' tests/test_auth.py
+awk -F: '{print $2}' src/app.py
+awk '{print > "@O@/o"}' tests/test_auth.py
+gawk -i inplace '{print}' src/app.py
+awk 'NR==1' tests/test_auth.py src/app.py
+awk -f prog.awk tests/test_auth.py
+EOF
 rm -rf "$R" "$R2" "$O"
 summary
