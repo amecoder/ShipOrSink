@@ -157,4 +157,14 @@ run UserPromptSubmit "$W/high.jsonl" 20
 ctx | grep -q '/clear 는 직접 실행할 수 없다' && ok "HOME/.claude.json false → off message" || bad "claude.json false: out=$out"
 reset_settings
 
+echo "compaction: usage before a compact boundary is stale (review 2026-12-06)"
+cp "$W/high.jsonl" "$W/compact.jsonl"
+printf '{"type":"system","subtype":"compact_boundary"}\n{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"요약"}}\n' >>"$W/compact.jsonl"
+run UserPromptSubmit "$W/compact.jsonl" 20
+silent && ok "high usage before a compact boundary → no notice" || bad "compact: rc=$RC out=$out"
+mk_transcript "$W/after.jsonl" 150000
+cat "$W/compact.jsonl" "$W/after.jsonl" >"$W/compact2.jsonl"
+run UserPromptSubmit "$W/compact2.jsonl" 20
+has '컨텍스트 75%' && ok "a reply after the boundary counts again" || bad "after compact: out=$out"
+
 summary

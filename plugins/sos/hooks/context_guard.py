@@ -104,12 +104,25 @@ def last_usage(transcript: str) -> int | None:
         raw = fh.read().decode("utf-8", errors="ignore")
     for line in reversed(raw.splitlines()):
         try:
-            tokens = message_tokens(json.loads(line))
+            entry = json.loads(line)
         except ValueError:
             continue  # first line of the tail may be cut
+        if compacted(entry):
+            return None  # usage before a compaction is stale until the next reply
+        tokens = message_tokens(entry)
         if tokens is not None:
             return tokens
     return None
+
+
+def compacted(entry: Any) -> bool:
+    """True for the boundary or summary entry a compaction writes."""
+    if not isinstance(entry, dict):
+        return False
+    return (
+        entry.get("subtype") == "compact_boundary"
+        or entry.get("isCompactSummary") is True
+    )
 
 
 def marker_path(session_id: str) -> Path:
