@@ -42,13 +42,13 @@ from sos_shell_cmds import (
     operands,
     option_values,
     short_flags,
+    short_values,
     targets,
+    VALUE_LETTERS,
 )
 from sos_shell_git import git_targets
 from sos_shell_patch import patch_targets
 from sos_shell_writers import writer_targets
-
-READONLY_DB = frozenset({"-readonly", "--readonly"})  # sqlite3 opens without writing
 
 # interpreter options that take the next token as their value
 INTERP_VALUE_OPTS = {
@@ -276,16 +276,17 @@ def interp_targets(c: Call) -> list[Target]:
 def output_targets(c: Call) -> list[Target]:
     """Files named by output options (sort -o, curl -o, wget -O, dd of=)."""
     names = [a[3:] for a in c.args if c.name == "dd" and a.startswith("of=")]
+    letters = VALUE_LETTERS.get(c.name, frozenset())
     for short, long in OUTPUT_OPTS.get(c.name, ()):
-        names += option_values(c.args, short, long)
+        names += short_values(c.args, short[1:], letters) if short else []
+        names += option_values(c.args, "", long)
     return targets(names, c.bases)
 
 
 def segment_targets(c: Call) -> list[Target]:
     """Targets of a simple command beyond the redirects and the coarse word list."""
     out = output_targets(c)
-    readonly_db = c.name == "sqlite3" and READONLY_DB & set(c.args)
-    if c.name in SEGMENT_MUTATING and not readonly_db:
+    if c.name in SEGMENT_MUTATING:
         out += targets(c.args, c.bases)
     if c.name in INPLACE_TOOLS and any(INPLACE_BUNDLE_RE.match(a) for a in c.args):
         out += targets(c.args, c.bases)

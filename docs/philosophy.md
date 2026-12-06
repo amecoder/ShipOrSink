@@ -155,6 +155,7 @@ PR 전에는 전체 회귀 테스트가 통과하고 미승인 ledger 행이 없
 - 인터프리터가 입력으로 받은 코드의 실행
 - 파일 내용을 넘긴 xargs: `cat list | xargs rm`
 - 글자 그대로가 아닌 명령 치환: `rm "$(cat name)"`. `$(echo 글)`, `$(printf %s 글)`, `$(which 이름)` 은 그 글로 읽는다
+- 스크립트 파일로 넘긴 프로그램: `sed -f 파일`, `awk -f 파일`. 명령줄에 적은 sed 스크립트와 awk 프로그램은 쓰는 파일만 읽는다
 - 쓰기 명령 목록 밖의 명령: 컴파일된 바이너리, `make` 처럼 무엇을 쓸지 명령에 드러나지 않는 것. 목록은 `sos_shell_cmds.py` 의 `SEGMENT_MUTATING`·`OUTPUT_OPTS` 와 각 판독기에 있다
 
 git 은 커밋 diff 에 흔적이 남는 것을 일부러 열어 둔다. ship 단계의 `test-diff-check` 가 그 diff 를 읽는다.

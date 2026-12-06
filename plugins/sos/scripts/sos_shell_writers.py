@@ -1,50 +1,78 @@
 from __future__ import annotations
 
-# Writers named by position or inside a program, used by sos_shell_readers.
+# Writers named by position, by mode or by the directory they run in, used by
+# sos_shell_readers.
 #
-# tar in a create or update mode writes its -f archive; uniq its second
-# operand; split files next to its prefix; 7z a/u/d/rn its archive; scp its
-# last operand. sed scripts and awk programs are scanned for path-like
-# fragments like inline interpreter code (a locked path read with
-# `getline < "tests/x"` is blocked too); `awk -i inplace` rewrites its file
-# operands.
+# tar in a create, append, update or delete mode writes its -f archive, and
+# --remove-files removes its operands; zip writes its archive (-m also
+# removes the files); 7z a/u/d/rn its archive (-sdel removes the files);
+# uniq its second operand; split and csplit files next to their prefix (the
+# directory they run in without one); curl -O and wget without an output
+# option the directory they run in; scp its last operand. sqlite3 writes its
+# database unless -readonly, and the paths named in its SQL and dot commands;
+# vim/ex commands given with -c, --cmd or +cmd are scanned for paths. sed and
+# awk programs are read by sos_shell_progs.
 
 import os
 from collections.abc import Sequence
 
 from sos_shell_cmds import (
+    FRAGMENT_RE,
     SEVEN_ZIP,
     TAR_WORDS,
+    VALUE_LETTERS,
     Call,
     Target,
     fragments,
+    has_long,
+    has_short,
+    long_values,
     operands,
     option_values,
+    short_flags,
+    short_values,
     targets,
 )
+from sos_shell_progs import awk_targets, sed_targets
 
 TAR_MODES = frozenset("cruA")  # create, append, update, concatenate
-TAR_MODES_LONG = frozenset(
-    {"--create", "--append", "--update", "--concatenate", "--catenate"}
+# (long option, shortest prefix GNU tar accepts for it)
+TAR_MODES_LONG = (
+    ("--create", "--cr"),
+    ("--append", "--ap"),
+    ("--update", "--up"),
+    ("--catenate", "--ca"),
+    ("--concatenate", "--conc"),
+    ("--delete", "--dele"),
 )
+TAR_REMOVE = ("--remove-files", "--rem")
 TAR_VALUE_LETTERS = frozenset("CTXbgHKLNVFf")
 UNIQ_VALUE_OPTS = frozenset({"-f", "-s", "-w"})
 SPLIT_VALUE_OPTS = frozenset({"-a", "-b", "-C", "-l", "-n", "-t"})
+CSPLIT_VALUE_OPTS = frozenset({"-b", "-f", "-n", "--prefix", "--suffix-format"})
 SCP_VALUE_OPTS = frozenset({"-c", "-D", "-F", "-i", "-J", "-l", "-o", "-P", "-S", "-X"})
 SEVEN_ZIP_WRITES = frozenset({"a", "u", "d", "rn"})
-SED_WORDS = frozenset({"sed", "gsed"})
-SED_VALUE_OPTS = frozenset(
-    {"-e", "-f", "-l", "--expression", "--file", "--line-length"}
+ZIP_VALUE_OPTS = frozenset({"-b", "-n", "-t", "-tt", "-P", "-O", "-Z", "-s"})
+SQLITE_VALUE_OPTS = frozenset(
+    {"-cmd", "-separator", "-nullvalue", "-newline", "-init", "-vfs", "-escape"}
 )
+SQLITE_READONLY = frozenset({"-readonly", "--readonly"})
+SED_WORDS = frozenset({"sed", "gsed"})
 AWK_WORDS = frozenset({"awk", "gawk", "mawk", "nawk"})
-AWK_VALUE_OPTS = frozenset(
-    {"-F", "-v", "-f", "-i", "-l", "-E"}
-    | {"--field-separator", "--assign", "--file", "--include", "--load", "--exec"}
+VIM_WORDS = frozenset({"vi", "vim", "nvim", "ex", "view", "gvim"})
+CURL_REMOTE = (
+    ("--remote-name", "--remote-name"),
+    ("--remote-name-all", "--remote-name-all"),
 )
 
 
 def arg_at(args: Sequence[str], k: int) -> str:
     return args[k] if k < len(args) else ""
+
+
+def here(c: Call) -> list[Target]:
+    """The directories the command runs in, where it writes unnamed files."""
+    return [Target(b) for b in c.bases]
 
 
 def tar_bundle(args: Sequence[str], k: int) -> tuple[set[str], list[str]]:
@@ -73,7 +101,7 @@ def tar_bundle(args: Sequence[str], k: int) -> tuple[set[str], list[str]]:
 
 
 def tar_targets(c: Call) -> list[Target]:
-    """The archive a tar in create, append or update mode writes."""
+    """The archive a writing tar mode changes; operands --remove-files deletes."""
     letters: set[str] = set()
     files = option_values(c.args, "", "--file")
     for k, a in enumerate(c.args):
@@ -83,59 +111,109 @@ def tar_targets(c: Call) -> list[Target]:
             more, found = tar_bundle(c.args, k)
             letters |= more
             files += found
-    if not (TAR_MODES & letters or TAR_MODES_LONG & set(c.args)):
+    out: list[Target] = []
+    if TAR_MODES & letters or any(has_long(c.args, *m) for m in TAR_MODES_LONG):
+        out += targets(files, c.bases)
+    if has_long(c.args, *TAR_REMOVE):
+        out += targets(operands(c.args), c.bases, ancestor=True)
+    return out
+
+
+def zip_targets(c: Call) -> list[Target]:
+    """The archive zip writes; with -m / --move the files it removes too."""
+    ops = operands(c.args, ZIP_VALUE_OPTS)
+    out = targets(ops[:1] + option_values(c.args, "-O", "--output-file"), c.bases)
+    if "m" in short_flags(c.args) or "--move" in c.args:
+        out += targets(ops[1:], c.bases, ancestor=True)
+    return out
+
+
+def seven_zip_targets(c: Call) -> list[Target]:
+    """The archive of 7z a/u/d/rn; with -sdel the files it removes too."""
+    ops = operands(c.args)
+    if not ops or ops[0] not in SEVEN_ZIP_WRITES:
         return []
-    return targets(files, c.bases)
+    out = targets(ops[1:2], c.bases)
+    if "-sdel" in c.args:
+        out += targets(ops[2:], c.bases, ancestor=True)
+    return out
+
+
+def split_targets(c: Call) -> list[Target]:
+    """split and csplit write next to their prefix, or where they run."""
+    if c.name == "split":
+        prefix = operands(c.args, SPLIT_VALUE_OPTS)[1:2] or ["x"]
+        return targets([os.path.dirname(p) or "." for p in prefix], c.bases)
+    named = short_values(c.args, "f", VALUE_LETTERS["csplit"])
+    named += option_values(c.args, "", "--prefix")
+    return [] if named else here(c)
+
+
+def download_targets(c: Call) -> list[Target]:
+    """curl -O and wget without an output option write where they run."""
+    letters = VALUE_LETTERS[c.name]
+    if c.name == "curl":
+        remote = has_short(c.args, "O", letters) or any(
+            has_long(c.args, *r) for r in CURL_REMOTE
+        )
+        return (
+            here(c)
+            if remote and not long_values(c.args, "--output-dir", "--output-dir")
+            else []
+        )
+    if "--spider" in c.args or short_values(c.args, "O", letters):
+        return []
+    if short_values(c.args, "P", letters) or option_values(
+        c.args, "", "--directory-prefix"
+    ):
+        return []
+    named = option_values(c.args, "", "--output-document")
+    return [] if named or not operands(c.args) else here(c)
+
+
+def sqlite_targets(c: Call) -> list[Target]:
+    """The database unless -readonly, and paths named in the SQL / dot commands."""
+    ops = operands(c.args, SQLITE_VALUE_OPTS)
+    out = [] if SQLITE_READONLY & set(c.args) else targets(ops[:1], c.bases)
+    texts = [*ops[1:], *option_values(c.args, "-cmd", "--cmd")]
+    # only fragments that look like paths: a table named `tests` is not one
+    frags = [f for t in texts for f in FRAGMENT_RE.findall(t) if "/" in f or "." in f]
+    return out + targets(dict.fromkeys(frags), c.bases)
+
+
+def editor_targets(c: Call) -> list[Target]:
+    """Paths in commands given to vim / ex with -c, --cmd or +cmd."""
+    cmds = option_values(c.args, "-c", "--cmd")
+    cmds += [a[1:] for a in c.args if a.startswith("+")]
+    return fragments(cmds, c.bases)
 
 
 def position_targets(c: Call) -> list[Target]:
-    """uniq's output, split's prefix directory, 7z's archive, scp's destination."""
+    """uniq's output and scp's destination."""
     if c.name == "uniq":
         return targets(operands(c.args, UNIQ_VALUE_OPTS)[1:2], c.bases)
-    if c.name == "split":
-        prefix = operands(c.args, SPLIT_VALUE_OPTS)[1:2]
-        return targets([os.path.dirname(p) or "." for p in prefix], c.bases)
-    if c.name in SEVEN_ZIP:
-        ops = operands(c.args)
-        return (
-            targets(ops[1:2], c.bases)
-            if ops[:1] in (["a"], ["u"], ["d"], ["rn"])
-            else []
-        )
     if c.name == "scp":
         ops = operands(c.args, SCP_VALUE_OPTS)
         return targets(ops[-1:], c.bases) if len(ops) > 1 else []
     return []
 
 
-def sed_targets(c: Call) -> list[Target]:
-    """Fragments of a sed script (`w file`, `s/a/b/w file`)."""
-    scripts = option_values(c.args, "-e", "--expression")
-    if not scripts and not option_values(c.args, "-f", "--file"):
-        scripts = operands(c.args, SED_VALUE_OPTS)[:1]
-    return fragments(scripts, c.bases)
-
-
-def awk_targets(c: Call) -> list[Target]:
-    """Fragments of an awk program, and the files `-i inplace` rewrites."""
-    ops = operands(c.args, AWK_VALUE_OPTS)
-    from_file = option_values(c.args, "-f", "--file") or option_values(
-        c.args, "-E", "--exec"
-    )
-    program, files = ([], ops) if from_file else (ops[:1], ops[1:])
-    out = fragments(program, c.bases)
-    includes = option_values(c.args, "-i", "--include")
-    if {"inplace", "inplace.awk"} & set(includes):
-        out += targets(files, c.bases)
-    return out
+WRITERS = {
+    "zip": zip_targets,
+    "split": split_targets,
+    "csplit": split_targets,
+    "curl": download_targets,
+    "wget": download_targets,
+    "sqlite3": sqlite_targets,
+    **{w: tar_targets for w in TAR_WORDS},
+    **{w: seven_zip_targets for w in SEVEN_ZIP},
+    **{w: sed_targets for w in SED_WORDS},
+    **{w: awk_targets for w in AWK_WORDS},
+    **{w: editor_targets for w in VIM_WORDS},
+}
 
 
 def writer_targets(c: Call) -> list[Target]:
-    """Targets of the writers this module reads."""
-    if c.name in TAR_WORDS:
-        return tar_targets(c)
-    if c.name in SED_WORDS:
-        return sed_targets(c)
-    if c.name in AWK_WORDS:
-        return awk_targets(c)
-    return position_targets(c)
+    """Targets of the writers this module and sos_shell_progs read."""
+    reader = WRITERS.get(c.name)
+    return reader(c) if reader else position_targets(c)

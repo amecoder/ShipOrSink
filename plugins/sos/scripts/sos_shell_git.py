@@ -11,6 +11,7 @@ from __future__ import annotations
 # a commit diff shows (merge, pull, rebase, stash, ...) stay open: the ship
 # stage's test-diff-check reads them.
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +21,8 @@ from sos_shell_cmds import (
     GLOB_CHARS,
     Call,
     Target,
+    has_long,
+    long_values,
     operands,
     option_values,
     short_flags,
@@ -28,12 +31,17 @@ from sos_shell_cmds import (
 from sos_shell_patch import git_patch_targets
 
 SAME_REVS = frozenset({"HEAD", "@"})
-RESET_MOVES = frozenset({"--hard", "--merge", "--keep"})
+# (long option, shortest prefix git accepts for it)
+RESET_MOVES = (("--hard", "--h"), ("--merge", "--me"), ("--keep", "--k"))
+FROM_FILE = ("--pathspec-from-file", "--pathspec-fr")
+SOURCE = ("--source", "--so")
 CHECKOUT_BRANCH_OPTS = frozenset({"-b", "-B", "--orphan"})
 CLEAN_VALUE_OPTS = frozenset({"-e", "--exclude"})
 WORKTREE_VALUE_OPTS = frozenset({"-b", "-B", "--reason"})
 RESET_HINT = "되돌리려면 `git revert` 를 쓰거나 사용자에게 요청해."
 CLEAN_HINT = "지울 곳은 잠긴 테스트 밖 경로로 적어(`git clean -fd src`)."
+FROM_FILE_HINT = "경로는 파일로 넘기지 말고 글자로 적어."
+NO_FORCE_RE = re.compile(r"^clean\.requireforce=(false|no|off|0)$", re.IGNORECASE)
 
 
 def git_sub_index(args: Sequence[str]) -> int | None:
@@ -73,6 +81,11 @@ def pathspec_targets(specs: Sequence[str], c: Call) -> list[Target]:
 
 def checkout_targets(rest: Sequence[str], c: Call) -> list[Target]:
     """`git checkout <rev> [--] <paths>`: old content back into the paths."""
+    if has_long(rest, *FROM_FILE):
+        ops = operands(rest)
+        return (
+            whole_repo(c, FROM_FILE_HINT) if ops[:1] and ops[0] not in SAME_REVS else []
+        )
     if "--" in rest:
         k = list(rest).index("--")
         revs = [a for a in rest[:k] if not a.startswith("-")]
@@ -88,16 +101,33 @@ def checkout_targets(rest: Sequence[str], c: Call) -> list[Target]:
 
 
 def restore_targets(rest: Sequence[str], c: Call) -> list[Target]:
-    """`git restore --source=<rev> <paths>`."""
-    sources = option_values(rest, "-s", "--source")
+    """`git restore --source=<rev> <paths>` (also `-s<rev>`, `--sour <rev>`)."""
+    sources = option_values(rest, "-s") + long_values(rest, *SOURCE)
     if not sources or set(sources) <= SAME_REVS:
         return []
-    return pathspec_targets(operands(rest, frozenset({"-s", "--source"})), c)
+    if has_long(rest, *FROM_FILE):
+        return whole_repo(c, FROM_FILE_HINT)
+    specs: list[str] = []
+    k = 0
+    while k < len(rest):
+        a = rest[k]
+        takes = a == "-s" or (
+            a.startswith("--") and "=" not in a and has_long([a], *SOURCE)
+        )
+        if takes:
+            k += 1
+        elif not a.startswith("-") or a == "-":
+            specs.append(a)
+        elif a == "--":
+            specs += rest[k + 1 :]
+            break
+        k += 1
+    return pathspec_targets(specs, c)
 
 
 def reset_targets(rest: Sequence[str], c: Call) -> list[Target]:
     """`git reset --hard|--merge|--keep <rev>`: the whole work tree moves."""
-    if not RESET_MOVES & set(rest) or "--" in rest:
+    if not any(has_long(rest, *m) for m in RESET_MOVES) or "--" in rest:
         return []
     ops = operands(rest)
     if not ops or ops[0] in SAME_REVS:
@@ -105,12 +135,14 @@ def reset_targets(rest: Sequence[str], c: Call) -> list[Target]:
     return whole_repo(c, RESET_HINT)
 
 
-def clean_targets(rest: Sequence[str], c: Call) -> list[Target]:
-    """`git clean -f`: its start directory, or the pathspecs it names."""
+def clean_targets(rest: Sequence[str], c: Call, no_force: bool) -> list[Target]:
+    """`git clean -f` (or -i, or requireForce off): its start directory or pathspecs."""
     flags = short_flags(rest)
-    if "n" in flags or "--dry-run" in rest:
+    if "n" in flags or has_long(rest, "--dry-run", "--d"):
         return []
-    if "f" not in flags and "--force" not in rest:
+    force = bool({"f", "i"} & flags) or no_force
+    force |= has_long(rest, "--force", "--f") or has_long(rest, "--interactive", "--i")
+    if not force:
         return []
     specs = operands(rest, CLEAN_VALUE_OPTS)
     found = (
@@ -127,20 +159,26 @@ def read_tree_targets(rest: Sequence[str], c: Call) -> list[Target]:
 
 
 def worktree_targets(rest: Sequence[str], c: Call) -> list[Target]:
-    """`git worktree add <path>`: the new work tree."""
-    if not rest or rest[0] != "add":
-        return []
-    return targets(operands(rest[1:], WORKTREE_VALUE_OPTS)[:1], c.bases)
+    """`git worktree add <path>` and `move <wt> <path>`: the new work tree."""
+    if tuple(rest[:1]) == ("add",):
+        return targets(operands(rest[1:], WORKTREE_VALUE_OPTS)[:1], c.bases)
+    if tuple(rest[:1]) == ("move",):
+        return targets(operands(rest[1:])[1:2], c.bases)
+    return []
 
 
 def archive_targets(rest: Sequence[str], c: Call) -> list[Target]:
     """`git archive -o|--output <file>`."""
-    return targets(option_values(rest, "-o", "--output"), c.bases)
+    names = option_values(rest, "-o") + long_values(rest, "--output", "--o")
+    return targets(names, c.bases)
 
 
 def format_patch_targets(rest: Sequence[str], c: Call) -> list[Target]:
     """`git format-patch -o|--output-directory <dir>`."""
-    return targets(option_values(rest, "-o", "--output-directory"), c.bases)
+    names = option_values(rest, "-o") + long_values(
+        rest, "--output-directory", "--output-d"
+    )
+    return targets(names, c.bases)
 
 
 def bundle_targets(rest: Sequence[str], c: Call) -> list[Target]:
@@ -161,7 +199,6 @@ READERS: dict[str, Callable[[Sequence[str], Call], list[Target]]] = {
     "checkout": checkout_targets,
     "restore": restore_targets,
     "reset": reset_targets,
-    "clean": clean_targets,
     "read-tree": read_tree_targets,
     "worktree": worktree_targets,
     "archive": archive_targets,
@@ -180,5 +217,8 @@ def git_targets(c: Call) -> list[Target]:
         return rm_mv_targets(sub, rest, c)
     if sub in ("apply", "am"):
         return git_patch_targets(sub, rest, c)
+    if sub == "clean":
+        configs = option_values(c.args[:i], "-c")
+        return clean_targets(rest, c, any(NO_FORCE_RE.match(v) for v in configs))
     reader = READERS.get(sub)
     return reader(rest, c) if reader else []

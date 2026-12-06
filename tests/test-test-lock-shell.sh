@@ -1083,5 +1083,139 @@ gawk -i inplace '{print}' src/app.py
 awk 'NR==1' tests/test_auth.py src/app.py
 awk -f prog.awk tests/test_auth.py
 EOF
+
+echo "T43 (0.4.5 review) abbreviations, clean without -f, awk variables, sqlite3, editors"
+check 2 "$R" <<'EOF'
+git reset --ha HEAD~1
+git reset --merg HEAD~1
+git reset --kee origin/main
+git clean --forc
+git clean --for -d
+git -c clean.requireForce=false clean -d
+git -c clean.requireforce=no clean
+git clean -id
+git clean --interactive
+git clean --inter -d
+git checkout HEAD~1 --pathspec-from-file=p.txt
+git checkout HEAD~1 --pathspec-from=p.txt
+git restore --source=HEAD~1 --pathspec-from-file=p.txt
+git restore --sour=HEAD~1 tests
+git restore --sour HEAD~1 tests
+git archive --out=tests/x.tar HEAD
+git format-patch --output-dir=tests -1
+git worktree move wt tests/b
+tar --cre -f tests/a.tar src
+tar --creat --file tests/a.tar src
+tar --app --file=tests/a.tar src
+tar -cf @O@/a.tar tests --remove-files
+tar -cf @O@/a.tar tests --remove
+tar --delete -f tests/a.tar x
+tar --dele --file=tests/a.tar x
+7z a -sdel @O@/a.7z tests/test_auth.py
+7zr a tests/a.7z src
+awk -v f=tests/x '{print > f}' src/app.py
+awk -vf=tests/x '{print > f}' src/app.py
+awk '{print > f}' f=tests/x src/app.py
+awk -v d=tests 'BEGIN{system("rm -rf " d)}'
+awk '{print > "tes" "ts/x"}' src/app.py
+awk 'BEGIN{f="tests/x"} {print >> f}' src/app.py
+awk '{print | "tee tests/x"}' src/app.py
+awk 'BEGIN{"touch tests/x" | getline}'
+gawk -i ./inplace '{print}' tests/test_auth.py
+gawk -i /usr/share/gawk/inplace.awk '{print}' tests/test_auth.py
+gawk --include=./inplace.awk '{print}' tests/test_auth.py
+gawk '@include "inplace"; {print}' tests/test_auth.py
+sqlite3 @O@/db '.output tests/x'
+sqlite3 @O@/db '.backup tests/x'
+sqlite3 @O@/db '.once tests/x'
+sqlite3 -readonly @O@/db "select writefile('tests/x','y')"
+sqlite3 -cmd '.output tests/x' @O@/db 'select 1'
+vim -es -c 'w tests/x' src/app.py
+ex -s -c 'w tests/x' -c q src/app.py
+vim +'w tests/x' +q src/app.py
+nvim --cmd 'w tests/x' src/app.py
+printf 'w tests/x\nq\n' | ed src/app.py
+echo 'w tests/x' | ex -s src/app.py
+ed -s src/app.py <<< 'w tests/x'
+zip tests/a.zip src
+zip -m @O@/a.zip tests/test_auth.py
+EOF
+e5 "ed here-doc" 2 "ed -s src/app.py <<EOF${NL}w tests/x${NL}q${NL}EOF"
+check 2 "$R/tests" <<'EOF'
+split in
+csplit in 3
+curl -O http://a/x
+curl -sLO http://a/x
+curl --remote-name http://a/x
+wget http://a/x
+wget -q http://a/x
+EOF
+check 2 "$R" <<'EOF'
+curl -sD tests/h https://example.invalid
+curl -sSc tests/c https://example.invalid
+curl -sDtests/h https://example.invalid
+wget -qP tests https://example.invalid/x
+wget -qPtests https://example.invalid/x
+sort -uo tests/x src/app.py
+curl --libcurl tests/c.c https://example.invalid
+curl --hsts tests/h https://example.invalid
+curl --alt-svc tests/a https://example.invalid
+EOF
+check 0 "$R" <<'EOF'
+git reset --ha
+git reset --har HEAD
+git clean -nd
+git clean -i -n
+git clean --interactive --dry-run
+git -c clean.requireForce=false clean -n
+git -c clean.requireForce=false clean -d sub/src
+git -c clean.requireForce=true clean -d
+git -c core.editor=vim clean -d
+git checkout HEAD --pathspec-from-file=p.txt
+git checkout --pathspec-from-file=p.txt
+git restore --pathspec-from-file=p.txt
+git restore --sour=HEAD sub/src
+git worktree move wt @O@/b
+tar --list -f tests/a.tar
+tar -tf tests/a.tar
+tar --cre -f @O@/a.tar tests
+7zr l @O@/a.7z
+7z a @O@/a.7z tests
+sed -i 's|tests/foo|specs/foo|g' docs/README.md
+sed 's|tests/||' src/app.py
+sed 's/^tests//' src/app.py
+sed -n '/tests/p' src/app.py
+sed -E 's#tests/(.*)#\1#' src/app.py
+awk 'BEGIN{print "tests/ ok"}'
+awk '/pytest tests\//' src/app.py
+awk '$1 > 5' tests/test_auth.py
+awk -v n=3 'NR > n' tests/test_auth.py
+awk '{print > "/dev/stderr"}' src/app.py
+awk -v f=@O@/x '{print > f}' tests/test_auth.py
+gawk -i ./other '{print}' tests/test_auth.py
+sqlite3 @O@/db 'select * from tests'
+sqlite3 @O@/db '.tables'
+sqlite3 -readonly tests/db.sqlite 'select 1'
+vim -es -c 'w @O@/x' src/app.py
+printf 'w @O@/x\nq\n' | ed src/app.py
+zip -r @O@/out.zip . -x 'tests/*'
+zip @O@/a.zip tests/test_auth.py
+zip -r @O@/a.zip tests
+curl -sD - https://example.invalid
+curl -sO http://a/x
+wget -q http://a/x
+wget -qO- http://a/x
+wget -q -O @O@/x http://a/x
+sort -uo @O@/x tests/test_auth.py
+split -l 1 src/app.py
+EOF
+check 0 "$R/tests" <<'EOF'
+wget --spider http://a/x
+curl -s http://a/x
+curl -sO --output-dir @O@ http://a/x
+wget -O @O@/x http://a/x
+csplit -f @O@/p in 3
+split in @O@/p
+EOF
 rm -rf "$R" "$R2" "$O"
 summary
