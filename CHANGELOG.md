@@ -13,7 +13,7 @@
 ## 0.4.5 (2026-12-06)
 
 - **#47** `86ca60b` 빌드: sos 0.4.5 릴리스
-  - `plugin.json` 0.4.5. CI 전부 초록(bats 는 Gradle 플러그인 내려받기 일시 오류로 한 번 다시 돌림). 태그 `v0.4.5` 와 GitHub 릴리스는 사람 승인 뒤 만든다
+  - `plugin.json` 0.4.5. CI 전부 초록(bats 는 Gradle 플러그인 내려받기 일시 오류로 한 번 다시 돌림). 태그 `v0.4.5` 와 GitHub 릴리스는 2026-12-07 승인받아 만들었다
 - **#46** `b2ae950` 수정: 잠금 훅이 흔적 없는 git 꼴과 쓰기 명령을 막는다
   - 다른 커밋으로 되돌리는 `reset --hard`, `clean -f`(·`-i`), 커밋을 지정한 `checkout`, `read-tree -u`, `worktree add`·`move`, 압축 도구, sqlite3, 편집기 명령, sed `w`, awk 출력, 내려받기 도구의 출력 옵션을 막는다(새 모듈 `sos_shell_git.py`·`sos_shell_writers.py`·`sos_shell_progs.py`). 막을 때 대안을 안내한다. 표준 가드 훅의 간접 실행 안내를 실제 이유로 고쳤다. 리뷰 세 번, 잠금 셸 시험 662 → 1006건, 흔한 명령 93개는 이전 판과 같다
 - **#45** `ea23f3a` 기능: 잠긴 턴에서 mypy·test-diff-check·동결된 done.sh 허용
