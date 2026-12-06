@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+## 0.4.5 (2026-12-06)
+
+- **#46** `b2ae950` 수정: 잠금 훅이 흔적 없는 git 꼴과 쓰기 명령을 막는다
+  - 다른 커밋으로 되돌리는 `reset --hard`, `clean -f`(·`-i`), 커밋을 지정한 `checkout`, `read-tree -u`, `worktree add`·`move`, 압축 도구, sqlite3, 편집기 명령, sed `w`, awk 출력, 내려받기 도구의 출력 옵션을 막는다(새 모듈 `sos_shell_git.py`·`sos_shell_writers.py`·`sos_shell_progs.py`). 막을 때 대안을 안내한다. 표준 가드 훅의 간접 실행 안내를 실제 이유로 고쳤다. 리뷰 세 번, 잠금 셸 시험 662 → 1006건, 흔한 명령 93개는 이전 판과 같다
 - **#45** `ea23f3a` 기능: 잠긴 턴에서 mypy·test-diff-check·동결된 done.sh 허용
   - 되짚기 장치가 잠근 턴에서도 sos:ship 마지막 검사(mypy 읽기 옵션, sos 의 `test-diff-check.py`, 동결본과 같은 `done.sh`)를 돌린다. `cd` 가 있거나 경로에 변수가 있으면 허용하지 않는다. ship 스킬은 절대 경로로 부르게 고쳤다. 독립 리뷰 두 번, 되짚기 시험 425 → 548건
 - **#43** `b646a69` 빌드: 시험용 Gemfile.lock 의 rack 을 3.2.9 로 (CVE-2026-142592)
