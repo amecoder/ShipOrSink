@@ -615,15 +615,14 @@ def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[in
     shell, eval, source, at) makes every command-looking word a script.
     `xargs` and `parallel` run their command with the words fed to them.
     """
-    segs = segments(tokens)
+    by_first = {seg[0]: seg for seg in segments(tokens)}
     texts: list[str] = []
     writer: list[int] = []
     for stages in pipelines(tokens, SEPARATORS):
         hit = False
         left: list[str] = []
         for k, stage in enumerate(stages):
-            st = set(stage)
-            mine = [seg for seg in segs if seg[0] in st]
+            mine = [by_first[i] for i in stage if i in by_first]
             calls = [c for seg in mine if (c := seg_call(tokens, seg, used))]
             fed = k > 0 or any(FEED_RE.match(tokens[i]) for i in stage)
             fed |= any(c[2].startswith("<(") for c in calls)
@@ -639,7 +638,7 @@ def stdin_scripts(tokens: list[str], used: set[int]) -> tuple[list[str], list[in
             ix = [i for st in stages for i in st]
             joined = [
                 " ".join(a)
-                for c in calls_of(tokens, segs, ix, used)
+                for c in calls_of(tokens, by_first, ix, used)
                 for a in (c[1], c[1][1:])
             ]
             texts += script_texts([tokens[i] for i in ix], joined)
@@ -660,10 +659,10 @@ def shell_of(name: str) -> str:
 
 
 def calls_of(
-    tokens: list[str], segs: list[list[int]], ix: list[int], used: set[int]
+    tokens: list[str], by_first: dict[int, list[int]], ix: list[int], used: set[int]
 ) -> list[tuple[str, list[str], str]]:
-    st = set(ix)
-    return [c for seg in segs if seg[0] in st and (c := seg_call(tokens, seg, used))]
+    segs = [by_first[i] for i in ix if i in by_first]
+    return [c for seg in segs if (c := seg_call(tokens, seg, used))]
 
 
 def here_words(tokens: list[str], stage: list[int]) -> list[str]:
