@@ -6,7 +6,8 @@ from __future__ import annotations
 # marked whether files below it count too (ancestor) or whether the command
 # changes files it cannot name (unknown). It follows `cd`, `pushd`, `git -C`
 # and `env -C`, reads `bash -c` / `eval` strings and `$( )`, backtick and
-# `<( )` substitutions (sos_shell_subst) with the same rules, and
+# `<( )` substitutions (sos_shell_subst) with the same rules, reads the
+# command without comments and line continuations as bash does, and
 # asks sos_shell_readers about single commands (archives, patches, find,
 # interpreter code). Deciding which repository and lock a path belongs to is
 # the hook's job.
@@ -26,7 +27,7 @@ from sos_shell_cmds import (
     targets,
 )
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
-from sos_shell_subst import Unbalanced, substitutions
+from sos_shell_subst import Unbalanced, normalize, substitutions
 
 MAX_DEPTH = 3
 MUTATING_WORDS = frozenset(
@@ -515,7 +516,14 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
 
     `root` is the safety floor for directory moves the reader cannot follow:
     the shell's repository root, or the shell directory outside any repo.
+    Each way bash may read the comments and line continuations counts (E7).
     """
+    out = [t for v in normalize(command) for t in read_targets(v, cwd, root, depth)]
+    return list(dict.fromkeys(out))
+
+
+def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target]:
+    """write_targets of a command already normalized."""
     command = drop_data_heredocs(command)
     tokens = split(command)
     bases = token_bases(tokens, cwd, root, command)
