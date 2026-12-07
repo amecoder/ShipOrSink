@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# O: the bundled output style is a valid, opt-in, public style (plugins/sos/output-styles/).
+# O: the bundled output style is a valid, on-by-default, public style (plugins/sos/output-styles/).
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
 STYLE="$PLUGIN/output-styles/beginner-friendly.md"
@@ -11,8 +11,8 @@ printf '%s\n' "$FRONT" | grep -qx 'name: beginner-friendly' && ok "name" || bad 
 printf '%s\n' "$FRONT" | grep -qx 'keep-coding-instructions: true' && ok "keep-coding-instructions" || bad "keep-coding-instructions missing"
 printf '%s\n' "$FRONT" | grep -q '^description: .\+' && ok "description" || bad "description missing"
 
-echo "O2 opt-in: the style never overrides the user's own choice"
-printf '%s\n' "$FRONT" | grep -q 'force-for-plugin' && bad "force-for-plugin is set" || ok "no force-for-plugin"
+echo "O2 on by default: the style applies whenever sos is enabled (0.5.0)"
+printf '%s\n' "$FRONT" | grep -qx 'force-for-plugin: true' && ok "force-for-plugin: true" || bad "force-for-plugin: true missing"
 
 echo "O3 public: no personal names, private document paths or dated personal decisions"
 hits="$(grep -n -E '자기야|f1rsthuman|docs/research/|사용자 결정|mark-color|hanlint|clear-resume' "$STYLE")"

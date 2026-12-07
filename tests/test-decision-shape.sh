@@ -47,19 +47,25 @@ BLOCK_TAIL='
 다른 걸 고르면 이래.
 - 더 파 보기: 장점은 앱에서도 접게 될 수 있다는 거야. 단점은 시간이 꽤 든다는 거야.'
 
-echo "D0 hooks.json registers the check on UserPromptSubmit; plugin.json declares the switch off by default"
+echo "D0 hooks.json registers the check on UserPromptSubmit; plugin.json declares the switch on by default"
 reg="$(jq -r '.hooks.UserPromptSubmit[]?.hooks[]?.command' "$PLUGIN/hooks/hooks.json" 2>/dev/null)"
 case "$reg" in *'${CLAUDE_PLUGIN_ROOT}/hooks/decision-shape.sh'*) ok "registered" ;; *) bad "not registered: '$reg'" ;; esac
 def="$(jq -r '.userConfig.decision_shape | "\(.type) \(.default)"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null)"
-[ "$def" = "boolean false" ] && ok "userConfig.decision_shape is boolean, default false" || bad "userConfig.decision_shape: '$def'"
+[ "$def" = "boolean true" ] && ok "userConfig.decision_shape is boolean, default true" || bad "userConfig.decision_shape: '$def'"
 
 mk_transcript "$W/d1.jsonl" "앱이 모드 그림을 쓰지 않고 있어. 원인을 더 파 볼지 정해 줘. 추천은 지금은 두기야."
 
-echo "D1 switch off (unset, false, other values): no output, exit 0"
-for v in "" false 0 off; do
+echo "D1 switch off only when set to false, 0, no or off: no output, exit 0"
+for v in false 0 off no FALSE; do
   run "$W/d1.jsonl" "$v"
   [ "$RC" = 0 ] && [ -z "$out" ] && ok "off with '$v'" || bad "off with '$v': rc=$RC out=$out"
 done
+echo "D1b empty or unset means the default (on)"
+run "$W/d1.jsonl" ""
+[ "$RC" = 0 ] && [ -n "$out" ] && ok "on with ''" || bad "empty should be on: rc=$RC out=$out"
+printf '{"hook_event_name":"UserPromptSubmit","prompt":"다음","transcript_path":"%s"}' "$W/d1.jsonl" >"$W/in"
+env -u CLAUDE_PLUGIN_OPTION_DECISION_SHAPE bash "$HOOK" <"$W/in" >"$W/out" 2>/dev/null
+[ -s "$W/out" ] && ok "on when unset" || bad "unset should be on: $(cat "$W/out")"
 
 echo "D2 asks to decide without the block: the three missing parts are named"
 for v in true 1; do

@@ -2,13 +2,13 @@
 # Restate gate wrapper (logic: restate_gate.py). Usage: restate-gate.sh prompt|tool
 #   prompt — UserPromptSubmit: lock the turn until the user approves.
 #   tool   — PreToolUse (every tool) and PreSkillShellCommand: deny non-reading tools while locked.
-# Off unless the user turned on the plugin option restate_gate (/plugin configure sos@shiporsink);
-# Claude Code passes it as CLAUDE_PLUGIN_OPTION_RESTATE_GATE. When off this exits before Python starts.
+# On by default; off only when the plugin option restate_gate is false (/plugin configure sos@shiporsink).
+# Claude Code passes it as CLAUDE_PLUGIN_OPTION_RESTATE_GATE; empty or unset means the default (on).
+# When off this exits before Python starts.
 # Skipped in `claude -p` and SDK sessions (CLAUDE_CODE_ENTRYPOINT=sdk-*): nobody is there to approve.
 # Never blocks on its own failure: always exit 0; restate_gate.py logs errors and passes.
 case "${CLAUDE_PLUGIN_OPTION_RESTATE_GATE:-}" in
-  true|1|yes|on) ;;
-  *) exit 0 ;;
+  [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) exit 0 ;;
 esac
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac
 MODE="${1:-}"
