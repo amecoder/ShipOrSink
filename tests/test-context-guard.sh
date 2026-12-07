@@ -38,9 +38,10 @@ EOF
 run() {
   printf '{"hook_event_name":"%s","session_id":"sess-1","cwd":"%s","transcript_path":"%s"%s}' \
     "$1" "$PROJ" "$2" "${5-}" >"$W/in"
-  env -u ANTHROPIC_MODEL HOME="$FAKE_HOME" CLAUDE_PROJECT_DIR="$PROJ" CLAUDE_PLUGIN_DATA="$DATA" \
+  env -u ANTHROPIC_MODEL -u CLAUDE_CONFIG_DIR HOME="$FAKE_HOME" CLAUDE_PROJECT_DIR="$PROJ" CLAUDE_PLUGIN_DATA="$DATA" \
     TMPDIR="$TMPD" CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT="$3" CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW="${4-auto}" \
     ${MODEL_ENV:+ANTHROPIC_MODEL="$MODEL_ENV"} ${NO_DATA:+CLAUDE_PLUGIN_DATA=} \
+    ${CONFIG_ENV:+CLAUDE_CONFIG_DIR="$CONFIG_ENV"} \
     bash "$HOOK" <"$W/in" >"$W/out" 2>/dev/null
   RC=$?
   out=$(cat "$W/out")
@@ -156,6 +157,24 @@ printf '{"autoCompactEnabled":false}' >"$FAKE_HOME/.claude.json"
 run UserPromptSubmit "$W/high.jsonl" 20
 ctx | grep -q '/clear 는 직접 실행할 수 없다' && ok "HOME/.claude.json false → off message" || bad "claude.json false: out=$out"
 reset_settings
+
+echo "C8 CLAUDE_CONFIG_DIR replaces ~/.claude for user settings and .claude.json (0.5.0 real session)"
+CFG="$W/cfg"; mkdir -p "$CFG"
+reset_settings
+printf '{"autoCompactEnabled":false,"model":"opus[1m]"}' >"$FAKE_HOME/.claude/settings.json"
+CONFIG_ENV="$CFG" run UserPromptSubmit "$W/high.jsonl" 20
+ctx | grep -q '자동 compact 가 켜져 있다' && ctx | grep -q '컨텍스트 75%' \
+  && ok "config dir set: ~/.claude/settings.json ignored (on message, 200K window)" || bad "config dir ignore: out=$out"
+printf '{"autoCompactEnabled":false}' >"$CFG/settings.json"
+CONFIG_ENV="$CFG" run UserPromptSubmit "$W/high.jsonl" 20
+ctx | grep -q '사용자에게 /clear 를 요청한다' && ok "config dir settings.json false → off message" || bad "config dir settings: out=$out"
+rm -f "$FAKE_HOME/.claude/settings.json"; printf '{"model":"opus[1m]"}' >"$CFG/settings.json"
+CONFIG_ENV="$CFG" run UserPromptSubmit "$W/high.jsonl" 20
+silent && ok "config dir settings.json [1m] → 1M window" || bad "config dir model: out=$out"
+rm -f "$CFG/settings.json"; printf '{"autoCompactEnabled":false}' >"$CFG/.claude.json"
+CONFIG_ENV="$CFG" run UserPromptSubmit "$W/high.jsonl" 20
+ctx | grep -q '/clear 는 직접 실행할 수 없다' && ok "config dir .claude.json false → off message" || bad "config dir claude.json: out=$out"
+rm -f "$CFG/.claude.json"; reset_settings
 
 echo "compaction: usage before a compact boundary is stale (review 2026-12-06)"
 cp "$W/high.jsonl" "$W/compact.jsonl"

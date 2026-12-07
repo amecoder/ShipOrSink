@@ -45,7 +45,17 @@ def read_json(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def settings_chain(project: Path | None, home: Path) -> list[dict[str, Any]]:
+def user_config() -> tuple[Path, Path]:
+    """User settings.json and global .claude.json; CLAUDE_CONFIG_DIR replaces ~/.claude and holds both."""
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    if config_dir:
+        base = Path(config_dir).expanduser()
+        return base / "settings.json", base / ".claude.json"
+    home = Path.home()
+    return home / ".claude" / "settings.json", home / ".claude.json"
+
+
+def settings_chain(project: Path | None, user_settings: Path) -> list[dict[str, Any]]:
     """Settings files from highest to lowest precedence: local, project, user."""
     files = []
     if project is not None:
@@ -53,7 +63,7 @@ def settings_chain(project: Path | None, home: Path) -> list[dict[str, Any]]:
             project / ".claude" / "settings.local.json",
             project / ".claude" / "settings.json",
         ]
-    files.append(home / ".claude" / "settings.json")
+    files.append(user_settings)
     return [read_json(f) for f in files]
 
 
@@ -70,11 +80,9 @@ def window_size(option: str, tokens: int, chain: list[dict[str, Any]]) -> int:
     return WINDOW_1M if isinstance(model, str) and "[1m]" in model else WINDOW_200K
 
 
-def auto_compact_on(chain: list[dict[str, Any]], home: Path) -> bool:
-    """autoCompactEnabled from the settings files, then ~/.claude.json (older releases); default on."""
-    value = first_value(
-        "autoCompactEnabled", [*chain, read_json(home / ".claude.json")]
-    )
+def auto_compact_on(chain: list[dict[str, Any]], global_config: Path) -> bool:
+    """autoCompactEnabled from the settings files, then .claude.json (older releases); default on."""
+    value = first_value("autoCompactEnabled", [*chain, read_json(global_config)])
     return value is not False
 
 
@@ -156,9 +164,11 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     tokens = last_usage(transcript)
     if tokens is None:
         return None
-    home = Path.home()
+    user_settings, global_config = user_config()
     project = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
-    chain = settings_chain(Path(project) if isinstance(project, str) else None, home)
+    chain = settings_chain(
+        Path(project) if isinstance(project, str) else None, user_settings
+    )
     option = (
         os.environ.get("CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW", "auto").strip().lower()
     )
@@ -166,7 +176,7 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     marker = marker_path(str(payload.get("session_id") or ""))
     if not should_notify(event, percent >= threshold, marker):
         return None
-    text = MSG_COMPACT_ON if auto_compact_on(chain, home) else MSG_COMPACT_OFF
+    text = MSG_COMPACT_ON if auto_compact_on(chain, global_config) else MSG_COMPACT_OFF
     return text.format(n=int(percent), m=threshold)
 
 
