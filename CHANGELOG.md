@@ -7,6 +7,16 @@
 
 ## 다음 릴리스
 
+## 0.5.0 (2026-12-07)
+
+**동작이 바뀐다.** 0.5.0 부터 출력 스타일 `sos:beginner-friendly`, 되짚기 장치, 정할 것 묶음 검사, 컨텍스트 가드(40%)가 설치만으로 켜진다. 끄려면 `/plugin configure sos@shiporsink` 에서 `restate_gate`·`decision_shape` 를 `false`, `context_guard_pct` 를 `0` 으로 둔다. 출력 스타일은 sos 가 켜져 있는 동안 사용자 `outputStyle` 보다 앞서므로, 다른 스타일을 쓰려면 sos 를 끈다(README 「기본으로 켜지는 대화 기능과 끄는 법」).
+
+- **#48** 빌드: sos 0.5.0 릴리스
+  - `plugin.json` 0.5.0. 머지 전에 시험 설정에서 실제 세션으로 가드(켬·끔)와 기본 켜짐(빈 옵션·끈 옵션)을 확인했다
+- **#50** `d0c81c8` 기능: 출력 스타일과 대화 훅을 기본으로 켠다
+  - 스타일에 `force-for-plugin: true`, `restate_gate`·`decision_shape` 기본 `true`, `context_guard_pct` 기본 40. 훅은 값이 비어 있거나 없으면 기본값으로 보고 `false`·`0`·`no`·`off` 일 때만 끈다. 2026-12-07 사용자 결정
+- **#49** `18b85b6` 수정: 컨텍스트 가드가 CLAUDE_CONFIG_DIR 의 설정을 읽는다
+  - 설정 폴더를 옮긴 세션에서 홈 설정의 `autoCompactEnabled`·`model` 로 판정하던 것을 고쳤다. 0.5.0 실제 세션 확인에서 찾았다
 - **#44** `cb0ef28` 기능: 컨텍스트 가드 플러그인 옵션 (0.5.0)
   - 컨텍스트 사용률이 `context_guard_pct`(기본 0, 끔) 이상이면 마무리하고 `/clear` 를 부탁하라고 알린다(자동 compact 가 켜져 있으면 열린 작업을 최신으로 유지하라고). 창 크기는 `context_window`(`auto`·`200k`·`1m`). 압축 직후에는 이전 사용량으로 알리지 않는다. 새 옵션이라 0.5.0 으로 낸다. 실제 세션 확인은 릴리스 전에 한다
 
