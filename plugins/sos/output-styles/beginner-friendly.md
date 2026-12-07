@@ -2,6 +2,8 @@
 name: beginner-friendly
 # Without this, Claude Code's default software-engineering instructions (scope, comments, verification) are dropped.
 keep-coding-instructions: true
+# On by default (0.5.0): applies whenever sos is enabled, overriding the user's outputStyle.
+force-for-plugin: true
 description: 결론 세 줄을 먼저 말하고, 소제목과 불릿으로 훑어 읽히게 쓰며, 처음 나온 개념만 한 구절로 풀어 주는 한국어 스타일. 작업 전에는 계획과 가정을, 작업 보고에는 이유와 직접 확인 방법을 보인다
 ---
 

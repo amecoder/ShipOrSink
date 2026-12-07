@@ -58,8 +58,8 @@ for ev in UserPromptSubmit PostToolUse; do
   jq -e --arg ev "$ev" '[.hooks[$ev][]?.hooks[]?.command | select(contains("${CLAUDE_PLUGIN_ROOT}/hooks/context-guard.sh"))] | length == 1' "$HJ" >/dev/null 2>&1 \
     && ok "registered on $ev" || bad "not registered on $ev"
 done
-[ "$(jq -r '.userConfig.context_guard_pct | "\(.type) \(.default)"' "$PJ")" = "number 0" ] \
-  && ok "userConfig.context_guard_pct is number, default 0" || bad "userConfig.context_guard_pct"
+[ "$(jq -r '.userConfig.context_guard_pct | "\(.type) \(.default)"' "$PJ")" = "number 40" ] \
+  && ok "userConfig.context_guard_pct is number, default 40" || bad "userConfig.context_guard_pct"
 [ "$(jq -r '.userConfig.context_window | "\(.type) \(.default)"' "$PJ")" = "string auto" ] \
   && ok "userConfig.context_window is string, default auto" || bad "userConfig.context_window"
 jq -r '.userConfig.context_window.description' "$PJ" | grep -q '1m' \
@@ -69,8 +69,8 @@ mk_transcript "$W/high.jsonl" 150000   # 75% of 200K, 15% of 1M
 mk_transcript "$W/at.jsonl" 40000      # exactly 20% of 200K
 mk_transcript "$W/low.jsonl" 30000     # 15% of 200K
 
-echo "C1 option absent, 0, out of range or not an integer: no output, exit 0"
-for v in "" 0 96 100 -5 abc 40.5; do
+echo "C1 option 0, out of range or not an integer: no output, exit 0"
+for v in 0 96 100 -5 abc 40.5; do
   run UserPromptSubmit "$W/high.jsonl" "$v"
   silent && ok "off with '$v'" || bad "off with '$v': rc=$RC out=$out"
 done
@@ -78,6 +78,14 @@ done
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho PYTHON-STARTED\n' >"$W/bin/python3"; chmod +x "$W/bin/python3"
 printf '{"hook_event_name":"UserPromptSubmit"}' | PATH="$W/bin:$PATH" CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT=0 bash "$HOOK" >"$W/out" 2>&1
 [ ! -s "$W/out" ] && ok "option 0 does not start python" || bad "option 0 started python: $(cat "$W/out")"
+
+echo "C1b option empty or unset means the default 40%"
+run UserPromptSubmit "$W/high.jsonl" ""; ctx | grep -q '컨텍스트 75%(기준 40%)' && ok "empty → 40% (75% notifies)" || bad "empty default: out=$out"
+run UserPromptSubmit "$W/low.jsonl" "";  silent && ok "empty → 40% (15% silent)" || bad "empty low: out=$out"
+printf '{"hook_event_name":"UserPromptSubmit","session_id":"u1","cwd":"%s","transcript_path":"%s"}' "$PROJ" "$W/high.jsonl" >"$W/in"
+env -u ANTHROPIC_MODEL -u CLAUDE_CONFIG_DIR -u CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT HOME="$FAKE_HOME" CLAUDE_PROJECT_DIR="$PROJ" \
+  CLAUDE_PLUGIN_DATA="$DATA" TMPDIR="$TMPD" CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k bash "$HOOK" <"$W/in" >"$W/out" 2>/dev/null
+grep -q '기준 40%' "$W/out" && ok "unset → 40%" || bad "unset default: $(cat "$W/out")"
 
 echo "C2 threshold boundaries on UserPromptSubmit (200K window)"
 run UserPromptSubmit "$W/low.jsonl" 20;  silent && ok "15% < 20%: silent" || bad "below: rc=$RC out=$out"

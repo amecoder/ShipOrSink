@@ -353,14 +353,14 @@ agy conversations compact
 agy -p=x
 EOF
 
-echo "[S1] 스위치가 꺼져 있으면(빈 값·false·0·off) 잠긴 세션이어도 두 모드 모두 아무것도 하지 않는다"
-for v in "" false 0 off; do
+echo "[S1] 스위치를 false·0·off·no 로 끄면 잠긴 세션이어도 두 모드 모두 아무것도 하지 않는다"
+for v in false 0 off no FALSE; do
   prompt "s1$v" "HANDOFF 고쳐 줘" "$R/report.jsonl" "CLAUDE_PLUGIN_OPTION_RESTATE_GATE=$v"
   [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ "$(state "s1$v")" = none ] && ok "글: 꺼짐 '$v'" || bad "글: 꺼짐 '$v'" "rc=$RC out=$OUT state=$(state "s1$v")"
   tool g1 Edit '{"file_path":"/x/a.md"}' "CLAUDE_PLUGIN_OPTION_RESTATE_GATE=$v"
   passed && ok "도구: 꺼짐 '$v'" || bad "도구: 꺼짐 '$v'" "rc=$RC out=$OUT"
 done
-for v in 1 yes on; do
+for v in "" 1 yes on true; do
   tool g1 Edit '{"file_path":"/x/a.md"}' "CLAUDE_PLUGIN_OPTION_RESTATE_GATE=$v"
   denied && ok "켜짐 '$v' 이면 막힘" || bad "켜짐 '$v' 인데 통과" "rc=$RC out=$OUT"
 done
@@ -383,7 +383,7 @@ prompt s3b "다른 거 해 줘" "$R/report.jsonl"
 printf '%s' "$OUT" | jq -e '.hookSpecificOutput.additionalContext | (contains("진행할까") and contains("사용자가") and (contains("자기야") | not))' >/dev/null 2>&1 \
   && ok "잠김 안내가 \"진행할까\" 와 \"사용자\" 를 쓴다" || bad "잠김 안내 문구" "$OUT"
 
-echo "[S4] hooks.json 에 세 자리로 등록되고, plugin.json 은 두 스위치를 꺼진 기본값으로 선언한다"
+echo "[S4] hooks.json 에 세 자리로 등록되고, plugin.json 은 스위치를 켜진 기본값으로 선언한다"
 HJ="$PLUGIN/hooks/hooks.json"; PJ="$PLUGIN/.claude-plugin/plugin.json"
 jq -e '[.hooks.UserPromptSubmit[].hooks[].command | select(contains("restate-gate.sh\" prompt"))] | length == 1' "$HJ" >/dev/null \
   && ok "UserPromptSubmit 에 prompt 모드" || bad "UserPromptSubmit 등록 없음"
@@ -391,8 +391,8 @@ jq -e '[.hooks.PreToolUse[] | select(.matcher == "") | .hooks[].command | select
   && ok "PreToolUse 에 모든 도구 대상 tool 모드" || bad "PreToolUse 등록 없음"
 jq -e '[.hooks.PreSkillShellCommand[]? | select(.matcher == "Bash|PowerShell") | .hooks[] | select((.command | contains("restate-gate.sh\" tool")) and .onFailure == "block")] | length == 1' "$HJ" >/dev/null \
   && ok "PreSkillShellCommand 에 Bash|PowerShell · onFailure block" || bad "PreSkillShellCommand 등록 없음"
-[ "$(jq -r '.userConfig.restate_gate | "\(.type) \(.default)"' "$PJ")" = "boolean false" ] \
-  && ok "userConfig.restate_gate 는 boolean, 기본 false" || bad "userConfig.restate_gate"
+[ "$(jq -r '.userConfig.restate_gate | "\(.type) \(.default)"' "$PJ")" = "boolean true" ] \
+  && ok "userConfig.restate_gate 는 boolean, 기본 true" || bad "userConfig.restate_gate"
 [ "$(jq -r '.userConfig.approval_words | "\(.type) [\(.default)]"' "$PJ")" = "string []" ] \
   && ok "userConfig.approval_words 는 string, 기본 빈 값" || bad "userConfig.approval_words"
 
