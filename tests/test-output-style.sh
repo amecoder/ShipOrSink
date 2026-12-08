@@ -26,4 +26,7 @@ done
 echo "O5 replies that ask for approval carry a marker the restate gate reads"
 grep -q '이해한 대로' "$STYLE" && grep -q '진행할까' "$STYLE" && ok "restatement and '진행할까'" || bad "approval marker guidance missing"
 
+echo "O6 work to resume after /clear is marked (진행 중) and 「/clear 뒤에 시작」 on the same line"
+grep -E '\(진행 중\)' "$STYLE" | grep -q '/clear` 뒤에 시작」' && ok "resume line names both marks" || bad "resume rule missing"
+
 summary
