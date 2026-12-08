@@ -22,8 +22,13 @@ GIT_READ = frozenset(
         "ls-files",
         "ls-tree",
         "rev-parse",
+        "range-diff",
     }
 )
+# git grep -O/--open-files-in-pager runs a program on the matching files.
+GIT_GREP_PAGER = "--open-files-in-pager"
+# git reflog subcommands that rewrite or drop reflog entries; anything else shows them.
+GIT_REFLOG_WRITE = frozenset({"expire", "delete", "drop", "write"})
 # Options that only say where the repository is: --git-dir=X, --work-tree X, ...
 GIT_LOCATION = ("--git-dir", "--work-tree")
 AWK_UNSAFE = re.compile(
@@ -484,7 +489,23 @@ def git_reads(args: list[str]) -> bool:
         return opts == ["-v"] or (opts[:1] == ["get-url"] and len(opts) == 2)
     if sub == "check-ignore":
         return "--stdin" not in opts
+    if sub == "grep":
+        return not any(grep_pager(o) for o in opts)
+    if sub == "reflog":
+        return not opts or opts[0] not in GIT_REFLOG_WRITE
     return sub in GIT_READ
+
+
+def grep_pager(arg: str) -> bool:
+    """git grep -O (alone or in a short cluster) or --open-files-in-pager and its abbreviations.
+
+    A short cluster with an O is refused even when the O is a value ("-eO"): refusing a read is the
+    safe side. "--o" is ambiguous in git, so refusing it as an abbreviation is safe too.
+    """
+    name = arg.split("=", 1)[0]
+    if name.startswith("--"):
+        return len(name) > 2 and GIT_GREP_PAGER.startswith(name)
+    return name.startswith("-") and "O" in name[1:]
 
 
 def awk_reads(args: list[str]) -> bool:

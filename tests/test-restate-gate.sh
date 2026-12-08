@@ -449,6 +449,37 @@ expect_state b1d locked "바꾼 말에 다른 낱말이 섞이면 잠김"
 prompt b1e "오케이 없이 해" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=오케이"
 expect_state b1e locked "바꾼 말도 \"없이\" 가 있으면 잠김"
 
+echo "[B3] 잠긴 턴에 읽기만 하는 git — grep·reflog·range-diff·remote -v (페이저·쓰기 하위 명령은 막는다)"
+prompt b3 "기록 보고 고쳐"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash b3 pass "$c"; done <<'EOF'
+git grep -n restate -- plugins
+git grep -l --only-matching foo
+git grep -e -n -- docs
+git -C /x grep foo
+git reflog
+git reflog -n 5
+git reflog show HEAD
+git reflog exists refs/heads/main
+git reflog main
+git range-diff main...HEAD
+git range-diff --creation-factor=80 A..B C..D
+git remote -v
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash b3 deny "$c"; done <<'EOF'
+git grep -O foo
+git grep -Ovim foo
+git grep -nO foo
+git grep --open-files-in-pager=vim foo
+git grep --open foo
+git grep --textconv foo
+git reflog expire --expire=now --all
+git reflog delete HEAD@{1}
+git reflog drop main
+git reflog write main x y msg
+git range-diff --output=x A..B C..D
+git range-diff --ext-diff A..B C..D
+EOF
+
 echo "[B2] 잠긴 턴에 읽기만 하는 명령 — git ls-files·remote·od·awk·변수 대입·claude-promote"
 prompt b2 "상태 보고 커밋해"
 while IFS= read -r c; do [ -n "$c" ] && expect_bash b2 pass "$c"; done <<'EOF'
