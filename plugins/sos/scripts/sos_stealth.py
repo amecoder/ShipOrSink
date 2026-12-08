@@ -41,6 +41,7 @@ def git(cwd: Path, *args: str) -> str | None:
             ["git", "-C", str(cwd), *args],
             capture_output=True,
             text=True,
+            errors="replace",  # a non-UTF-8 file in `git diff` must not crash the hooks
             timeout=5,
             check=False,
         )
@@ -68,12 +69,14 @@ def state_root(cwd: Path) -> Path | None:
     return Path(gd) / "sos" / "stealth" if gd else None
 
 
+def branch_state(root: Path, branch: str) -> Path:
+    return root / branch.replace("%", "%25").replace("/", "%2F") / "state.json"
+
+
 def state_path(cwd: Path) -> Path | None:
     """Where the state of the branch checked out at `cwd` lives (None outside git)."""
     root, b = state_root(cwd), branch_of(cwd)
-    if root is None or not b:
-        return None
-    return root / b.replace("%", "%25").replace("/", "%2F") / "state.json"
+    return branch_state(root, b) if root is not None and b else None
 
 
 def read_state(p: Path) -> dict[str, Any] | None:
@@ -91,13 +94,16 @@ def load(cwd: Path) -> tuple[Path, dict[str, Any]] | None:
     The fallback keeps the locks on when the run checks out another branch,
     including one whose earlier run has finished.
     """
-    p = state_path(cwd)
+    root = state_root(cwd)
+    if root is None:
+        return None
+    b = branch_of(cwd)
+    p = branch_state(root, b) if b else None
     own = read_state(p) if p is not None and p.is_file() else None
     if p is not None and own is not None and running(own):
         return p, own
-    root = state_root(cwd)
     found: list[tuple[float, Path]] = []
-    for q in root.glob("*/state.json") if root is not None and root.is_dir() else []:
+    for q in root.glob("*/state.json") if root.is_dir() else []:
         with contextlib.suppress(OSError):
             found.append((q.stat().st_mtime, q))
     for _, q in sorted(found, reverse=True):
@@ -223,11 +229,6 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
     if b in default_branches(cwd):
         problems.append(f"기본 브랜치({b})야. 기능 브랜치에서 시작해.")
     problems += [f"필수 도구 없음: {t} (/sos:doctor)" for t in doctor_missing()]
-    old = load(cwd)
-    if old and running(old[1]):
-        problems.append(
-            f"이미 스텔스가 돌고 있어({old[0]}). 이어 가려면 「이어서 진행」."
-        )
     if not a.task:
         problems.append("작업이 하나도 없어(--task ID:제목).")
     ids = [t.partition(":")[0].strip() for t in a.task]
@@ -240,7 +241,7 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
             "[sos stealth] 시작 점검 실패:\n- " + "\n- ".join(problems), file=sys.stderr
         )
         return 1
-    tasks = [parse_task(t) for t in a.task]  # start writes a new file: no race
+    tasks = [parse_task(t) for t in a.task]
     tasks[0]["status"] = "active"
     state = {
         "version": 1,
@@ -258,7 +259,15 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         "same_count": 0,
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
-    save(path, state)
+    with locked(cwd):  # two starts at once must not leave two running states
+        old = load(cwd)
+        if old and running(old[1]):
+            print(
+                f"[sos stealth] 이미 스텔스가 돌고 있어({old[0]}). 이어 가려면 「이어서 진행」.",
+                file=sys.stderr,
+            )
+            return 1
+        save(path, state)
     print(path)
     return 0
 
@@ -322,7 +331,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(state, ensure_ascii=False))
         return 0
     with locked(cwd):
-        path, state = load(cwd) or (path, state)
+        reloaded = load(cwd)
+        if reloaded is None:
+            print("[sos stealth] 상태 파일이 사라졌어.", file=sys.stderr)
+            return 1
+        path, state = reloaded
         if not running(state):
             print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
             return 1

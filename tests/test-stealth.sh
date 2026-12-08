@@ -79,6 +79,11 @@ echo "S2 Stop hook loop"
 R="$(approved_repo)"
 [ -z "$(stop_hook "$R" s1)" ] && ok "no state: lets the turn stop" || bad "blocked without state"
 start "$R"
+W0="$R-wt0"; TMPS+=("$W0"); git -C "$R" worktree add -q "$W0" -b side 2>/dev/null
+[ -z "$(stop_hook "$W0" sx)" ] && ok "unbound run: a session on another branch does not take it" || bad "another branch took the run"
+prompt_hook "$W0" sx "다른 작업 폴더의 글" >/dev/null
+[ "$(field "$R" "d['paused']")" = False ] && ok "unbound run: words on another branch do not pause it" || bad "paused from another branch"
+[ -z "$(stop_hook "$R" "")" ] && ok "an empty session id does not bind" || bad "bound an empty session"
 O="$(stop_hook "$R" s1)"
 printf '%s' "$O" | grep -q '"decision": "block"' && ok "running: blocks the stop" || bad "no block: $O"
 printf '%s' "$O" | grep -q 'state.json' && ok "reason points at the state file" || bad "reason: $O"
@@ -115,6 +120,10 @@ stop_hook "$R" s1 >/dev/null; echo x >> "$R/a"; stop_hook "$R" s1 >/dev/null; ec
 [ "$(field "$R" "d['pause_reason']")" = max-stops ] && ok "pause reason is max-stops" || bad "reason: $(field "$R" "d['pause_reason']")"
 prompt_hook "$R" s1 "이어서 진행" >/dev/null
 stop_hook "$R" s1 | grep -q decision && ok "resume after max-stops starts a new count" || bad "stopped right after resume"
+
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+printf 'caf\xe9\n' > "$R/latin1.txt"; git -C "$R" add latin1.txt; git -C "$R" commit -qm l; printf 'na\xefve\n' >> "$R/latin1.txt"
+stop_hook "$R" s1 | grep -q decision && ok "a changed non-UTF-8 file does not break the loop" || bad "loop broke on non-UTF-8 diff"
 
 echo "S3 human prompt pauses, 「이어서 진행」 resumes"
 R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
@@ -153,5 +162,8 @@ python3 "$CLI" --cwd "$R" pause --reason human >/dev/null
 gate | grep -q deny && ok "paused stealth: the gate locks again" || bad "gate open while paused"
 R="$(approved_repo)"; start "$R"
 gate | grep -q deny && ok "before the first Stop binds a session the gate stays locked" || bad "unbound run opened the gate"
+printf '{"session_id":"","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/a","content":"x"}}' "$R" "$R" > "$D/in.json"
+echo '{"state":"locked"}' > "$D/restate-gate/unknown.json"
+CLAUDE_PLUGIN_DATA="$D" python3 "$GATE" tool < "$D/in.json" | grep -q deny && ok "an empty session id never passes as the run" || bad "empty session passed the gate"
 
 summary

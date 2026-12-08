@@ -730,7 +730,12 @@ def stealth_running(cwd: Any, session: str) -> bool:
     from sos_stealth import active, load  # pyright: ignore[reportMissingImports]
 
     found = load(Path(cwd))
-    return bool(found and active(found[1]) and found[1].get("session_id") == session)
+    return bool(
+        bool(session)
+        and found
+        and active(found[1])
+        and found[1].get("session_id") == session
+    )
 
 
 def run_tool(data: dict[str, Any]) -> None:

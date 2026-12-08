@@ -65,13 +65,22 @@ def continue_reason(path: Path, state: dict[str, Any]) -> str:
         return (
             f"[sos 스텔스] 모든 작업이 끝났어. {fd}/STEALTH-REPORT.md 에 작업별 결과, 머지한 PR, "
             "넘긴 작업과 이유, 이상해 보인 AC·테스트, 사람이 할 일, AC 밖 제안을 쓰고 "
-            f"`python3 {CLI} finish` 를 실행해. 상태 파일: {path}"
+            f'`python3 "{CLI}" finish` 를 실행해. 상태 파일: {path}'
         )
     return (
         f"[sos 스텔스] 사람에게 묻지 말고 다음 단계를 진행해. {task_line(state)}. "
         f"상태 파일 {path} 와 {fd}/STATE.md 를 읽고 sos:cycle 「스텔스」 절차를 따른다. "
         "SPEC·TC·done.sh·TEST-LEDGER 와 배포는 잠겨 있다."
     )
+
+
+def owns(cwd: Path, state: dict[str, Any], sid: str) -> bool:
+    """This session drives the run: it is bound to it, or the run is still
+    unbound (before its first Stop) and the session sits on the run's branch."""
+    if not sid:
+        return False
+    bound = state.get("session_id") or ""
+    return bound == sid or (not bound and branch_of(cwd) == state.get("branch"))
 
 
 def run_stop(data: dict[str, Any]) -> dict[str, Any] | None:
@@ -88,7 +97,7 @@ def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
     if state.get("status") != "running" or state.get("paused"):
         return None
     sid = str(data.get("session_id") or "")
-    if state.get("session_id") and state["session_id"] != sid:
+    if not owns(cwd, state, sid):
         return None
     state["session_id"] = sid
     state["stops"] = int(state.get("stops", 0)) + 1
@@ -133,12 +142,13 @@ def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
     path, state = found
     if state.get("status") != "running":
         return None
-    owner = state.get("session_id") in ("", sid)
-    if (
-        resumes(prompt)
-        and branch_of(cwd) == state.get("branch")
-        and (owner or state.get("paused"))
-    ):
+    owner = owns(cwd, state, sid)
+    # A paused run may also be taken over by a new session on the run's branch
+    # (a restarted Claude Code); a session elsewhere cannot take it.
+    takeover = (
+        bool(sid) and state.get("paused") and branch_of(cwd) == state.get("branch")
+    )
+    if resumes(prompt) and (owner or takeover):
         state.update(
             paused=False,
             pause_reason="",
