@@ -11,7 +11,7 @@ description: >-
 
 ## 순서
 
-1. **캐묻기**: `grilling` 스킬이 있으면 `Skill` 도구로 부른다. 없으면 [brainstorm-design.md](../../references/brainstorm-design.md#phase-0-brainstorm-기획-브레인스토밍--briefmd) 의 인터뷰를 따른다. 사실은 코드와 문서에서 직접 찾고, 결정만 사용자에게 묻는다.
+1. **캐묻기**: `Skill` 도구로 `sos:grill` 을 부른다. 질문 받는 방식(한 번에, 하나씩, 문서)은 그 스킬이 정한다. BRIEF 에 넣을 항목은 [brainstorm-design.md](../../references/brainstorm-design.md#phase-0-brainstorm-기획-브레인스토밍--briefmd) 를 따른다. 사실은 코드와 문서에서 직접 찾고, 결정만 사용자에게 묻는다.
 2. **문서**: [brainstorm-design.md Phase 1](../../references/brainstorm-design.md#phase-1-design-문서-생성) 대로 `docs/features/<YYYY-MM-DD>_<기능>/` 에 BRIEF·PLAN·SPEC·DESIGN 을 쓰고 섹션별 승인을 받는다.
 3. **AC 쓰기**: SPEC.md 의 AC 는 `AC-01` 부터 번호를 붙이고, 관찰 가능한 결과로 쓴다. 예: "틀린 비밀번호로 로그인하면 401 과 `invalid_credentials` 를 돌려준다". 구현 방법은 쓰지 않는다. 번호는 다시 쓰지 않는다.
 
