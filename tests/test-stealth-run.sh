@@ -71,7 +71,7 @@ grep -q '"240"' "$DEBATE" && ok "default timeout 240 s (inside the 600 s Bash ca
 echo "R2 merge gate records the head only when every check passes"
 R="$(approved_repo)"; G="$(tmpd)"; SHA="$(git -C "$R" rev-parse HEAD)"
 stub "$G" gh "case \"\$*\" in *'pr checks'*) exit \"\${CHECKS_RC:-0}\";; *'pr view'*) echo \"\${PR_HEAD:-\$(git rev-parse HEAD)}\";; esac"
-gate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr "${1:-7}" 2>&1); }
+gate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1); }
 RV="$(python3 "$CLI" --cwd "$R" review-path --pr 7)"; RV9="$(python3 "$CLI" --cwd "$R" review-path --pr 9)"
 case "$RV" in "$R"/.git/*) ok "review path is inside .git, outside the worktree";; *) bad "review path: $RV";; esac
 case "$RV" in *"pr-7-${SHA:0:12}.md") ok "review path names the reviewed HEAD";; *) bad "review path: $RV";; esac
