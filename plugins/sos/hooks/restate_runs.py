@@ -25,7 +25,7 @@ PYTEST_CMD = re.compile(r"(?:(?:^|.*/)bin/)?pytest")
 # --log-file, --debug), sends results away (--pastebin) and options plugins add (xdist's --tx, --dist).
 PYTEST = OptSpec(
     flags="qvxslh",
-    values="kmrWn",  # -n is xdist's worker count
+    values="kmrn",  # -n is xdist's worker count; -W is left out, its category imports any module
     long_flags=frozenset(
         {
             "--quiet",

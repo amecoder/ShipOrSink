@@ -44,6 +44,10 @@ GIT_CAT_FILE_FLAGS = frozenset(
 GIT_UNSAFE_LONG = ("--output", "--upload-pack", "--exec", "--ext-diff", "--textconv")
 # A word the shell ends a word on; a # right after one of these starts a comment.
 WORD_BREAKS = " \t\n;|&()<>"
+# zsh reads $NAME[...] as a subscript and evaluates it as arithmetic, where a NAME[$(cmd)] in the value runs cmd.
+SUBSCRIPT = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\[")
+# bash opens a network connection for a redirect to these.
+DEV_NET = re.compile(r"/dev/(?:tcp|udp)/")
 
 
 @dataclass(frozen=True)
@@ -130,11 +134,11 @@ GH_AUTH_STATUS = OptSpec(
     long_values=frozenset({"--hostname"}),
 )
 # git fetch updates only remote-tracking refs and FETCH_HEAD with these options. -u, --depth, --unshallow,
-# --upload-pack and refspecs with ":" or "+" (which write local branches) are left out.
+# --upload-pack, --tags and refspecs with ":" or "+" or a "tag NAME" pair (which write local refs) are left out.
 GIT_FETCH = OptSpec(
     flags="qvp",
     long_flags=frozenset(
-        {"--quiet", "--verbose", "--prune", "--all", "--tags", "--no-tags", "--dry-run"}
+        {"--quiet", "--verbose", "--prune", "--all", "--no-tags", "--dry-run"}
     ),
 )
 GIT_LS_REMOTE = OptSpec(
@@ -223,8 +227,13 @@ def expanded_vars(segment: str) -> list[tuple[str, bool]]:
 
 
 def glob_words(segment: str) -> bool:
-    """True when a word starts with an unquoted * ? or [, which may expand to a file named like an option."""
-    quote, start = "", True
+    """True when a word starts with an unquoted * ? or [, or a word starting with "-" holds one ("-delet?"):
+    either may expand to a file named like an option."""
+    quote, start, dash = (
+        "",
+        True,
+        False,
+    )  # dash: the word began with "-", so a glob may name an option
     i = 0
     while i < len(segment):
         c = segment[i]
@@ -237,13 +246,15 @@ def glob_words(segment: str) -> bool:
         elif c in "'\"":
             quote, start = c, False
         elif c in BLANKS:
-            start = True
+            start, dash = True, False
         else:
             lone_bracket = c == "[" and segment[i + 1 : i + 2] in ("", *BLANKS)
             if (
-                start and c in GLOB_START and not lone_bracket
+                (start or dash) and c in GLOB_START and not lone_bracket
             ):  # "[" alone is the test command
                 return True
+            if start:
+                dash = c == "-"
             start = False
         i += 1
     return False
@@ -253,8 +264,11 @@ def split_command(command: str) -> list[str] | None:
     """Segments between unquoted ; & | and newlines, comments dropped. None when the command can write a file
     or run other code, or when the shell would split it differently: a redirect to anything but /dev/null or a
     file descriptor, $( ), backticks, ${...} other than ${NAME}, $[...], $'...', $"...", a here-document,
-    a subshell, or a brace other than {} and git's @{...}. Backslash-newline is joined first, as the shell does."""
+    a subshell, a brace other than {} and git's @{...}, zsh's $~ $= $^ and $NAME[...], or /dev/tcp and
+    /dev/udp. Backslash-newline is joined first, as the shell does."""
     command = join_lines(command)
+    if DEV_NET.search(command):
+        return None
     segments: list[str] = []
     buf: list[str] = []
     quote = ""
@@ -278,6 +292,8 @@ def split_command(command: str) -> list[str] | None:
             return None  # $'...' and $"..." end where the shell, not this reader, says
         elif c == "$" and command[i + 1 : i + 2] in ("~", "=", "^"):
             return None  # zsh $~x globs the value (with (e:...:) qualifiers), $=x splits it, $^x distributes it
+        elif c == "$" and SUBSCRIPT.match(command, i):
+            return None  # zsh $x[...]: the subscript is arithmetic, which can run a command
         elif c == "\\" and i + 1 < n:
             if command[i + 1] == "\n":
                 return None  # join_lines left it, so this reader and the shell disagree on a comment
@@ -423,7 +439,9 @@ def git_reads(args: list[str]) -> bool:
         return False
     if sub == "fetch":
         refs = operands(opts, GIT_FETCH)
-        return refs is not None and not any(":" in r or r.startswith("+") for r in refs)
+        return refs is not None and not any(
+            ":" in r or r.startswith("+") or r == "tag" for r in refs
+        )
     if sub == "ls-remote":
         return operands(opts, GIT_LS_REMOTE) is not None
     flags = [o for o in opts if o.startswith("-")]

@@ -1127,4 +1127,46 @@ printf '{"state":"unlocked"}' > "$ST/g27u.json"
 tool g27u Edit; passed && ok "풀린 상태 파일이면 통과" || bad "풀린 상태인데 막힘" "rc=$RC out=$OUT"
 tool g27none Edit; passed && ok "상태 파일이 없으면 통과(새 세션)" || bad "상태 파일 없는데 막힘" "rc=$RC out=$OUT"
 
+
+echo "[G28] 0.5.1 4차 검토: zsh 산술 평가(정수 특수 변수·\$NAME[…]), 이미 export 된 변수, gh --web, /dev/tcp, 판정 뒤 출력 오류"
+prompt g28 "새 일 해 줘" "$R/report.jsonl"; expect_state g28 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g28 deny "$c"; done <<'EOF'
+SECONDS='HOME[$(touch pwn)]'
+RANDOM='HOME[$(touch pwn)]'
+COLUMNS='HOME[$(touch pwn)]' ls
+LINES=3 ls
+for SECONDS in 'HOME[$(touch pwn)]'; do true; done
+for OPTIND in 1; do true; done
+x='HOME[$(touch pwn)]'; echo $HOME[x]
+echo "$HOME[1]"
+test 'HOME[$(touch pwn)]' -eq 0
+[ 'HOME[1]' -lt 2 ]
+x='HOME[1]'; test x -eq 0
+gh pr view 1 --web
+gh pr view 1 -w
+gh repo view --web
+cat </dev/tcp/example.com/80
+git fetch --tags origin
+git fetch origin tag v1
+pytest -W 'ignore::antigravity.X'
+find . -delet?
+uniq -*
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g28 pass "$c"; done <<'EOF'
+test 3 -eq 3
+[ 2 -lt 10 ]
+x=1; echo $x
+R=o/r; echo $R
+gh pr view 1
+find . -name 'a?'
+EOF
+c=$'BROWSER=\'sh -c "touch pwn"\'; gh pr view 1'
+tool g28 Bash "$(jq -nc --arg c "$c" '{command:$c}')" BROWSER=firefox
+denied && ok "이미 export 된 BROWSER 를 혼자 쓴 대입으로 바꾸면 막힘" || bad "export 된 변수 대입 통과" "rc=$RC out=$OUT"
+tool g28 Bash "$(jq -nc '{command:"for BROWSER in x; do true; done"}')" BROWSER=firefox
+denied && ok "이미 export 된 변수 이름의 반복문도 막힘" || bad "export 된 변수 반복문 통과" "rc=$RC out=$OUT"
+OUT=$(printf '%s' '{"hook_event_name":"PreToolUse","session_id":"g28","tool_name":"Bash","tool_input":{"command":"touch pwn \ud800"}}' \
+  | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
+denied && ok "짝 없는 서로게이트가 든 명령도 막힘(출력 오류로 열리지 않음)" || bad "서로게이트 명령이 통과" "rc=$RC out=$OUT"
+
 summary

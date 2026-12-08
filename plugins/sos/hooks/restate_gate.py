@@ -195,9 +195,7 @@ VERSION_COMMANDS = frozenset(
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*", re.S)
-ENV_FOR_COMMAND = re.compile(
-    r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR|COLUMNS"
-)
+ENV_FOR_COMMAND = re.compile(r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR")
 SHELL_ACTS_ON = re.compile(
     r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
     r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL"
@@ -206,7 +204,13 @@ SHELL_ACTS_ON = re.compile(
     r"|FPATH|MODULE_PATH|MANPATH|ZDOTDIR|READNULLCMD|NULLCMD|LESSOPEN|LESSCLOSE|GCONV_PATH"
     # read by the tools on the pass list once already exported: "UV_INDEX_URL=x; uv run ..." would reach uv
     r"|UV_\w+|MYPY\w*|AWK\w*|JQ_\w+|\w*_proxy|\w*_PROXY|SSL_\w+|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE"
+    # integer specials: zsh evaluates a value given to them as arithmetic, where NAME[$(cmd)] runs cmd
+    r"|SECONDS|RANDOM|SRANDOM|LINENO|OPTIND|OPTARG|COLUMNS|LINES|SHLVL|TMOUT|KEYTIMEOUT|SAVEHIST|MAILCHECK"
+    r"|LISTMAX|DIRSTACKSIZE|BAUD|ERRNO|TRY_BLOCK_\w+|ZLE_\w+|EPOCH\w*|BASH_\w+"
 )
+# test and [ compare these as numbers; zsh evaluates each side as arithmetic, so only integers are let through.
+ARITH_TEST = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge"})
+INTEGER = re.compile(r"-?[0-9]+")
 # A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
 # plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
 ARG_VARS = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*|PWD")
@@ -456,6 +460,27 @@ def run_prompt(data: dict[str, Any]) -> None:
         )
 
 
+def shell_name_unsafe(name: str) -> bool:
+    """A name a lone assignment or a for loop must not set: one the shell acts on, a plugin folder, or one
+    already exported, since setting it then reaches every later program ("BROWSER=x; gh pr view --web")."""
+    return bool(
+        SHELL_ACTS_ON.fullmatch(name)
+        or PLUGIN_ENV.fullmatch(name)
+        or name in os.environ
+    )
+
+
+def arith_test_safe(args: list[str]) -> bool:
+    """Both sides of every -eq/-ne/-lt/-le/-gt/-ge in a test or [ are integers."""
+    for k, arg in enumerate(args):
+        if arg in ARITH_TEST:
+            left = args[k - 1] if k > 0 else ""
+            right = args[k + 1] if k + 1 < len(args) else ""
+            if not (INTEGER.fullmatch(left) and INTEGER.fullmatch(right)):
+                return False
+    return True
+
+
 def assignments_read(argv: list[str], moved: bool = False) -> bool:
     """Leading NAME=value words: judge what they set, then the command after them."""
     names: list[str] = []
@@ -464,10 +489,7 @@ def assignments_read(argv: list[str], moved: bool = False) -> bool:
         names = [*names, match.group(1)]
         rest = rest[1:]
     if not rest:  # a plugin folder set here would reach every later $SOS_ROOT
-        return not any(
-            SHELL_ACTS_ON.fullmatch(name) or PLUGIN_ENV.fullmatch(name)
-            for name in names
-        )
+        return not any(shell_name_unsafe(name) for name in names)
     # SOS_PROMOTE_REPO only names which repo claude-promote.py reads; other plugin names move folders
     plugin_env = any(
         PLUGIN_ENV.fullmatch(name) and name != "SOS_PROMOTE_REPO" for name in names
@@ -514,8 +536,7 @@ def loop_part_reads(argv: list[str], moved: bool, plugin_env: bool) -> bool:
             len(args) >= 2
             and args[1] == "in"
             and bool(LOOP_NAME.fullmatch(args[0]))
-            and not SHELL_ACTS_ON.fullmatch(args[0])
-            and not PLUGIN_ENV.fullmatch(args[0])
+            and not shell_name_unsafe(args[0])
         )
     if cmd == "do":
         return not args or reads_only(args, moved, plugin_env)
@@ -531,7 +552,9 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return assignments_read(argv, moved)
     if cmd in LOOP_WORDS:
         return loop_part_reads(argv, moved, plugin_env)
-    if cmd in ("test", "[") and any(a in ("-v", "-R") for a in args):
+    if cmd in ("test", "[") and (
+        any(a in ("-v", "-R") for a in args) or not arith_test_safe(args)
+    ):
         return False  # bash evaluates an array subscript there: -v 'x[$(cmd)]' runs cmd
     if cmd in PLAIN_COMMANDS:
         return True
@@ -571,6 +594,10 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
             return gh_auth_status_reads(args[2:])
         if args[:1] == ["api"]:
             return gh_api_reads(args[1:])
+        if any(a.split("=", 1)[0] == "--web" or short_flag(a, "w") for a in args):
+            return (
+                False  # --web starts $BROWSER, which a lone assignment may have changed
+            )
         return tuple(args[:2]) in GH_READ or (len(args) >= 2 and args[0] == "search")
     if cmd == "xargs":
         inner = xargs_command(args)
@@ -666,10 +693,8 @@ def run_tool(data: dict[str, Any]) -> None:
         with open(path, encoding="utf-8") as fh:
             saved = json.load(fh)
         locked = not isinstance(saved, dict) or saved.get("state") != "unlocked"
-    except (
-        OSError,
-        ValueError,
-    ) as exc:  # a folder or a broken file in its place: deny (fail-closed)
+    # a folder or a broken file in its place: deny (fail-closed)
+    except (OSError, ValueError) as exc:
         log_error("tool", exc)
         locked = True
     if not locked:
@@ -679,13 +704,12 @@ def run_tool(data: dict[str, Any]) -> None:
             return  # an approved stealth run drives this session (D8)
     except Exception as exc:  # unknown stealth state: keep the lock (fail-closed)
         log_error("tool", exc)
-    cwd = data.get("cwd")
-    if isinstance(cwd, str) and os.path.isdir(cwd):
-        os.chdir(
-            cwd
-        )  # relative paths in the command are resolved where the shell runs it
-    tool_input = data.get("tool_input")
     try:
+        cwd = data.get("cwd")
+        if isinstance(cwd, str) and os.path.isdir(cwd):
+            # relative paths in the command are resolved where the shell runs it
+            os.chdir(cwd)
+        tool_input = data.get("tool_input")
         what = blocked(
             str(data.get("tool_name") or ""),
             tool_input if isinstance(tool_input, dict) else {},
@@ -695,6 +719,8 @@ def run_tool(data: dict[str, Any]) -> None:
         what = "판정하다 오류가 난 도구 호출"
     if what is None:
         return
+    # a lone surrogate quoted from the command is not valid in JSON: replace it, or the deny may not be read
+    what = what.encode("utf-8", "replace").decode("utf-8")
     print(
         json.dumps(
             {
