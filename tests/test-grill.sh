@@ -43,7 +43,7 @@ PY
 )"
 [ "$out" = "ok" ] && ok "userConfig.grill_mode" || bad "userConfig.grill_mode: $out"
 
-echo "G7 the question shapes are what the restate gate and the decision-shape check read"
+echo "G6 the question shapes are what the restate gate and the decision-shape check read"
 out="$(python3 - "$SKILL" "$PLUGIN/hooks" <<'PY2'
 import re, sys
 sys.path.insert(0, sys.argv[2])
@@ -59,14 +59,13 @@ if decision_shape.decision_shape(batch): problems.append("batch-flagged-as-missi
 if not restate_gate.asks_approval(shape["one"]): problems.append("one-not-approval")
 if decision_shape.decision_shape("하나 정해 줘.\n" + shape["one"]): problems.append("one-flagged")
 if not restate_gate.asks_approval(doc): problems.append("doc-not-approval")
-words = [w for w in ("진행해",) if w not in doc]
-if words: problems.append("doc-no-approval-word")
+if "진행해" not in doc: problems.append("doc-no-approval-word")
 print(",".join(problems) or "ok")
 PY2
 )"
 [ "$out" = "ok" ] && ok "batch, one and doc replies are read as approval requests" || bad "hook mismatch: $out"
 
-echo "G6 sos:spec asks through sos:grill"
+echo "G7 sos:spec asks through sos:grill"
 grep -q 'sos:grill' "$PLUGIN/skills/spec/SKILL.md" && ok "spec calls sos:grill" || bad "spec does not call sos:grill"
 
 summary

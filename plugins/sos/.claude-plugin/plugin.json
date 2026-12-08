@@ -48,7 +48,7 @@
     "grill_mode": {
       "type": "string",
       "title": "캐묻기 질문 받는 방식",
-      "description": "sos:grill 이 질문을 내는 방식. batch(라운드마다 한 번에), one(한 턴에 하나씩, 쉬운 설명과 추천), doc(질문서 문서에 답을 채움) 중 하나. 대화에서 「하나씩」「문서로」「한 번에」라고 말하면 그 회차만 바꾼다. 기본 batch.",
+      "description": "sos:grill 이 질문을 내는 방식. batch(라운드마다 한 번에), one(한 턴에 하나씩, 쉬운 설명과 추천), doc(질문서 문서에 답을 채움) 중 하나. 대화에서 「하나씩」「문서로」「한 번에」라고 말하면 그 캐묻기 동안만 바꾼다. 기본 batch.",
       "default": "batch"
     }
   }
