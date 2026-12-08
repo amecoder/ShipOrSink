@@ -11,6 +11,7 @@ from __future__ import annotations
 #   start  --feature-dir D --task ID:title ... [--max-stops N]  start check + new state
 #   status | path                                              print state JSON / its path
 #   task ID --status active|merged|draft [--pr N] [--note T] [--stage S] [--retried]
+#   freeze                                                     done.sh -> done.sh.frozen, once
 #   pause --reason R | finish
 # Only the UserPromptSubmit hook (a person's 「이어서 진행」) resumes a paused run;
 # there is no resume command, so the run cannot lift a person's pause itself.
@@ -22,11 +23,12 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Any
 
 DOC_NAMES = ("SPEC.md", "TC.md", "DESIGN.md")
@@ -114,7 +116,7 @@ def load(cwd: Path) -> tuple[Path, dict[str, Any]] | None:
 
 
 @contextlib.contextmanager
-def locked(cwd: Path) -> Iterator[None]:
+def locked(cwd: Path) -> Generator[None, None, None]:
     """Serialize read-modify-write of the states of this repository."""
     root = state_root(cwd)
     if root is None:
@@ -146,7 +148,11 @@ def active(state: dict[str, Any]) -> bool:
 
 
 def protected_files(root: Path, state: dict[str, Any]) -> set[Path]:
-    """The finish line stealth must not change (D4), as absolute paths."""
+    """The finish line stealth must not change (D4), as absolute paths.
+
+    sos:build freezes done.sh at the RED commit inside the run: that goes
+    through `sos_stealth.py freeze`, which copies only when no frozen copy exists.
+    """
     fd = root / str(state.get("feature_dir") or "")
     names = ("SPEC.md", "TC.md", "done.sh", "done.sh.frozen", "done.sh.approved")
     return {(fd / n).resolve() for n in names} | {
@@ -294,6 +300,25 @@ def cmd_task(path: Path, state: dict[str, Any], a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
+    """sos:build's freeze (`cp done.sh done.sh.frozen`) for a stealth run: never overwrites."""
+    fd = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd) / str(
+        state["feature_dir"]
+    )
+    frozen = fd / "done.sh.frozen"
+    if not (fd / "done.sh").is_file():
+        print(f"[sos stealth] {fd / 'done.sh'} 가 없어.", file=sys.stderr)
+        return 1
+    if os.path.lexists(frozen):
+        print(
+            f"[sos stealth] {frozen} 가 이미 있어. 다시 동결하지 않아.", file=sys.stderr
+        )
+        return 1
+    shutil.copy2(fd / "done.sh", frozen)
+    print(frozen)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sos_stealth")
     ap.add_argument("--cwd", default=".")
@@ -314,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("pause")
     p.add_argument("--reason", default="manual")
     sub.add_parser("finish")
+    sub.add_parser("freeze")
     a = ap.parse_args(argv)
     cwd = Path(a.cwd).resolve()
     if a.cmd == "start":
@@ -341,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if a.cmd == "task":
             return cmd_task(path, state, a)
+        if a.cmd == "freeze":
+            return cmd_freeze(cwd, state)
         if a.cmd == "pause":
             state.update(paused=True, pause_reason=a.reason)
         elif a.cmd == "finish":
