@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#52** `b692cd6` 문서: sos 0.6.0 계획 (스텔스 랄프 등 다섯 기능)
+  - `docs/plans/2026-12-08_sos-0.6.0-계획.md`. PR 1~5(캐묻기 이식, 도구 점검, 시안 먼저, 스텔스 랄프, 60% 압축)와 릴리스 PR
+
 ## 0.5.0 (2026-12-07)
 
 **동작이 바뀐다.** 0.5.0 부터 출력 스타일 `sos:beginner-friendly`, 되짚기 장치, 정할 것 묶음 검사, 컨텍스트 가드(40%)가 설치만으로 켜진다. 끄려면 `/plugin configure sos@shiporsink` 에서 `restate_gate`·`decision_shape` 를 `false`, `context_guard_pct` 를 `0` 으로 둔다. 출력 스타일은 sos 가 켜져 있는 동안 사용자 `outputStyle` 보다 앞서므로, 다른 스타일을 쓰려면 sos 를 끈다(README 「기본으로 켜지는 대화 기능과 끄는 법」).
