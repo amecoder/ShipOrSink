@@ -13,24 +13,31 @@ done
 grep -q '테스트로 판정' "$REF" && ok "states what is out of scope" || bad "no out-of-scope rule"
 
 echo "P2 as-is and to-be, side by side with a list of differences, saved under the feature folder"
-for word in 'as-is' 'to-be' '차이 목록' 'docs/features/<기능>/preview/'; do
+for word in 'as-is' 'to-be' '차이 목록' 'PREVIEW.md'; do
   grep -qF "$word" "$REF" && ok "has $word" || bad "missing $word"
 done
 grep -q 'playwright screenshot' "$REF" && ok "screenshot command" || bad "no screenshot command"
 
 echo "P3 no implementation before approval; stealth decides and attaches to the PR"
-grep -q '컨펌받기 전에는 구현 코드를 고치지 않는다' "$REF" && ok "waits for approval" || bad "no wait-for-approval rule"
+grep -q '컨펌받기 전에는 구현 코드를' "$REF" && ok "waits for approval" || bad "no wait-for-approval rule"
 grep -q '스텔스' "$REF" && grep -q 'PR 본문' "$REF" && ok "stealth attaches to the PR body" || bad "no stealth rule"
 
 echo "P4 works without playwright"
 grep -q 'playwright 가 없으면' "$REF" && grep -q 'sos:doctor' "$REF" && ok "fallback and doctor pointer" || bad "no fallback without playwright"
 
-echo "P5 sos:spec and sos:build send the agent here"
+echo "P5 sos:spec, sos:build and quick mode send the agent here"
 for s in spec build; do
-  grep -q 'design-preview.md' "$PLUGIN/skills/$s/SKILL.md" && ok "$s links the reference" || bad "$s does not link design-preview.md"
+  grep -q '](../../references/design-preview.md)' "$PLUGIN/skills/$s/SKILL.md" && ok "$s links the reference" || bad "$s does not link design-preview.md"
 done
+grep -q '](design-preview.md)' "$PLUGIN/references/quick-mode.md" && ok "quick mode links the reference" || bad "quick mode bypasses the preview"
 
-echo "P6 the approval question uses the decision-block shape the hooks read"
+echo "P6 one preview folder (dated feature folder, quick fallback) and an approval line build checks"
+grep -qF 'docs/features/<YYYY-MM-DD>_<기능>/preview/' "$REF" && ok "dated feature folder" || bad "preview folder is not the dated feature folder"
+grep -qF '.git/sos/done/<브랜치>/preview/' "$REF" && ok "quick-mode folder" || bad "no quick-mode folder"
+grep -q '상태: 컨펌' "$REF" && grep -q '상태: 결정' "$REF" && ok "approval line in PREVIEW.md" || bad "no approval line"
+grep -q '상태:' "$PLUGIN/skills/build/SKILL.md" && ok "build checks the approval line" || bad "build does not check the approval line"
+
+echo "P7 the approval question uses the decision-block shape the hooks read"
 for lead in '고를 수 있는 건' '내 추천은' '다른 걸 고르면'; do
   grep -q "$lead" "$REF" && ok "has '$lead'" || bad "missing '$lead'"
 done

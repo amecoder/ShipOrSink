@@ -19,7 +19,7 @@ description: >-
    bash "$SOS_ROOT/scripts/sos-lock.sh" on tests/      # 프로젝트 테스트 위치에 맞춰 패턴을 준다
    ```
    잠긴 동안 테스트 파일을 고치거나 지우면 훅이 막는다(exit 2).
-4. **GREEN**: 테스트를 통과하는 최소한의 코드를 쓴다. 사람이 눈으로 판단하는 것(화면, 문구, CLI 출력, 보고서 모양)을 바꾸는데 컨펌받은 시안이 `docs/features/<기능>/preview/` 에 없으면, 코드를 고치기 전에 [design-preview.md](../../references/design-preview.md) 대로 시안부터 컨펌받는다.
+4. **GREEN**: 테스트를 통과하는 최소한의 코드를 쓴다. 사람이 눈으로 판단하는 것(화면, 문구, CLI 출력, 보고서 모양)을 바꾸는데 기능 폴더의 `preview/PREVIEW.md` 에 `상태:` 줄(컨펌 또는 스텔스 결정)이 없으면, 코드를 고치기 전에 [design-preview.md](../../references/design-preview.md) 대로 시안부터 컨펌받는다.
 5. **REFACTOR**: 제품 코드만 정리한다. 테스트는 잠겨 있다.
 
 ## 테스트가 막힐 때
