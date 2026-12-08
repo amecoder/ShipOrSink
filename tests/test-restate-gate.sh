@@ -881,4 +881,54 @@ SOS_ROOT=/x mypy src
 CLAUDE_PLUGIN_DATA=/x mypy src
 EOF
 
+echo "[G24] 0.5.1: 짧은 승인 말·번호 앞 이름표는 풀고, 읽기만 하는 readlink·pgrep·ps·for·/usr/bin·ListAgents 는 통과한다"
+i=0
+for w in "ㅇㅇ" "ㅇㅇㅇ" "굿" "dmd" "tmddls" "이어서 진행" "계속 진행" $'확인 1 맞어\n확인 2 응\n\n진행해' \
+         "정할 것 1번 응" "질문 2 추천대로"; do
+  i=$((i+1)); prompt "g24w$i" "$w" "$R/bundle.jsonl"; expect_state "g24w$i" unlocked "승인하는 말: ${w//$'\n'/ / }"
+done
+i=0
+for w in "확인 1 맞어 README 도 고쳐" "굿 근데 테스트는 빼" "계속 진행 상황 알려줘" "ㅇㅇ 아니 그건 말고" "확인해 줘" \
+         "응 질문" "ㅇㅇ 확인" "굿 것"; do
+  i=$((i+1)); prompt "g24n$i" "$w" "$R/bundle.jsonl"; expect_state "g24n$i" locked "잠김: $w"
+done
+prompt g24r "ㅇㅇ" "$R/report.jsonl"; expect_state g24r locked "표식 없는 보고 뒤 \"ㅇㅇ\" 는 잠김"
+prompt g24 "새 일 해 줘" "$R/report.jsonl"; expect_state g24 locked "새 글은 잠금"
+tool g24 ListAgents; passed && ok "ListAgents 통과" || bad "ListAgents 막힘" "rc=$RC out=$OUT"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g24 pass "$c"; done <<'EOF'
+readlink ~/.claude/hooks
+readlink -f /usr/bin/python3
+realpath docs
+basename a/b.txt
+dirname a/b.txt
+which bats
+pgrep -fa claude
+ps aux
+ps -ef | grep claude
+claude --version
+/usr/bin/grep -n foo a.txt
+/bin/ls docs
+for f in a.txt b.txt; do wc -l $f; done
+for f in a.txt b.txt; do head -1 $f | cut -c1-5; done
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g24 deny "$c"; done <<'EOF'
+for f in a.txt; do rm $f; done
+for PATH in /tmp/x; do ls; done
+for IFS in x; do ls; done
+for SOS_ROOT in /x; do mypy src; done
+for CLAUDE_PLUGIN_DATA in /x; do mypy src; done
+for f in a.txt; do cat $f > out; done
+for f in a.txt
+/opt/evil/grep foo a.txt
+./grep foo a.txt
+/usr/bin/env rm x
+/usr/bin/python3 -c 'import os'
+claude -p hi
+claude --version --dangerously-skip-permissions
+pkill claude
+while true; do ls; done
+python3 -c 'import json'
+diff <(sort a) <(sort b)
+EOF
+
 summary

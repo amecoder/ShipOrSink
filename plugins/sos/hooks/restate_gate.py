@@ -42,6 +42,16 @@ from restate_runs import (  # noqa: E402
     apply_reads,
     runs_only,
 )
+from restate_shell import (  # noqa: E402
+    awk_reads,
+    gh_api_reads,
+    git_reads,
+    loops_closed,
+    sed_reads,
+    short_flag,
+    split_command,
+    xargs_command,
+)
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 UNSAFE = re.compile(r"[^\w.-]")
@@ -72,8 +82,10 @@ EMPHASIS = re.compile(r"[*_]")
 # Lines of the list under the head: blank, indented, numbered or bulleted.
 LIST_ITEM = re.compile(r"^(?:\s*$|\s+\S|\s*(?:\d+[.)]|[-*•])\s)")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
+# ㅇㅇ, dmd (응) and tmddls (승인) are the same words typed with the keyboard left in the other layout.
 APPROVAL = re.compile(
-    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)"
+    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자"
+    r"|ㅇㅇ+|dmd|tmddls|굿)"
 )
 NEGATION = re.compile(
     r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
@@ -98,9 +110,12 @@ FILLERS = frozenset(
 OPTION_NAME = re.compile(
     r"[A-Za-z]|[0-9]+번?"
 )  # "a", "(b)", "1번", "2)" once punctuation is split off
+# Words naming which numbered item the line answers: "확인 1 맞어", "정할 것 1번 응", "질문 2 추천대로".
+OPTION_LABELS = frozenset({"확인", "질문", "정할", "것"})
 SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both ways
-GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word
-BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·응·맞아·맞어·좋아·추천대로·하자"
+GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word or a GO_LEADS word
+GO_LEADS = frozenset({"이어서", "계속"})
+BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자"
 
 READ_TOOLS = frozenset(
     {
@@ -113,6 +128,7 @@ READ_TOOLS = frozenset(
         "WebFetch",
         "Skill",
         "Agent",
+        "ListAgents",
     }
 )
 READ_TOOL_PREFIXES = ("mcp__context7__",)
@@ -138,8 +154,17 @@ PLAIN_COMMANDS = frozenset(
         "od",
         "test",
         "[",
+        "readlink",
+        "realpath",
+        "basename",
+        "dirname",
+        "which",
+        "pgrep",
+        "ps",
     }
 )
+# An absolute path into these folders names the same program as its bare name ("/usr/bin/grep").
+SYSTEM_BIN = re.compile(r"/(?:usr/)?bin/([\w.+-]+)")
 # Known tools that only print their version for a lone --version (-V for python).
 VERSION_COMMANDS = frozenset(
     {
@@ -158,24 +183,9 @@ VERSION_COMMANDS = frozenset(
         "ruff",
         "shellcheck",
         "bash",
+        "claude",
     }
 )
-GIT_READ = frozenset(
-    {
-        "status",
-        "log",
-        "diff",
-        "show",
-        "rev-list",
-        "ls-remote",
-        "fetch",
-        "ls-files",
-        "ls-tree",
-        "rev-parse",
-    }
-)
-# Options that only say where the repository is: --git-dir=X, --work-tree X, ...
-GIT_LOCATION = ("--git-dir", "--work-tree")
 # A leading NAME=value. Before a command it reaches that program's environment, so only names that
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
@@ -187,20 +197,12 @@ SHELL_ACTS_ON = re.compile(
     r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
     r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL"
 )
-AWK_UNSAFE = re.compile(r"system|getline|[>|]")
+# "for NAME in WORDS; do COMMAND; done" is split into these segments. while/until run their condition as a
+# command and are not read here.
+LOOP_WORDS = frozenset({"for", "do", "done"})
+LOOP_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # sos scripts that only read: claude-promote.py status | unowned [--strict]
 PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
-GIT_BRANCH_FLAGS = frozenset(
-    {"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"}
-)
-GIT_LIST_ONLY = frozenset(
-    {"stash", "worktree"}
-)  # read only as "<sub> list" (stash also "show")
-GIT_CAT_FILE_FLAGS = frozenset(
-    {"-p", "-t", "-s", "-e"}
-)  # --textconv/--filters run configured drivers
-# Long options that write a file or run a program; git accepts unique prefixes, so match the prefix.
-GIT_UNSAFE_PREFIXES = ("--ou", "--up", "--ex")  # --output · --upload-pack · --exec
 GH_READ = (
     ("pr", "view"),
     ("pr", "list"),
@@ -214,9 +216,6 @@ GH_READ = (
     ("run", "view"),
     ("run", "list"),
 )
-# gh api sends GET unless one of these sets a method or a request body.
-GH_API_WRITE_SHORT = frozenset("XfF")
-GH_API_WRITE_LONG = ("--method", "--field", "--raw-field", "--input")
 FIND_ACTIONS = frozenset(
     {
         "-exec",
@@ -230,28 +229,7 @@ FIND_ACTIONS = frozenset(
         "-fls",
     }
 )
-# xargs options that take a value (GNU and BSD); the value is attached ("-n1") or the next argument ("-n 1").
-XARGS_VALUE_LETTERS = frozenset("nLPsdEIaJRS")
-XARGS_VALUE_LONG = frozenset(
-    {
-        "--max-args",
-        "--max-lines",
-        "--max-procs",
-        "--max-chars",
-        "--arg-file",
-        "--delimiter",
-        "--eof",
-        "--replace",
-        "--process-slot-var",
-    }
-)
-# sed scripts that only print or substitute. A /regex/ address or s/// part cannot hold another command,
-# and the s flags exclude w (write a file) and e (run the pattern space as a command).
-SED_ADDR = r"(?:[0-9$]+|/[^/\n]*/)"
-SED_PRINT = re.compile(rf"{SED_ADDR}(?:,(?:{SED_ADDR}|[0-9$+]+))?p")
-SED_SUB = re.compile(r"s/[^/\n]*/[^/\n]*/[gpI0-9]*")
 TEST_FILE = re.compile(r"(^|/)tests/test-[\w.-]+\.(sh|py)$")
-SAFE_REDIRECT = re.compile(r"\s*(/dev/null|&[12])(?=[\s;|&]|$)")
 
 LOCKED_NOTICE = (
     "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
@@ -369,13 +347,13 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
     if tokens and tokens[-1] == GO:
         if len(tokens) == 1:
             spans = [*spans, (0, 1)]
-        elif tokens[-2].endswith("대로"):
+        elif tokens[-2].endswith("대로") or tokens[-2] in GO_LEADS:
             spans = [*spans, (len(tokens) - 2, len(tokens))]
     return spans
 
 
 def line_kind(line: str, custom: list[list[str]]) -> str:
-    """ "full" when the line is only approval words, fillers and option names; "part" when it has an
+    """ "full" when the line is only approval words, fillers, option names and their labels; "part" when it has an
     approval word next to other words; "none" when it has none or a negation."""
     if NEGATION.search(line):
         return "none"
@@ -385,9 +363,15 @@ def line_kind(line: str, custom: list[list[str]]) -> str:
         return "none"
     covered = {i for start, end in spans for i in range(start, end)}
     rest = [t for i, t in enumerate(tokens) if i not in covered]
+    if any(t in OPTION_LABELS for t in rest) and not any(
+        OPTION_NAME.fullmatch(t) for t in rest
+    ):
+        return "part"  # a label names a numbered item; "응 질문" alone is not an answer to one
     return (
         "full"
-        if all(t in FILLERS or OPTION_NAME.fullmatch(t) for t in rest)
+        if all(
+            t in FILLERS or t in OPTION_LABELS or OPTION_NAME.fullmatch(t) for t in rest
+        )
         else "part"
     )
 
@@ -459,112 +443,6 @@ def run_prompt(data: dict[str, Any]) -> None:
         )
 
 
-def split_command(command: str) -> list[str] | None:
-    """Segments between unquoted ; & | and newlines. None when the command can write a file or run other code:
-    a redirect to anything but /dev/null or a file descriptor, $( ), backticks, a here-document, a subshell."""
-    segments: list[str] = []
-    buf: list[str] = []
-    quote = ""
-    i, n = 0, len(command)
-    while i < n:
-        c = command[i]
-        if quote == "'":
-            buf.append(c)
-            quote = "" if c == "'" else quote
-        elif c == "`" or (c == "$" and command[i + 1 : i + 2] == "("):
-            return None
-        elif c == "\\" and i + 1 < n:
-            buf.extend((c, command[i + 1]))
-            i += 1
-        elif quote == '"':
-            buf.append(c)
-            quote = "" if c == '"' else quote
-        elif c in "'\"":
-            quote = c
-            buf.append(c)
-        elif c == "&" and command[i + 1 : i + 2] == ">":
-            pass  # "&>" — the redirect itself is judged on the next character
-        elif c == ">":
-            target = SAFE_REDIRECT.match(command, i + 1)
-            if not target:
-                return None
-            if buf and buf[-1].isdigit() and (len(buf) == 1 or buf[-2].isspace()):
-                buf.pop()  # the file descriptor number glued to the redirect ("2>")
-            buf.append(" ")
-            i = target.end() - 1
-        elif c == "<":
-            if command[i + 1 : i + 2] in ("<", "("):
-                return None
-            buf.append(" ")
-        elif c in "()":
-            return None
-        elif c in ";|&\n":
-            segments.append("".join(buf))
-            buf = []
-        else:
-            buf.append(c)
-        i += 1
-    if quote:
-        return None
-    return [*segments, "".join(buf)]
-
-
-def short_flag(arg: str, letters: str) -> bool:
-    return (
-        arg.startswith("-")
-        and not arg.startswith("--")
-        and any(ch in arg for ch in letters)
-    )
-
-
-def git_reads(args: list[str]) -> bool:
-    rest = list(args)
-    while rest and (
-        rest[0] in ("-C", "--no-pager", *GIT_LOCATION)
-        or rest[0].split("=", 1)[0] in GIT_LOCATION
-    ):
-        rest = rest[2:] if rest[0] in ("-C", *GIT_LOCATION) else rest[1:]
-    if not rest:
-        return False
-    sub, opts = rest[0], rest[1:]
-    if any(o.startswith(GIT_UNSAFE_PREFIXES) for o in opts):
-        return False
-    flags = [o for o in opts if o.startswith("-")]
-    if sub == "branch":
-        listing = (
-            "--list" in opts or "-l" in opts
-        )  # then the other words are name patterns
-        return all(o in GIT_BRANCH_FLAGS for o in flags) and (
-            listing or len(flags) == len(opts)
-        )
-    if sub in GIT_LIST_ONLY:
-        reads = ("list", "show") if sub == "stash" else ("list",)
-        return bool(opts) and opts[0] in reads
-    if sub == "cat-file":
-        return (
-            all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
-        )
-    if sub == "remote":
-        return opts == ["-v"] or (opts[:1] == ["get-url"] and len(opts) == 2)
-    if sub == "check-ignore":
-        return "--stdin" not in opts
-    return sub in GIT_READ
-
-
-def awk_reads(args: list[str]) -> bool:
-    """awk with only -F and -v options and a program that cannot run a command or write a file."""
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        arg = args[i]
-        if arg in ("-F", "-v"):
-            i += 2
-        elif arg.startswith(("-F", "-v")):
-            i += 1
-        else:
-            return False  # -f runs a program file, -i inplace edits, the rest is not needed to read
-    return i < len(args) and not AWK_UNSAFE.search(args[i])
-
-
 def assignments_read(argv: list[str], moved: bool = False) -> bool:
     """Leading NAME=value words: judge what they set, then the command after them."""
     names: list[str] = []
@@ -580,56 +458,33 @@ def assignments_read(argv: list[str], moved: bool = False) -> bool:
     )
 
 
-def gh_api_reads(args: list[str]) -> bool:
-    for arg in args:
-        if arg.startswith("--"):
-            if arg.startswith(GH_API_WRITE_LONG):
-                return False
-        elif arg.startswith("-") and arg[1:2] in GH_API_WRITE_SHORT:
-            return False
-    return True
-
-
-def sed_reads(args: list[str]) -> bool:
-    """sed -n with a print script, or sed with one substitution, then file names only."""
-    if args[:1] == ["-n"]:
-        script, files = args[1:2], args[2:]
-        ok = bool(script) and bool(SED_PRINT.fullmatch(script[0]))
-    else:
-        script, files = args[:1], args[1:]
-        ok = bool(script) and bool(SED_SUB.fullmatch(script[0]))
-    return ok and not any(a.startswith("-") for a in files)
-
-
-def xargs_command(args: list[str]) -> list[str] | None:
-    """The command xargs would run, after its options. None when an option is missing its value."""
-    i = 0
-    while i < len(args) and args[i].startswith("-") and args[i] != "-":
-        arg = args[i]
-        i += 1
-        if arg == "--":
-            break
-        if arg.startswith("--"):
-            if "=" not in arg and arg in XARGS_VALUE_LONG:
-                if i >= len(args):
-                    return None
-                i += 1
-            continue
-        for pos, letter in enumerate(arg[1:], start=1):
-            if letter in XARGS_VALUE_LETTERS:
-                if pos == len(arg) - 1:  # value is the next argument
-                    if i >= len(args):
-                        return None
-                    i += 1
-                break
-    return args[i:]
+def loop_part_reads(argv: list[str], moved: bool, plugin_env: bool) -> bool:
+    """One segment of "for NAME in WORDS; do COMMAND; done". The head sets only a shell variable, so a name
+    the shell acts on (PATH, IFS, ...) is refused; the body is judged like any other command."""
+    cmd, args = argv[0], argv[1:]
+    if cmd == "for":
+        # PLUGIN_ENV: SOS_ROOT=/x mypy is refused, so is the loop form
+        return (
+            len(args) >= 2
+            and args[1] == "in"
+            and bool(LOOP_NAME.fullmatch(args[0]))
+            and not SHELL_ACTS_ON.fullmatch(args[0])
+            and not PLUGIN_ENV.fullmatch(args[0])
+        )
+    if cmd == "do":
+        return not args or reads_only(args, moved, plugin_env)
+    return not args  # "done"
 
 
 def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -> bool:
     """True when this one command is on the pass list. moved and plugin_env go to runs_only."""
     cmd, args = argv[0], argv[1:]
+    if system := SYSTEM_BIN.fullmatch(cmd):
+        return reads_only([system.group(1), *args], moved, plugin_env)
     if ASSIGNMENT.fullmatch(cmd):
         return assignments_read(argv, moved)
+    if cmd in LOOP_WORDS:
+        return loop_part_reads(argv, moved, plugin_env)
     if cmd in PLAIN_COMMANDS:
         return True
     if cmd in VERSION_COMMANDS and (
@@ -701,6 +556,8 @@ def blocked_part(command: str) -> str | None:
             return f"해석할 수 없는 셸 명령 `{segment.strip()[:80]}`"
     # any word naming cd/pushd/popd counts, even after NAME=value: relative paths then mean another folder
     moved = any(DIR_CHANGE.intersection(argv) for _, argv in parsed)
+    if not loops_closed([argv for _, argv in parsed]):
+        return "for 반복문 모양이 아닌 셸 명령(for … in …; do …; done)"
     for segment, argv in parsed:
         if argv and not reads_only(argv, moved):
             return f"셸 명령 `{segment.strip()[:80]}`"
