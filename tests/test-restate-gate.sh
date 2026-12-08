@@ -460,7 +460,13 @@ git reflog
 git reflog -n 5
 git reflog show HEAD
 git reflog exists refs/heads/main
-git reflog main
+git reflog show main
+git reflog list
+git reflog HEAD@{2}
+git reflog refs/heads/main
+git reflog --all
+git grep --no-open-files-in-pager foo
+git grep --no-index foo /tmp
 git range-diff main...HEAD
 git range-diff --creation-factor=80 A..B C..D
 git remote -v
@@ -473,6 +479,19 @@ git grep --open-files-in-pager=vim foo
 git grep --open foo
 git grep --textconv foo
 git reflog expire --expire=now --all
+git reflog --all expire --expire=now
+git reflog --rewrite delete HEAD@{0}
+git reflog --single-worktree drop main
+git reflog -n 5 expire --all
+git reflog main
+git reflog prune
+git reflog --output=x
+git reflog -p --ext-diff
+git reflog show --textconv -p
+git reflog --format=%GG
+git grep --open-files-in-pager foo
+git grep --o foo
+git grep -eO foo
 git reflog delete HEAD@{1}
 git reflog drop main
 git reflog write main x y msg

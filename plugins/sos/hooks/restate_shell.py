@@ -27,8 +27,8 @@ GIT_READ = frozenset(
 )
 # git grep -O/--open-files-in-pager runs a program on the matching files.
 GIT_GREP_PAGER = "--open-files-in-pager"
-# git reflog subcommands that rewrite or drop reflog entries; anything else shows them.
-GIT_REFLOG_WRITE = frozenset({"expire", "delete", "drop", "write"})
+# git reflog subcommands that only show; git keeps adding writing ones (drop 2.49, write 2.50).
+GIT_REFLOG_READ = frozenset({"show", "list", "exists"})
 # Options that only say where the repository is: --git-dir=X, --work-tree X, ...
 GIT_LOCATION = ("--git-dir", "--work-tree")
 AWK_UNSAFE = re.compile(
@@ -492,8 +492,26 @@ def git_reads(args: list[str]) -> bool:
     if sub == "grep":
         return not any(grep_pager(o) for o in opts)
     if sub == "reflog":
-        return not opts or opts[0] not in GIT_REFLOG_WRITE
+        return reflog_reads(opts)
     return sub in GIT_READ
+
+
+def reflog_reads(opts: list[str]) -> bool:
+    """git reflog that only shows entries.
+
+    git keeps unknown options before the subcommand ("reflog --all expire"), so the first word that is
+    not an option decides. It must be a showing subcommand or a ref spelled so it cannot be one (HEAD,
+    @{...}, a path): a bare name such as "main" is refused, as a new writing subcommand would look the same.
+    """
+    # A number is an option value ("-n 5"), never a subcommand.
+    word = next((o for o in opts if not o.startswith("-") and not o.isdigit()), None)
+    if word is None:
+        return True
+    return (
+        word in GIT_REFLOG_READ
+        or word.startswith("HEAD")
+        or any(c in word for c in "@/^~")
+    )
 
 
 def grep_pager(arg: str) -> bool:
