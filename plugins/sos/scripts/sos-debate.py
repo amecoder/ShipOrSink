@@ -57,8 +57,6 @@ def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
         start_new_session=True,
     )
     try:
@@ -68,7 +66,13 @@ def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
             os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
         raise
-    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    # Bytes in, decoded here: a non-UTF-8 answer is kept, never a crash.
+    return subprocess.CompletedProcess(
+        argv,
+        proc.returncode,
+        out.decode("utf-8", "replace"),
+        err.decode("utf-8", "replace"),
+    )
 
 
 def guarded(
