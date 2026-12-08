@@ -7,36 +7,42 @@ from __future__ import annotations
 #            on with the next step. A Stop-hook continuation is not a user prompt,
 #            so UserPromptSubmit (and the restate gate) does not run for it
 #            (checked in a real 2.1.339 session, 2026-12-08).
-#            Safety stops: no change in HEAD, worktree and tasks for 3 stops in a
-#            row pauses as `stalled`; more than max_stops stops pauses as `max-stops`.
+#            Safety stops: when HEAD, the worktree diff and the tasks stay the same
+#            over STALL_LIMIT continuations in a row the run pauses as `stalled`;
+#            more than max_stops stops pauses as `max-stops`.
 #   prompt — UserPromptSubmit: a person's words in the bound session pause the
-#            run (D8); 「이어서 진행」 or `/sos:cycle --stealth` resumes it and
-#            binds the current session.
+#            run (D8); 「이어서 진행」 or `/sos:cycle --stealth [--resume]` from the
+#            run's branch resumes it, binds the current session and resets the
+#            stop count. This hook is the only way to resume.
 # Fail-open: any error lets the turn stop and is logged to stderr.
 
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from sos_stealth import git, load, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
+from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NOTIFICATION = "<task-notification>"
 RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})
+RESUME_CMD = re.compile(r"/sos:cycle\s+--stealth(?:\s+--resume)?")
 STALL_LIMIT = 3
+CLI = Path(__file__).resolve().parent.parent / "scripts" / "sos_stealth.py"
 
 
 def resumes(prompt: str) -> bool:
     p = prompt.strip().rstrip(".!")
-    return p in RESUME_WORDS or (p.startswith("/sos:cycle") and "--stealth" in p)
+    return p in RESUME_WORDS or RESUME_CMD.fullmatch(p) is not None
 
 
 def fingerprint(cwd: Path, state: dict[str, Any]) -> str:
     parts = [
         git(cwd, "rev-parse", "HEAD") or "",
         git(cwd, "status", "--porcelain") or "",
+        hashlib.sha256((git(cwd, "diff", "HEAD") or "").encode()).hexdigest(),
         json.dumps(state.get("tasks"), sort_keys=True),
         str(state.get("current")),
     ]
@@ -59,7 +65,7 @@ def continue_reason(path: Path, state: dict[str, Any]) -> str:
         return (
             f"[sos 스텔스] 모든 작업이 끝났어. {fd}/STEALTH-REPORT.md 에 작업별 결과, 머지한 PR, "
             "넘긴 작업과 이유, 이상해 보인 AC·테스트, 사람이 할 일, AC 밖 제안을 쓰고 "
-            f"`python3 <sos>/scripts/sos_stealth.py finish` 를 실행해. 상태 파일: {path}"
+            f"`python3 {CLI} finish` 를 실행해. 상태 파일: {path}"
         )
     return (
         f"[sos 스텔스] 사람에게 묻지 말고 다음 단계를 진행해. {task_line(state)}. "
@@ -70,6 +76,11 @@ def continue_reason(path: Path, state: dict[str, Any]) -> str:
 
 def run_stop(data: dict[str, Any]) -> dict[str, Any] | None:
     cwd = Path(str(data.get("cwd") or ".")).resolve()
+    with locked(cwd):
+        return stop_locked(cwd, data)
+
+
+def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
     found = load(cwd)
     if found is None:
         return None
@@ -103,24 +114,9 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
-    found = load(cwd)
-    if found is None:
-        return None
-    path, state = found
-    if state.get("status") != "running":
-        return None
-    sid = str(data.get("session_id") or "")
-    if resumes(prompt):
-        state.update(
-            paused=False, pause_reason="", session_id=sid, fingerprint="", same_count=0
-        )
-        save(path, state)
-        note = f"[sos 스텔스] 이어서 진행한다. {task_line(state)}. 상태 파일 {path} 를 읽고 다음 단계를 진행해."
-    elif state.get("session_id") in ("", sid) and not state.get("paused"):
-        state.update(paused=True, pause_reason="human")
-        save(path, state)
-        note = "[sos 스텔스] 사람이 글을 써서 스텔스를 멈췄다. 평소처럼 답하고, 이어 가려면 사람이 「이어서 진행」이라고 쓴다."
-    else:
+    with locked(cwd):
+        note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))
+    if note is None:
         return None
     return {
         "hookSpecificOutput": {
@@ -128,6 +124,38 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
             "additionalContext": note,
         }
     }
+
+
+def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
+    found = load(cwd)
+    if found is None:
+        return None
+    path, state = found
+    if state.get("status") != "running":
+        return None
+    owner = state.get("session_id") in ("", sid)
+    if (
+        resumes(prompt)
+        and branch_of(cwd) == state.get("branch")
+        and (owner or state.get("paused"))
+    ):
+        state.update(
+            paused=False,
+            pause_reason="",
+            session_id=sid,
+            fingerprint="",
+            same_count=0,
+            stops=0,
+        )
+        save(path, state)
+        note = f"[sos 스텔스] 이어서 진행한다. {task_line(state)}. 상태 파일 {path} 를 읽고 다음 단계를 진행해."
+    elif owner and not state.get("paused"):
+        state.update(paused=True, pause_reason="human")
+        save(path, state)
+        note = "[sos 스텔스] 사람이 글을 써서 스텔스를 멈췄다. 평소처럼 답하고, 이어 가려면 사람이 「이어서 진행」이라고 쓴다."
+    else:
+        return None
+    return note
 
 
 def main() -> None:

@@ -28,13 +28,13 @@ approved_repo() {
 
 start() { # repo [extra args] — sets OUT RC
   local r="$1"; shift
-  OUT="$(cd "$r" && SOS_STEALTH_SKIP_DOCTOR=1 python3 "$CLI" start --feature-dir "$F" --task T1:first --task T2:second "$@" 2>&1)"; RC=$?
+  OUT="$(cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first --task T2:second "$@" 2>&1)"; RC=$?
 }
 state_of() { python3 "$CLI" --cwd "$1" status; }
 field() { state_of "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {}, {'d': d}))" "$2"; }
 
 stop_hook() { # repo session [stop_hook_active]
-  printf '{"hook_event_name":"Stop","session_id":"%s","cwd":"%s","stop_hook_active":%s}' "$2" "$1" "${3:-false}" | python3 "$LOOP" stop
+  python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"Stop","session_id":sys.argv[1],"cwd":sys.argv[2],"stop_hook_active":sys.argv[3]=="true"}))' "$2" "$1" "${3:-false}" | python3 "$LOOP" stop
 }
 prompt_hook() { # repo session prompt
   python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"UserPromptSubmit","session_id":sys.argv[1],"cwd":sys.argv[2],"prompt":sys.argv[3]}))' "$2" "$1" "$3" | python3 "$LOOP" prompt
@@ -59,10 +59,21 @@ expect "missing done.sh.approved refuses" 1 "$RC"
 R4="$(approved_repo)"; git -C "$R4" checkout -q main
 start "$R4"
 expect "default branch refuses" 1 "$RC"
-R5="$(approved_repo)"
-OUT="$(cd "$R5" && SOS_DOCTOR_JSON='{"required_missing":["jq"]}' python3 "$CLI" start --feature-dir "$F" --task T1:x 2>&1)"; RC=$?
-expect "doctor reporting a missing required tool refuses" 1 "$RC"
+R5="$(approved_repo)"; NOJQ="$(mktemp -d "${TMPDIR:-/tmp}/sos-nojq.XXXXXX")"; TMPS+=("$NOJQ")
+PYBIN="$(python3 -c 'import sys; print(sys.executable)')"
+ln -s "$(command -v git)" "$NOJQ/git"; ln -s "$(command -v bash)" "$NOJQ/bash"; ln -s "$PYBIN" "$NOJQ/python3"
+OUT="$(cd "$R5" && PATH="$NOJQ" "$PYBIN" "$CLI" start --feature-dir "$F" --task T1:x 2>&1)"; RC=$?
+expect "doctor finding no jq refuses" 1 "$RC"
 printf '%s' "$OUT" | grep -q 'jq' && ok "names jq" || bad "no jq in: $OUT"
+R6="$(approved_repo)"; mkdir -p "$R6-out/$F"; TMPS+=("$R6-out"); cp "$R6/$F"/* "$R6-out/$F/"
+OUT="$(cd "$R6" && python3 "$CLI" start --feature-dir "../$(basename "$R6")-out/$F" --task T1:x 2>&1)"; RC=$?
+expect "a feature folder outside the repo refuses" 1 "$RC"
+start "$R6" --task T1:again
+expect "duplicate task ids refuse" 1 "$RC"
+start "$R6" --max-stops 0
+expect "max-stops 0 refuses" 1 "$RC"
+OUT="$(cd "$R6" && python3 "$CLI" resume 2>&1)"; RC=$?
+expect "there is no resume command (only a person resumes)" 2 "$RC"
 
 echo "S2 Stop hook loop"
 R="$(approved_repo)"
@@ -77,25 +88,33 @@ O="$(stop_hook "$R" s1 true)"
 printf '%s' "$O" | grep -q block && ok "keeps going when stop_hook_active is true" || bad "stopped on stop_hook_active"
 python3 "$CLI" --cwd "$R" pause --reason test >/dev/null
 [ -z "$(stop_hook "$R" s1)" ] && ok "paused: lets the turn stop" || bad "blocked while paused"
-python3 "$CLI" --cwd "$R" resume >/dev/null
-# stall: nothing changes between stops -> pause after 3 identical stops
+prompt_hook "$R" s1 "이어서 진행" >/dev/null
+# stall: nothing changes over 3 continuations in a row -> the next stop pauses
 for _ in 1 2 3; do stop_hook "$R" s1 >/dev/null; done
 O="$(stop_hook "$R" s1)"
 printf '%s' "$O" | grep -q decision && bad "blocked on stall: $O" || ok "stall lets the turn stop"
 [ "$(field "$R" "d['paused']")" = True ] && ok "no progress for 3 stops pauses" || bad "did not pause on stall: $(state_of "$R")"
 [ "$(field "$R" "d['pause_reason']")" = stalled ] && ok "pause reason is stalled" || bad "reason: $(field "$R" "d['pause_reason']")"
-python3 "$CLI" --cwd "$R" resume >/dev/null
+prompt_hook "$R" s1 "이어서 진행" >/dev/null
+# editing an already modified file is progress (the diff changes, the status line does not)
+echo a > "$R/b"; git -C "$R" add b; git -C "$R" commit -qm b; echo 1 >> "$R/b"
+for i in 2 3 4 5 6; do stop_hook "$R" s1 >/dev/null; echo "$i" >> "$R/b"; done
+[ "$(field "$R" "d['paused']")" = False ] && ok "content edits count as progress" || bad "paused while editing: $(field "$R" "d['pause_reason']")"
 python3 "$CLI" --cwd "$R" task T1 --status merged --pr 7 >/dev/null
 [ "$(field "$R" "d['current']")" = T2 ] && ok "finishing T1 moves to T2" || bad "current: $(field "$R" "d['current']")"
 python3 "$CLI" --cwd "$R" task T2 --status draft --pr 8 --note "AC-2 failed twice" >/dev/null
 O="$(stop_hook "$R" s1)"
 printf '%s' "$O" | grep -q 'STEALTH-REPORT' && ok "all tasks done: asks for the report" || bad "no report ask: $O"
+grep -q "$CLI" <<<"$O" && ok "the report ask names the real CLI path" || bad "no real path: $O"
 python3 "$CLI" --cwd "$R" finish >/dev/null
 [ -z "$(stop_hook "$R" s1)" ] && ok "finished: lets the turn stop" || bad "blocked after finish"
+python3 "$CLI" --cwd "$R" pause >/dev/null 2>&1; expect "a finished run takes no more changes" 1 "$?"
 R="$(approved_repo)"; start "$R" --max-stops 2
 stop_hook "$R" s1 >/dev/null; echo x >> "$R/a"; stop_hook "$R" s1 >/dev/null; echo y >> "$R/a"
 ! stop_hook "$R" s1 | grep -q decision && ok "max stops reached: stops" || bad "ran past max stops"
 [ "$(field "$R" "d['pause_reason']")" = max-stops ] && ok "pause reason is max-stops" || bad "reason: $(field "$R" "d['pause_reason']")"
+prompt_hook "$R" s1 "이어서 진행" >/dev/null
+stop_hook "$R" s1 | grep -q decision && ok "resume after max-stops starts a new count" || bad "stopped right after resume"
 
 echo "S3 human prompt pauses, 「이어서 진행」 resumes"
 R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
@@ -111,8 +130,18 @@ printf '%s' "$O" | grep -q 'state.json' && ok "resume tells where the state is" 
 prompt_hook "$R" s9 "다른 세션의 글" >/dev/null
 [ "$(field "$R" "d['paused']")" = False ] && ok "another session's words do not pause" || bad "paused by another session"
 prompt_hook "$R" s2 "pause" >/dev/null
+prompt_hook "$R" s2 "/sos:cycle --stealth 중단" >/dev/null
+[ "$(field "$R" "d['paused']")" = True ] && ok "「/sos:cycle --stealth 중단」 is not a resume" || bad "resumed on extra words"
 prompt_hook "$R" s2 "/sos:cycle --stealth --resume" >/dev/null
 [ "$(field "$R" "d['paused']")" = False ] && ok "the resume command resumes" || bad "resume command ignored"
+W="$R-wt"; TMPS+=("$W"); git -C "$R" worktree add -q "$W" -b other 2>/dev/null
+prompt_hook "$W" s7 "이어서 진행" >/dev/null
+[ "$(field "$R" "d['session_id']")" = s2 ] && ok "「이어서 진행」 from another branch does not take the run" || bad "run taken: $(field "$R" "d['session_id']")"
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+python3 "$CLI" --cwd "$R" task T1 --status merged >/dev/null; python3 "$CLI" --cwd "$R" task T2 --status merged >/dev/null
+python3 "$CLI" --cwd "$R" finish >/dev/null
+git -C "$R" checkout -qb feat/two; start "$R"; git -C "$R" checkout -q feat/demo
+[ "$(field "$R" "d['branch']")" = feat/two ] && ok "a finished branch does not hide the running run" || bad "saw: $(field "$R" "d['branch']")"
 
 echo "S4 restate gate steps aside while stealth runs"
 R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
@@ -122,5 +151,7 @@ gate() { printf '{"session_id":"s1","cwd":"%s","tool_name":"Write","tool_input":
 [ -z "$(gate)" ] && ok "running stealth: write passes the locked gate" || bad "gate denied: $(gate)"
 python3 "$CLI" --cwd "$R" pause --reason human >/dev/null
 gate | grep -q deny && ok "paused stealth: the gate locks again" || bad "gate open while paused"
+R="$(approved_repo)"; start "$R"
+gate | grep -q deny && ok "before the first Stop binds a session the gate stays locked" || bad "unbound run opened the gate"
 
 summary

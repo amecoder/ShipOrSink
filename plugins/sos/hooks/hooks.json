@@ -55,7 +55,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stealth_loop.py\" prompt",
-            "timeout": 10
+            "timeout": 15
           }
         ]
       }
@@ -90,7 +90,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stealth_loop.py\" stop",
-            "timeout": 15
+            "timeout": 30
           }
         ]
       }

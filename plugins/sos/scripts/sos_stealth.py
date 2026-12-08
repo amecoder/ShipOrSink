@@ -11,9 +11,14 @@ from __future__ import annotations
 #   start  --feature-dir D --task ID:title ... [--max-stops N]  start check + new state
 #   status | path                                              print state JSON / its path
 #   task ID --status active|merged|draft [--pr N] [--note T] [--stage S] [--retried]
-#   pause --reason R | resume | finish
+#   pause --reason R | finish
+# Only the UserPromptSubmit hook (a person's 「이어서 진행」) resumes a paused run;
+# there is no resume command, so the run cannot lift a person's pause itself.
+# Every read-modify-write holds an flock on <state root>/.lock (`locked`).
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -21,6 +26,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any
 
 DOC_NAMES = ("SPEC.md", "TC.md", "DESIGN.md")
@@ -35,7 +41,7 @@ def git(cwd: Path, *args: str) -> str | None:
             ["git", "-C", str(cwd), *args],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=5,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -79,24 +85,42 @@ def read_state(p: Path) -> dict[str, Any] | None:
 
 
 def load(cwd: Path) -> tuple[Path, dict[str, Any]] | None:
-    """The state of this branch, else a running one of another branch.
+    """The running state of this branch, else a running one of another branch,
+    else this branch's state (finished or paused-out).
 
-    The fallback keeps the locks on when the run checks out another branch.
+    The fallback keeps the locks on when the run checks out another branch,
+    including one whose earlier run has finished.
     """
     p = state_path(cwd)
     own = read_state(p) if p is not None and p.is_file() else None
-    if p is not None and own is not None:
+    if p is not None and own is not None and running(own):
         return p, own
     root = state_root(cwd)
-    if root is None or not root.is_dir():
-        return None
-    for q in sorted(
-        root.glob("*/state.json"), key=lambda x: x.stat().st_mtime, reverse=True
-    ):
+    found: list[tuple[float, Path]] = []
+    for q in root.glob("*/state.json") if root is not None and root.is_dir() else []:
+        with contextlib.suppress(OSError):
+            found.append((q.stat().st_mtime, q))
+    for _, q in sorted(found, reverse=True):
         other = read_state(q)
         if other is not None and running(other):
             return q, other
-    return None
+    return (p, own) if p is not None and own is not None else None
+
+
+@contextlib.contextmanager
+def locked(cwd: Path) -> Iterator[None]:
+    """Serialize read-modify-write of the states of this repository."""
+    root = state_root(cwd)
+    if root is None:
+        yield
+        return
+    root.mkdir(parents=True, exist_ok=True)
+    with open(root / ".lock", "w", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 def save(path: Path, state: dict[str, Any]) -> None:
@@ -150,25 +174,18 @@ def approval_problems(root: Path, feature_dir: str) -> list[str]:
 
 
 def doctor_missing() -> list[str]:
-    raw = os.environ.get("SOS_DOCTOR_JSON")
-    if raw is None:
-        if os.environ.get("SOS_STEALTH_SKIP_DOCTOR") == "1":
-            return []
-        doctor = Path(__file__).resolve().parent / "sos-doctor.py"
-        try:
-            raw = subprocess.run(
-                [sys.executable, str(doctor), "--json"],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-            ).stdout
-        except (OSError, subprocess.SubprocessError) as e:
-            return [f"sos-doctor 실행 실패({e})"]
+    doctor = Path(__file__).resolve().parent / "sos-doctor.py"
     try:
+        raw = subprocess.run(
+            [sys.executable, str(doctor), "--json"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        ).stdout
         return [str(x) for x in json.loads(raw).get("required_missing", [])]
-    except (ValueError, AttributeError):
-        return ["sos-doctor 출력을 읽지 못함"]
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError) as e:
+        return [f"sos-doctor 를 읽지 못함({type(e).__name__})"]
 
 
 def parse_task(spec: str) -> dict[str, Any]:
@@ -192,7 +209,15 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
     if not root_s or path is None:
         print("[sos stealth] git 저장소의 브랜치 안에서 시작해.", file=sys.stderr)
         return 1
-    root = Path(root_s)
+    root = Path(root_s).resolve()
+    fd = (root / a.feature_dir).resolve()
+    if not fd.is_relative_to(root) or fd == root:
+        print(
+            f"[sos stealth] 기능 폴더는 저장소 안이어야 해: {a.feature_dir}",
+            file=sys.stderr,
+        )
+        return 1
+    a.feature_dir = fd.relative_to(root).as_posix()
     problems = approval_problems(root, a.feature_dir)
     b = branch_of(cwd) or ""
     if b in default_branches(cwd):
@@ -205,12 +230,17 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         )
     if not a.task:
         problems.append("작업이 하나도 없어(--task ID:제목).")
+    ids = [t.partition(":")[0].strip() for t in a.task]
+    if len(set(ids)) != len(ids):
+        problems.append(f"작업 번호가 겹쳐: {ids}")
+    if a.max_stops < 1:
+        problems.append("--max-stops 는 1 이상이야.")
     if problems:
         print(
             "[sos stealth] 시작 점검 실패:\n- " + "\n- ".join(problems), file=sys.stderr
         )
         return 1
-    tasks = [parse_task(t) for t in a.task]
+    tasks = [parse_task(t) for t in a.task]  # start writes a new file: no race
     tasks[0]["status"] = "active"
     state = {
         "version": 1,
@@ -274,7 +304,6 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--retried", action="store_true")
     p = sub.add_parser("pause")
     p.add_argument("--reason", default="manual")
-    sub.add_parser("resume")
     sub.add_parser("finish")
     a = ap.parse_args(argv)
     cwd = Path(a.cwd).resolve()
@@ -292,15 +321,18 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "status":
         print(json.dumps(state, ensure_ascii=False))
         return 0
-    if a.cmd == "task":
-        return cmd_task(path, state, a)
-    if a.cmd == "pause":
-        state.update(paused=True, pause_reason=a.reason)
-    elif a.cmd == "resume":
-        state.update(paused=False, pause_reason="", fingerprint="", same_count=0)
-    elif a.cmd == "finish":
-        state.update(status="finished", paused=False)
-    save(path, state)
+    with locked(cwd):
+        path, state = load(cwd) or (path, state)
+        if not running(state):
+            print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
+            return 1
+        if a.cmd == "task":
+            return cmd_task(path, state, a)
+        if a.cmd == "pause":
+            state.update(paused=True, pause_reason=a.reason)
+        elif a.cmd == "finish":
+            state.update(status="finished", paused=False)
+        save(path, state)
     return 0
 
 
