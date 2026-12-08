@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#66** `5fc9b15` 문서: sos 0.7.0 계획 (개인 설정에서 옮길 기능 9개)
+  - 0.6.0 과 따로 0.7.0 으로 낸다. 위험 명령 가드 합치기, 대화 훅 셋, 스킬 셋, ship 푸시 전 겹침 검사와 스텔스 경계, 릴리스 PR. 결정 D1~D11 은 캐묻기로 정해 승인됐다
 - **#65** `ef2bbaf` 기능: 되짚기 장치가 git grep·reflog·range-diff 를 읽기로 받기
   - 잠긴 턴에 `git grep`(페이저 `-O`·`--open-files-in-pager` 는 막음), `git reflog` 보기(허용 목록: `show`·`list`·`exists`·`HEAD`·`@{}`·경로 꼴 ref, `reflog --all expire` 같은 옵션 선행 쓰기는 막음), `git range-diff` 를 받는다. `git remote -v` 는 이미 받고 있었다
   - 출력 스타일: `/clear` 뒤에 이어 갈 일은 열린 작업에 `(진행 중)` 과 「`/clear` 뒤에 시작」을 같은 줄에 적는다
