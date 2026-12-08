@@ -504,7 +504,14 @@ def reflog_reads(opts: list[str]) -> bool:
     @{...}, a path): a bare name such as "main" is refused, as a new writing subcommand would look the same.
     """
     # A number is an option value ("-n 5"), never a subcommand.
-    word = next((o for o in opts if not o.startswith("-") and not o.isdigit()), None)
+    word = next(
+        (
+            o
+            for o in opts
+            if not o.startswith("-") and not (o.isascii() and o.isdigit())
+        ),
+        None,
+    )
     if word is None:
         return True
     return (
