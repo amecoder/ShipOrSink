@@ -58,17 +58,17 @@ DESIGN.md의 테스트 계획표를 기반으로 테스트 코드를 작성한�
 
 1. DESIGN.md를 읽는다
 2. 테스트 파일을 생성한다 (프로젝트 컨벤션에 맞게)
-3. 모든 테스트를 실행하여 **FAIL 확인**한다
+3. **관련 테스트만** 실행하여 **FAIL 확인**한다 — 새로 쓴 테스트와, 바꿀 코드에 닿는 기존 테스트(같은 모듈·패키지의 테스트)다. 전체 테스트는 고칠 때마다 돌리지 않는다. 느리기만 하고, 전체 회귀는 `sos:ship` 검증 묶음과 `sos:regress` 가 PR 직전에 한 번 돌린다
 
 ```bash
-# node: pnpm test / npm test / bun test
-# python: pytest --tb=short
-# jvm: ./gradlew test
-# go: go test ./...
-# rust: cargo test
+# node: pnpm test -- <테스트 파일>  (vitest·jest 는 파일·패턴 인자)
+# python: pytest --tb=short tests/test_<대상>.py
+# jvm: ./gradlew test --tests '<패키지.클래스>'
+# go: go test ./<패키지>/...
+# rust: cargo test <테스트 이름 일부>
 ```
 
-**새로 추가한 테스트는 기대한 이유로 실패해야 하고, 기존 테스트는 통과해야 한다.** 새 테스트가 즉시 통과하면 이미 구현된 동작을 테스트한 것이므로, 아직 구현되지 않은 동작을 검증하도록 재작성한다.
+**새로 추가한 테스트는 기대한 이유로 실패해야 하고, 함께 돌린 기존 테스트는 통과해야 한다.** 새 테스트가 즉시 통과하면 이미 구현된 동작을 테스트한 것이므로, 아직 구현되지 않은 동작을 검증하도록 재작성한다.
 
 4. **RED 스냅샷 커밋:**
 
@@ -133,7 +133,7 @@ STATE.md 갱신: `step: red → PASS`
 
 ### Step 5: GREEN — 최소 구현
 
-테스트를 통과하는 **최소한의 코드**를 작성한다.
+테스트를 통과하는 **최소한의 코드**를 작성한다. 통과 확인도 Step 4 와 같은 관련 테스트로 한다.
 
 **실패 시**: [체계적 디버깅 프로세스](debugging.md)를 따른다 — 임의 수정 금지.
 `retry_count`를 갱신하며, 같은 테스트가 진척 없이 3회 실패하면 BLOCKED ([회로차단기 정책](debugging.md#진척-없는-3회-회로차단기--에러-분류) 참조).
@@ -149,7 +149,7 @@ regression:
 
 STATE.md 갱신: `step: green`, `retry_count` 업데이트, `regression.cmd` 기록
 
-> **[확인 게이트 — `full` 모드만, `tdd` 는 묻지 않고 진행]** 평문 질문: "Step 5(GREEN) 완료 — 모든 테스트 통과. Step 6(REFACTOR)를 진행할까요?"
+> **[확인 게이트 — `full` 모드만, `tdd` 는 묻지 않고 진행]** 평문 질문: "Step 5(GREEN) 완료 — 관련 테스트 통과. Step 6(REFACTOR)를 진행할까요?"
 
 ### Step 6: REFACTOR
 

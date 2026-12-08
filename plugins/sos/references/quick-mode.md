@@ -180,7 +180,7 @@ rm -f ${TMPDIR:-/tmp}/sos-quick-codex.txt
 
 **비웹 프로젝트** (CLI, 라이브러리, API):
 - `verify` 스킬 (build + type check + lint + test) 또는 `test-and-fix` 스킬 (테스트 실행 + 실패 수정)
-- PASS 조건: 모든 테스트 통과
+- PASS 조건: 이번 반복에서 바꾼 코드에 닿는 테스트 통과. 반복마다 전체 테스트를 돌리지 않는다 — 전체는 Step 4 Ship 의 검증 묶음이 한 번 돌린다
 
 **FAIL**: 수정 후에도 실패 → 실패 집합에 `TEST` 로 넣고 Step 3b 로
 
