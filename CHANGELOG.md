@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#53** `37cccdf` 기능: sos:grill 캐묻기와 질문 받는 방식 설정
+  - 개인 grilling(mattpocock/skills, MIT) 이식. 질문 받는 방식 `batch`·`one`·`doc`(설정 `grill_mode`, 대화의 「하나씩」「문서로」「한 번에」로 그 캐묻기 동안만 바꿈). `sos:spec` 은 개인 `grilling` 이 있어도 `sos:grill` 을 쓴다
+
 - **#52** `b692cd6` 문서: sos 0.6.0 계획 (스텔스 랄프 등 다섯 기능)
   - `docs/plans/2026-12-08_sos-0.6.0-계획.md`. PR 1~5(캐묻기 이식, 도구 점검, 시안 먼저, 스텔스 랄프, 60% 압축)와 릴리스 PR
 
