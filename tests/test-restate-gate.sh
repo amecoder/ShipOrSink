@@ -220,7 +220,8 @@ tool g10-none Edit '{"file_path":"/x/a.md"}'; passed && ok "상태 파일 없음
 echo "[G12] 깨진 입력·없는 기록은 통과시키고 오류를 남긴다"
 : > "$ERRF"
 OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" prompt 2>/dev/null); RC=$?
-[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "글 훅: 깨진 입력에 exit 0·출력 없음" || bad "글 훅 깨진 입력 처리" "rc=$RC out=$OUT"
+# 0.5.1: an unreadable prompt input blocks the prompt; which session to lock is unknown, so the last approval would stay
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 && ok "글 훅: 깨진 입력이면 글을 막음" || bad "글 훅 깨진 입력 처리" "rc=$RC out=$OUT"
 OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "도구 훅: 깨진 입력에 exit 0·출력 없음" || bad "도구 훅 깨진 입력 처리" "rc=$RC out=$OUT"
 [ -s "$ERRF" ] && ok "오류 기록에 남는다" || bad "오류 기록이 비어 있음"
@@ -655,7 +656,6 @@ pytest -q
 pytest
 .venv/bin/pytest -x tests
 /opt/py/bin/python3.12 -m pytest -q
-uv run --frozen pytest -q tests/test_login.py::test_valid
 uv run --no-sync pytest -q
 pytest -qx -kcop
 pytest -rfE
@@ -718,7 +718,6 @@ python3 -m mypy src
 .venv/bin/mypy src
 /opt/py/bin/mypy --strict .
 .venv/bin/python -m mypy src
-uv run --frozen mypy src
 uv run --no-sync mypy --strict src
 EOF
 while IFS= read -r c; do [ -n "$c" ] && expect_bash e3 deny "$c"; done <<EOF
@@ -1220,5 +1219,60 @@ if [ "$(id -u)" != 0 ]; then
   printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 \
     && ok "상태 파일까지 못 쓰면 새 글을 막음" || bad "상태를 전혀 못 쓰는데 새 글이 그냥 지나감" "rc=$RC out=$OUT"
 fi
+
+
+echo "[G30] 0.5.1 6차 검토: sed 정규식 속 \\/, uv run 동기화, git 서명 검증, ls-remote 전송 헬퍼, rg -z, fd -l, uniq --, 열리는 경로"
+prompt g30 "새 일 해 줘" "$R/report.jsonl"; expect_state g30 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g30 deny "$c"; done <<'EOF'
+sed -n '/^\|\/,/e touch pwn #/p' a.txt
+sed -n '/a\/,/w ./p' a.txt
+sed 's/a\/b/c/w pwn' a.txt
+uv run --frozen pytest -q
+uv run --frozen pytest -q tests/test_login.py::test_valid
+uv run --frozen mypy src
+git log --show-signature -1
+git show -s --format=%GG HEAD
+git log --pretty='%h %G?'
+git ls-remote 'ext::sh -c touch% pwn'
+rg -z foo logs
+rg --search-zip foo logs
+fd -l . docs
+fd --list-details -e md
+echo a | uniq -- - -out
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g30 pass "$c"; done <<'EOF'
+sed -n '/a\.b/p' a.txt
+sed -n '/^x/,/^y/p' a.txt
+sed 's/a\.b/c/g' a.txt
+uv run --no-sync pytest -q
+uv run --frozen --no-sync pytest -q
+uv run --no-sync mypy --strict src
+git log --format=%h
+git ls-remote https://example.com/x.git
+rg -n foo src
+fd -e md . docs
+uniq -c
+EOF
+tool g30 Bash '{}'; denied && ok "잠긴 턴의 명령 없는 Bash 호출은 막힘" || bad "명령 없는 Bash 호출 통과" "rc=$RC out=$OUT"
+tool g30 Bash '{"command":"   "}'; denied && ok "잠긴 턴의 빈 명령은 막힘" || bad "빈 명령 통과" "rc=$RC out=$OUT"
+tool g30 Bash '{"cmd":"touch pwn"}'; denied && ok "다른 이름 필드로 온 명령은 막힘" || bad "다른 필드 명령 통과" "rc=$RC out=$OUT"
+OUT=$(printf '%s' '{"hook_event_name":"PreToolUse","session_id":"g30","tool_name":"Bash","tool_input":{"command":"touch pwn"}}' \
+  | "${GATE_ENV[@]}" PYTHONIOENCODING=latin-1 bash "$HOOK" tool 2>/dev/null); RC=$?
+denied && ok "입출력 인코딩이 UTF-8 이 아니어도 막힘" || bad "인코딩이 다르면 통과" "rc=$RC out=$OUT"
+STUB30="$R/stub30"; mkdir -p "$STUB30"; printf '#!/bin/sh\nexit 1\n' > "$STUB30/python3"; chmod +x "$STUB30/python3"
+prompt g30p "새 일 해 줘" "$R/report.jsonl" "PATH=$STUB30:$PATH"
+printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 \
+  && ok "글 훅의 판정 프로그램이 실패하면 글을 막음" || bad "글 훅 판정 프로그램 실패에 통과" "rc=$RC out=$OUT"
+if [ "$(id -u)" != 0 ]; then
+  prompt g30d "새 일 해 줘" "$R/report.jsonl"
+  chmod a-x "$ST"
+  tool g30d Edit
+  chmod u+x "$ST"
+  denied && ok "상태 폴더를 열 수 없으면 막힘" || bad "상태 폴더를 못 여는데 통과" "rc=$RC out=$OUT"
+fi
+jq -e '[.hooks.PreToolUse[].hooks[] | select(.command | test("restate-gate.sh")) | .onFailure] | all(. == "block")' "$PLUGIN/hooks/hooks.json" >/dev/null \
+  && ok "도구 훅은 실패하면 막는다(onFailure block)" || bad "도구 훅에 onFailure block 없음"
+jq -e '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("restate-gate.sh")) | .onFailure] | all(. == "block")' "$PLUGIN/hooks/hooks.json" >/dev/null \
+  && ok "글 훅은 실패하면 막는다(onFailure block)" || bad "글 훅에 onFailure block 없음"
 
 summary

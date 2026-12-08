@@ -32,7 +32,6 @@ import re
 import shlex
 import signal
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +43,15 @@ from restate_runs import (  # noqa: E402
     apply_reads,
     runs_only,
 )
+from restate_state import (  # noqa: E402
+    emit,
+    log_error,
+    session_of,
+    state_path,
+    write_state,
+)
 from restate_shell import (  # noqa: E402
+    arith_test_safe,
     awk_reads,
     date_reads,
     expanded_vars,
@@ -56,12 +63,12 @@ from restate_shell import (  # noqa: E402
     sed_reads,
     short_flag,
     sort_reads,
+    search_reads,
     split_command,
     xargs_command,
 )
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
-UNSAFE = re.compile(r"[^\w.-]")
 
 NOTIFICATION = "<task-notification>"
 SKIP = "확인 생략"
@@ -209,10 +216,6 @@ SHELL_ACTS_ON = re.compile(
     r"|SECONDS|RANDOM|SRANDOM|LINENO|OPTIND|OPTARG|COLUMNS|LINES|SHLVL|TMOUT|KEYTIMEOUT|SAVEHIST|MAILCHECK"
     r"|LISTMAX|DIRSTACKSIZE|BAUD|ERRNO|TRY_BLOCK_\w+|ZLE_\w+|EPOCH\w*|BASH_\w+"
 )
-# test and [ compare these as numbers; zsh evaluates each side as arithmetic, so only integers are let through.
-ARITH_TEST = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge"})
-# zsh also evaluates the file descriptor of -t as arithmetic.
-ARITH_UNARY = frozenset({"-t"})
 # A value with [ or ( can be arithmetic with a subscript or a math function once zsh evaluates it (an integer
 # special such as FUNCNEST or UID, or a typeset -i variable from the user's rc file), so values and loop words
 # with them are refused whatever the name.
@@ -223,11 +226,11 @@ MAX_COMMAND = (
 JUDGE_SECONDS = (
     3.0  # the hook's timeout is 5 s; a judgment still running at 3 s denies instead
 )
+PROMPT_UNJUDGED = "[되짚기 장치] 이 글을 판정하지 못해 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. 다시 보내 줘."
 STATE_WRITE_FAILED = (
     "[되짚기 장치] 이 글의 잠금 상태를 저장하지 못해 글을 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. "
     "{folder} 폴더에 쓸 수 있는지 확인한 뒤 다시 보내 줘."
 )
-INTEGER = re.compile(r"-?[0-9]+")
 # A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
 # plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
 ARG_VARS = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*|PWD")
@@ -284,18 +287,6 @@ DENY_REASON = (
     "우회하지 않는다. 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
     "사용자가 승인하는 말로 답하면 다음 턴에 풀린다. 읽기만 하는 명령이 막힌 것이면 그 사실을 알린다."
 )
-
-
-def data_path(name: str) -> str:
-    """A path under ${CLAUDE_PLUGIN_DATA}, the plugin's own data folder."""
-    root = os.environ.get("CLAUDE_PLUGIN_DATA")
-    if not root:
-        raise RuntimeError("CLAUDE_PLUGIN_DATA is not set")
-    return os.path.join(root, name)
-
-
-def state_path(session: str) -> str:
-    return os.path.join(data_path("restate-gate"), f"{UNSAFE.sub('_', session)}.json")
 
 
 def last_reply(transcript: str) -> str:
@@ -440,41 +431,28 @@ def decide(
     return "locked", "no-marker"
 
 
-def write_state(path: str, state: str, reason: str) -> None:
-    """Write the state through a temporary file and a rename. When the folder refuses new files but the old
-    state file is writable, overwrite it in place, so a locked turn never keeps the previous approval."""
-    record = {
-        "state": state,
-        "reason": reason,
-        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-    }
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(record, fh)
-        os.replace(tmp, path)
-    except OSError:
-        if not os.path.isfile(path):
-            raise
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(record, fh)
+# Set once run_tool knows the turn is locked, or run_prompt has written the lock: main then denies or blocks
+# on any error that escapes, instead of letting the call through.
+JUDGING = {"tool_locked": False, "prompt_locked": False}
 
 
 def run_prompt(data: dict[str, Any]) -> None:
     """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
     leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
     prompt = str(data.get("prompt") or "")
-    if prompt.lstrip().startswith(NOTIFICATION):
-        return
-    path = state_path(str(data.get("session_id") or "unknown"))
+    if prompt.lstrip().startswith(NOTIFICATION) or not os.environ.get(
+        "CLAUDE_PLUGIN_DATA"
+    ):
+        return  # a notification is not the user's words; with no data folder nothing is ever locked
+    path = state_path(session_of(data))
     try:
         write_state(path, "locked", "new-prompt")
     except OSError as exc:
         log_error("prompt", exc)
         reason = STATE_WRITE_FAILED.format(folder=os.path.dirname(path))
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        emit({"decision": "block", "reason": reason})
         return
+    JUDGING["prompt_locked"] = True
     custom = custom_words()
     try:
         verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
@@ -488,16 +466,13 @@ def run_prompt(data: dict[str, Any]) -> None:
     if state == "locked":
         words = "·".join(" ".join(w) for w in custom) if custom else BUILTIN_WORDS
         notice = LOCKED_NOTICE.format(why=WHY[reason], words=words)
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "UserPromptSubmit",
-                        "additionalContext": notice,
-                    }
-                },
-                ensure_ascii=False,
-            )
+        emit(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "UserPromptSubmit",
+                    "additionalContext": notice,
+                }
+            }
         )
 
 
@@ -509,20 +484,6 @@ def shell_name_unsafe(name: str) -> bool:
         or PLUGIN_ENV.fullmatch(name)
         or name in os.environ
     )
-
-
-def arith_test_safe(args: list[str]) -> bool:
-    """Both sides of every -eq/-ne/-lt/-le/-gt/-ge in a test or [ are integers, and so is the word after -t."""
-    for k, arg in enumerate(args):
-        if arg in ARITH_UNARY and k + 1 < len(args):
-            if not INTEGER.fullmatch(args[k + 1]):
-                return False
-        elif arg in ARITH_TEST:
-            left = args[k - 1] if k > 0 else ""
-            right = args[k + 1] if k + 1 < len(args) else ""
-            if not (INTEGER.fullmatch(left) and INTEGER.fullmatch(right)):
-                return False
-    return True
 
 
 def assignments_read(argv: list[str], moved: bool = False) -> bool:
@@ -609,18 +570,12 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         args == ["--version"] or (args == ["-V"] and cmd.startswith("python"))
     ):
         return True
-    if cmd == "rg":
-        return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
-    if cmd == "fd":
-        return not any(a.startswith("--exec") or short_flag(a, "xX") for a in args)
+    if cmd in ("rg", "fd", "uniq"):
+        return search_reads(cmd, args)
     if cmd == "sort":
         return sort_reads(args)
     if cmd == "date":
         return date_reads(args)
-    if cmd == "uniq":
-        return all(
-            a.startswith("-") for a in args
-        )  # a second file name would be written
     if cmd == "sed":
         return sed_reads(args)
     if cmd == "awk":
@@ -702,7 +657,9 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
     if tool in READ_TOOLS or tool.startswith(READ_TOOL_PREFIXES):
         return None
     if tool == "Bash":
-        command = str(tool_input.get("command") or "")
+        command = tool_input.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return "명령을 읽을 수 없는 셸 호출"
         if len(command) > MAX_COMMAND:
             return f"{MAX_COMMAND} 글자를 넘는 셸 명령"
         return blocked_part(command)
@@ -740,19 +697,23 @@ def judge_timeout(signum: int, frame: object) -> None:
 
 
 def run_tool(data: dict[str, Any]) -> None:
-    path = state_path(str(data.get("session_id") or "unknown"))
-    if not os.path.lexists(path):
+    path = state_path(session_of(data))
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
         return  # a new session: no turn has been locked yet
+    except OSError as exc:  # the folder cannot be read: the turn may be locked
+        log_error("tool", exc)
     try:
         with open(path, encoding="utf-8") as fh:
             saved = json.load(fh)
         locked = not isinstance(saved, dict) or saved.get("state") != "unlocked"
-    # a folder or a broken file in its place: deny (fail-closed)
-    except (OSError, ValueError) as exc:
+    except Exception as exc:  # a folder, a broken file or an unreadable one in its place: deny (fail-closed)
         log_error("tool", exc)
         locked = True
     if not locked:
         return
+    JUDGING["tool_locked"] = True
     timer = hasattr(signal, "setitimer")  # not on Windows
     try:
         if timer:
@@ -782,43 +743,40 @@ def run_tool(data: dict[str, Any]) -> None:
             signal.setitimer(signal.ITIMER_REAL, 0)
     if what is None:
         return
+    emit_deny(what)
+
+
+def emit_deny(what: str) -> None:
     # a lone surrogate quoted from the command is not valid in JSON: replace it, or the deny may not be read
     what = what.encode("utf-8", "replace").decode("utf-8")
-    print(
-        json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": DENY_REASON.format(what=what),
-                }
-            },
-            ensure_ascii=False,
-        )
+    emit(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": DENY_REASON.format(what=what),
+            }
+        }
     )
 
 
-def log_error(mode: str, exc: Exception) -> None:
-    try:
-        err = data_path("restate-gate.err")
-        os.makedirs(os.path.dirname(err) or ".", exist_ok=True)
-        with open(err, "a", encoding="utf-8") as fh:
-            fh.write(
-                f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {mode or '?'}: {type(exc).__name__}: {exc}\n"
-            )
-    except Exception:  # nowhere to write: stay silent, the hook still passes
-        pass
-
-
 def main() -> None:
+    """Errors pass (fail-open) except where a locked turn would open: a tool call already known to be locked
+    is denied, and a prompt whose lock was not written yet is blocked, so the last approval cannot carry over."""
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
-        data = json.loads(sys.stdin.read())
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         if not isinstance(data, dict):
             raise ValueError("hook input is not a JSON object")
         {"prompt": run_prompt, "tool": run_tool}[mode](data)
-    except Exception as exc:  # fail-open: record the cause, never block
+    except Exception as exc:
+        if hasattr(signal, "setitimer"):
+            signal.setitimer(signal.ITIMER_REAL, 0)
         log_error(mode, exc)
+        if mode == "tool" and JUDGING["tool_locked"]:
+            emit_deny("판정하다 오류가 난 도구 호출")
+        elif mode == "prompt" and not JUDGING["prompt_locked"]:
+            emit({"decision": "block", "reason": PROMPT_UNJUDGED})
 
 
 main()

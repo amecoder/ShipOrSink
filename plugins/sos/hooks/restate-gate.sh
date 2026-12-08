@@ -27,8 +27,11 @@ if [ "$MODE" = tool ]; then
     *)
       [ -n "$STATE_DIR" ] || exit 0
       F="$STATE_DIR/$SID.json"
-      { [ -e "$F" ] || [ -L "$F" ]; } || exit 0
-      [ -f "$F" ] && grep -q '"state": "unlocked"' "$F" && ! grep -q '"state": "locked"' "$F" && exit 0
+      # a state folder that cannot be searched answers "no file" for every name: leave it to Python
+      if [ ! -d "$STATE_DIR" ] || [ -x "$STATE_DIR" ]; then
+        { [ -e "$F" ] || [ -L "$F" ]; } || exit 0
+        [ -f "$F" ] && grep -q '"state": "unlocked"' "$F" && ! grep -q '"state": "locked"' "$F" && exit 0
+      fi
       ;;
   esac
   # Here the state file is there and does not say unlocked (or the session id was unusual). If Python itself
@@ -41,5 +44,11 @@ if [ "$MODE" = tool ]; then
   [ -z "$OUT" ] || printf '%s\n' "$OUT"
   exit 0
 fi
-python3 "$PY" "$MODE" 2>/dev/null
+OUT=$(python3 "$PY" "$MODE" 2>/dev/null); RC=$?
+if [ "$MODE" = prompt ] && [ "$RC" -ne 0 ]; then
+  # the lock for this prompt was not written, so the last approval would carry over: block the prompt
+  printf '%s\n' '{"decision":"block","reason":"[되짚기 장치] 판정 프로그램이 실행되지 않아 글을 막았다. python3 이 동작하는지 확인한다."}'
+  exit 0
+fi
+[ -z "$OUT" ] || printf '%s\n' "$OUT"
 exit 0

@@ -70,6 +70,7 @@ PYTEST = OptSpec(
     ),
 )
 # uv run options that keep uv.lock and the environment as they are
+# --no-sync is required: --frozen alone keeps uv.lock but still installs into the environment and builds.
 UV_NO_LOCK_WRITE = frozenset({"--frozen", "--no-sync"})
 MYPY_CMD = re.compile(r"(?:(?:^|.*/)bin/)?mypy")
 # mypy runs only with options on this list: they change what is checked or how it is printed.
@@ -133,7 +134,7 @@ def tool_reads(
     command: re.Pattern[str],
     args_safe: Callable[[list[str]], bool],
 ) -> bool:
-    """<name>, python -m <name>, a venv's bin/<name>, uv run --frozen|--no-sync <name> (E2, E3)."""
+    """<name>, python -m <name>, a venv's bin/<name>, uv run [--frozen] --no-sync <name> (E2, E3)."""
     cmd, args = argv[0], argv[1:]
     if command.fullmatch(cmd):
         return args_safe(args)
@@ -147,6 +148,7 @@ def tool_reads(
         return (
             bool(opts)
             and all(o in UV_NO_LOCK_WRITE for o in opts)
+            and "--no-sync" in opts
             and rest[:1] == [name]
             and args_safe(rest[1:])
         )

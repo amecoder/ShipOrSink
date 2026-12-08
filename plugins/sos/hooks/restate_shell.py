@@ -41,7 +41,15 @@ GIT_CAT_FILE_FLAGS = frozenset(
 # Long options that write a file or run a program (a configured diff or textconv driver). git accepts any
 # unique abbreviation ("--u" for --upload-pack), so an option is refused when it starts one of these or one
 # of these starts it.
-GIT_UNSAFE_LONG = ("--output", "--upload-pack", "--exec", "--ext-diff", "--textconv")
+# --show-signature (and %G placeholders in a format, refused apart) hands signatures to gpg.program.
+GIT_UNSAFE_LONG = (
+    "--output",
+    "--upload-pack",
+    "--exec",
+    "--ext-diff",
+    "--textconv",
+    "--show-signature",
+)
 # A word the shell ends a word on; a # right after one of these starts a comment.
 WORD_BREAKS = " \t\n;|&()<>"
 # zsh reads $NAME[...] as a subscript and evaluates it as arithmetic, where a NAME[$(cmd)] in the value runs cmd.
@@ -136,7 +144,7 @@ GH_AUTH_STATUS = OptSpec(
     long_flags=frozenset({"--active"}),
     long_values=frozenset({"--hostname"}),
 )
-# git fetch updates only remote-tracking refs and FETCH_HEAD with these options. -u, --depth, --unshallow,
+# git fetch updates only remote-tracking refs, FETCH_HEAD and the tags git follows by default with these options. -u, --depth, --unshallow,
 # --upload-pack, --tags and refspecs with ":" or "+" or a "tag NAME" pair (which write local refs) are left out.
 GIT_FETCH = OptSpec(
     flags="qvp",
@@ -162,9 +170,17 @@ GIT_LS_REMOTE = OptSpec(
 )
 # sed scripts that only print or substitute. A /regex/ address or s/// part cannot hold another command,
 # and the s flags exclude w (write a file) and e (run the pattern space as a command).
-SED_ADDR = r"(?:[0-9$]+|/[^/\n]*/)"
+# A backslash takes the next character with it, and "\/" is refused: sed reads it as a slash inside the regex,
+# so "/a\/,/e cmd #/p" would end the address later than this reader thinks and run e or w.
+SED_RE = r"(?:[^/\\\n]|\\[^/\n])*"
+SED_ADDR = rf"(?:[0-9$]+|/{SED_RE}/)"
 SED_PRINT = re.compile(rf"{SED_ADDR}(?:,(?:{SED_ADDR}|[0-9$+]+))?p")
-SED_SUB = re.compile(r"s/[^/\n]*/[^/\n]*/[gpI0-9]*")
+SED_SUB = re.compile(rf"s/{SED_RE}/{SED_RE}/[gpI0-9]*")
+# test and [ compare these as numbers; zsh evaluates each side as arithmetic, so only integers are let through.
+ARITH_TEST = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge"})
+# zsh also evaluates the file descriptor of -t as arithmetic.
+ARITH_UNARY = frozenset({"-t"})
+INTEGER = re.compile(r"-?[0-9]+")
 SAFE_REDIRECT = re.compile(r"[ \t]*(/dev/null|&[12])(?=[ \t\n;|&]|$)")
 BRACED_NAME = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 # Braces the shell leaves as they are: "{}" (xargs -I {}) and git's "@{0}", "@{upstream}". Any other unquoted
@@ -439,15 +455,16 @@ def git_reads(args: list[str]) -> bool:
     if not rest:
         return False
     sub, opts = rest[0], rest[1:]
-    if any(git_unsafe(o) for o in opts):
+    if any(git_unsafe(o) or "%G" in o for o in opts):
         return False
     if sub == "fetch":
         refs = operands(opts, GIT_FETCH)
         return refs is not None and not any(
             ":" in r or r.startswith("+") or r == "tag" for r in refs
         )
-    if sub == "ls-remote":
-        return operands(opts, GIT_LS_REMOTE) is not None
+    if sub == "ls-remote":  # <transport>::<address> runs git-remote-<transport>
+        words = operands(opts, GIT_LS_REMOTE)
+        return words is not None and not any("::" in w for w in words)
     flags = [o for o in opts if o.startswith("-")]
     if sub == "branch":
         listing = (
@@ -482,6 +499,36 @@ def awk_reads(args: list[str]) -> bool:
         else:
             return False  # -f runs a program file, -i inplace edits, the rest is not needed to read
     return i < len(args) and not AWK_UNSAFE.search(args[i])
+
+
+def arith_test_safe(args: list[str]) -> bool:
+    """Both sides of every -eq/-ne/-lt/-le/-gt/-ge in a test or [ are integers, and so is the word after -t."""
+    for k, arg in enumerate(args):
+        if arg in ARITH_UNARY and k + 1 < len(args):
+            if not INTEGER.fullmatch(args[k + 1]):
+                return False
+        elif arg in ARITH_TEST:
+            left = args[k - 1] if k > 0 else ""
+            right = args[k + 1] if k + 1 < len(args) else ""
+            if not (INTEGER.fullmatch(left) and INTEGER.fullmatch(right)):
+                return False
+    return True
+
+
+def search_reads(cmd: str, args: list[str]) -> bool:
+    """rg, fd and uniq. rg --pre/-z and fd --exec/-l start other programs; a second uniq operand is written."""
+    if cmd == "rg":
+        return not any(
+            a.startswith(("--pre", "--hostname-bin", "--search-zip"))
+            or short_flag(a, "z")
+            for a in args
+        )
+    if cmd == "fd":
+        return not any(
+            a.startswith(("--exec", "--list-details")) or short_flag(a, "xXl")
+            for a in args
+        )
+    return all(a.startswith("-") and a != "--" for a in args)  # uniq: options only
 
 
 def gh_api_reads(args: list[str]) -> bool:
