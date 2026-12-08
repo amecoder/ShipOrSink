@@ -59,3 +59,20 @@ description: >-
 | `--no-setup` | 0단계를 건너뛴다 |
 | `--sdd` | `sos:build` 를 태스크별 서브에이전트로 — [implement-tdd.md](../../references/implement-tdd.md#sdd-모드-서브에이전트-기반) |
 | `--review` | `sos:ship` 에서 독립 모델 적대 리뷰를 추가로 돌린다 |
+| `--stealth` | SPEC·TC·DESIGN 승인 뒤 사람에게 묻지 않고 PR·CI·머지까지 간다 — 아래 「스텔스」 |
+
+## 스텔스
+
+사람이 SPEC·TC·DESIGN 을 승인한 뒤에 `/sos:cycle --stealth` 로 시작한다. 그다음은 사람에게 묻고 기다리지 않는다. 완료 조건(SPEC 의 AC, TC, 잠긴 테스트, `done.sh`)은 바꾸지 않는다. 아래 `<sos>` 는 이 플러그인 폴더다(`ls -d ~/.claude/plugins/cache/*/sos/*/ | tail -1`).
+
+1. **시작**: 되짚기 장치가 켜져 있으면 무엇을 스텔스로 돌릴지(기능 폴더, 작업 목록, 머지까지 간다는 것) 되짚고 승인을 받는다. 승인되면 DESIGN.md 의 태스크 분해를 작업으로 넘겨 `python3 <sos>/scripts/sos_stealth.py start --feature-dir docs/features/<기능> --task T1:<제목> --task T2:<제목>` 을 실행한다. 시작 점검(세 문서 머리의 `status: approved`, `done.sh.approved`, 기능 브랜치, `sos-doctor` 필수 도구)이 실패하면 고치지 말고 사람에게 알린다. 성공하면 브랜치를 바꾸지 말고 그 답을 끝낸다. 첫 Stop 훅이 이 세션을 스텔스에 묶는다.
+2. **반복**: 응답이 끝날 때마다 Stop 훅이 다음 단계를 지시한다. 작업마다 `sos:build` → `sos:done` → `sos:ship` 을 돈다. 첫 작업은 지금 기능 브랜치에서 한다. 다음 작업은 앞 작업이 머지됐든 초안으로 넘어갔든 기본 브랜치로 돌아가 `git pull` 한 뒤 `<기능 브랜치>-<ID>` 브랜치를 새로 딴다(상태 파일은 저장소 공용이라 브랜치가 바뀌어도 이어진다). 초안으로 넘긴 작업의 변경은 그 초안 PR 에만 남는다. 단계가 바뀌면 `sos_stealth.py task <ID> --stage <단계>` 로 적는다. 정할 것은 묻지 않고 세션 모델이 정한다. 화면·문구를 바꾸는 작업이면 시안(as-is·to-be)을 만들어 PR 본문에 붙인다.
+3. **잠김**: SPEC·TC·`done.sh`·TEST-LEDGER·스텔스 상태 쓰기와 배포성 명령(태그, 릴리스, 패키지·이미지 배포, 기본 브랜치·강제 푸시 등)은 훅이 막는다. RED 커밋의 동결은 `cp` 대신 `python3 <sos>/scripts/sos_stealth.py freeze` 로 한다. `sos:build`·`sos:regress` 의 TEST-LEDGER 기록 단계는 건너뛴다. 테스트와 스펙이 부딪히면 regress 로 가지 않고 그 작업을 실패로 본다. `sos:ship` 의 「푸시 전에 묻기」도 건너뛰고 바로 푸시해 PR 을 만들며, 머지는 아래 6번으로만 한다.
+4. **상의**: 설계·범위에 걸린 결정이나 실패 뒤 다른 방법을 고를 때만 질문을 `docs/features/<기능>/debate/<번호>.md` 로 쓰고 `python3 <sos>/scripts/sos-debate.py <파일>` 을 돌린다. 결과의 `fallback` 이 true 면 같은 질문을 Claude 하위 에이전트 둘에게 따로 묻는다. 최종 결정은 세션 모델이 하고, 결정과 반대 의견을 `docs/features/<기능>/DECISIONS.md` 에 한 항목씩 적는다. 질문 파일과 DECISIONS.md 는 그 작업 브랜치에 커밋해 작업 PR 에 함께 싣는다.
+5. **재시도 한 번**: 작업이 실패하면(`done.sh` 가 멈춤 조건에 닿거나 테스트와 스펙이 부딪힘) 상의해서 다른 방법을 정하고 `task <ID> --retried` 를 적은 뒤 한 번만 재시도한다. 재시도도 실패하면 `gh pr create --draft` 로 초안 PR 을 남기고 `task <ID> --status draft --pr <번호> --note <이유>` 로 넘긴다.
+6. **머지**: PR 을 만든 뒤 독립 리뷰(codex, 실패하면 agy, 둘 다 없으면 Claude 하위 에이전트)를 받는다. 리뷰어에게는 지적마다 `[필수]`·`[제안]`·`[Nit]`·`[질문]` 가운데 하나를 줄 머리에 붙이고, 마지막 줄을 `[필수] N건` 으로 끝내라고 지시한다. 결과는 `python3 <sos>/scripts/sos_stealth.py review-path --pr <번호>` 가 알려 주는 경로(작업 트리 밖이라 커밋이 바뀌지 않는다)에 그대로 저장한다. 끝 줄이 없거나 형식이 다르면 리뷰가 없는 것으로 보고 다시 받는다. [필수] 가 있으면 고치고 푸시한 뒤 다시 리뷰한다. 그다음 `python3 <sos>/scripts/sos_stealth.py merge-ok --pr <번호>` 가 작업 트리에 커밋하지 않은 변경이 없는지, `done.sh` 가 승인·동결 사본과 같은지, `done.sh` exit 0, `gh pr checks` 통과, 리뷰 [필수] 0건, PR 머리와 로컬 HEAD 일치를 확인하고 머지 명령을 출력한다. 그 명령(`gh pr merge <번호> --squash --match-head-commit <머리>`)만 훅이 통과시킨다. 머지하면 `task <ID> --status merged --pr <번호>` 로 적는다.
+7. **끝**: 모든 작업이 머지되거나 초안으로 넘어가면 `docs/features/<기능>/STEALTH-REPORT.md` 에 작업별 결과, 머지한 PR, 넘긴 작업과 이유, 이상해 보인 AC·테스트, 사람이 할 일(배포 등), AC 밖 제안을 쓰고 `sos_stealth.py finish` 를 실행한다. 기본 브랜치 푸시는 막혀 있으니 보고서는 커밋하지 않고 기본 브랜치 작업 트리에 남긴다 — 커밋할지는 사람이 정한다. 마지막 답에도 같은 내용을 요약한다.
+
+- **사람이 끼어들면** 스텔스가 멈추고 평소 모드(되짚기 잠금 포함)로 돌아온다. 사람이 「이어서 진행」이라고 쓰면 상태 파일을 읽고 다시 간다. 스텔스가 스스로 다시 갈 방법은 없다.
+- **스스로 멈추는 경우**: 같은 상태로 세 번 이어 가도 HEAD·작업 트리·작업 목록이 그대로면 `stalled`, 이어 간 횟수가 상한(기본 300)을 넘으면 `max-stops` 로 멈춘다. 멈춘 이유는 `sos_stealth.py status` 에 있다.
+- AC 밖의 더 좋은 아이디어는 만들지 않고 PR 본문과 보고의 제안에 적는다.

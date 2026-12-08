@@ -10,8 +10,11 @@ from __future__ import annotations
 #
 #   start  --feature-dir D --task ID:title ... [--max-stops N]  start check + new state
 #   status | path                                              print state JSON / its path
-#   task ID --status active|merged|draft [--pr N] [--note T] [--stage S] [--retried]
+#   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
+#   review-path --pr N  where to save the independent review of PR N (outside the worktree)
+#   merge-ok --pr N     the merge gate of sos_stealth_merge.py -> record the PR head;
+#                       stealth_guard then allows only `gh pr merge N --match-head-commit <head>` (D6)
 #   pause --reason R | finish
 # Only the UserPromptSubmit hook (a person's 「이어서 진행」) resumes a paused run;
 # there is no resume command, so the run cannot lift a person's pause itself.
@@ -319,6 +322,33 @@ def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
     return 0
 
 
+def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int) -> int:
+    from sos_stealth_merge import gate, review_path  # pyright: ignore[reportMissingImports]
+
+    root = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
+    sr = state_root(cwd)
+    if sr is None:
+        return 1
+    head, problems = gate(
+        root, root / str(state["feature_dir"]), pr, review_path(sr, pr), git
+    )
+    if problems:
+        print(
+            "[sos stealth] 머지 관문 실패:\n- " + "\n- ".join(problems), file=sys.stderr
+        )
+        return 1
+    with locked(cwd):
+        found = load(cwd)
+        if found is None or not running(found[1]):
+            print("[sos stealth] 돌고 있는 스텔스가 없어.", file=sys.stderr)
+            return 1
+        path, fresh = found
+        fresh.setdefault("merge_ok", {})[str(pr)] = head
+        save(path, fresh)
+    print(f"gh pr merge {pr} --squash --match-head-commit {head}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sos_stealth")
     ap.add_argument("--cwd", default=".")
@@ -340,10 +370,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reason", default="manual")
     sub.add_parser("finish")
     sub.add_parser("freeze")
+    m = sub.add_parser("merge-ok")
+    m.add_argument("--pr", type=int, required=True)
+    rp = sub.add_parser("review-path")
+    rp.add_argument("--pr", type=int, required=True)
     a = ap.parse_args(argv)
     cwd = Path(a.cwd).resolve()
     if a.cmd == "start":
         return cmd_start(cwd, a)
+    if a.cmd == "review-path":
+        from sos_stealth_merge import review_path  # pyright: ignore[reportMissingImports]
+
+        sr = state_root(cwd)
+        print(review_path(sr, a.pr) if sr else "")
+        return 0 if sr else 1
     if a.cmd == "path":
         p_ = state_path(cwd)
         print(p_ or "")
@@ -356,6 +396,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "status":
         print(json.dumps(state, ensure_ascii=False))
         return 0
+    if a.cmd == "merge-ok":  # long checks run outside the lock
+        if not running(state):
+            print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
+            return 1
+        return cmd_merge_ok(cwd, state, a.pr)
     with locked(cwd):
         reloaded = load(cwd)
         if reloaded is None:
