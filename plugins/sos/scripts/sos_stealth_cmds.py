@@ -219,7 +219,8 @@ PAIRS = {
 def positionals(name: str, args: list[str]) -> list[str]:
     """Non-option words of `args` up to `--`, past options and their values."""
     value_opts = VALUE_OPTS.get(name, set())
-    out, k = [], 0
+    out: list[str] = []
+    k = 0
     while k < len(args):
         a = args[k]
         if a == "--":
