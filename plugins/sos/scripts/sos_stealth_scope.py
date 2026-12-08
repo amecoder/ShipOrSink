@@ -19,9 +19,8 @@ from __future__ import annotations
 # Whenever the scope is unclear (an old state, no current task, a task without
 # ACs) the whole done.sh must exit 0, as before tasks carried ACs.
 
-import os
-
 import filecmp
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -32,7 +31,7 @@ TASK_RE = re.compile(
     rf"^(?P<id>[^:]+):(?P<title>.*?)(?::\s*(?P<acs>{AC}(?:\s*,\s*{AC})*)\s*)?$"
 )
 # the last `:` part looks like an AC list but is not one (AC01, AC-01, ...)
-LOOKS_AC_RE = re.compile(r":\s*AC\S*\s*$", re.IGNORECASE)
+LOOKS_AC_RE = re.compile(r":\s*AC[^:]*$", re.IGNORECASE)
 RANK = {"PASS": 0, "FAIL": 1, "ERROR": 2}
 CHECK_RE = re.compile(rf"^\s*check\s+({AC}){_END}", re.MULTILINE)
 MANUAL_RE = re.compile(rf"\bMANUAL\s+({AC}){_END}")
@@ -84,7 +83,7 @@ def start_problems(tasks: list[dict[str, Any]], done_text: str) -> list[str]:
     out += [
         f"작업 {t['id']} 이 맡은 AC 가 모두 MANUAL 이야. 사람 없이 확인할 check AC 를 하나 이상 맡겨."
         for t in tasks
-        if t["acs"] and not set(t["acs"]) & set(checks)
+        if t["acs"] and set(t["acs"]) <= manual
     ]
     owned = {a for t in tasks for a in t["acs"]}
     orphan = [a for a in checks if a not in owned]
@@ -104,7 +103,7 @@ def required_acs(state: dict[str, Any]) -> set[str] | None:
     if not tasks or any(not t.get("acs") for t in tasks):
         return None
     cur = state.get("current")
-    if cur not in {t.get("id") for t in tasks}:
+    if not cur or cur not in {t.get("id") for t in tasks}:
         return None
     return {
         a

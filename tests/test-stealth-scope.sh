@@ -74,6 +74,11 @@ R="$(approved_repo)"; start "$R" --task T1:first:AC01 --task T2:second:AC-02,AC-
 expect "a malformed AC list refuses" 1 "$RC"
 printf '%s' "$OUT" | grep -q 'AC01' && ok "names the malformed list" || bad "no AC01 in: $OUT"
 printf '%s' "$OUT" | grep -q 'jq\|doctor\|형식' && ok "reports it among the start checks" || bad "message: $OUT"
+R="$(approved_repo)"; start "$R" --task 'T1:first:AC-01, AC02' --task T2:second:AC-02,AC-03
+expect "a malformed AC after a comma and a space refuses" 1 "$RC"
+printf '%s' "$OUT" | grep -q '형식' && ok "says the list is malformed" || bad "message: $OUT"
+R="$(approved_repo)"; start "$R" --task T1:first:AC-01,AC-02 --task T2:other:AC-07
+printf '%s' "$OUT" | grep -q 'MANUAL' && bad "an unknown-only task is called MANUAL: $OUT" || ok "an unknown AC is not called MANUAL"
 
 echo "M2 done-check judges the current task's ACs only"
 R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02
