@@ -724,7 +724,8 @@ def run_tool(data: dict[str, Any]) -> None:
                 return  # an approved stealth run drives this session (D8)
         except TimeoutError:
             raise
-        except Exception as exc:  # unknown stealth state: keep the lock and judge (fail-closed)
+        # unknown stealth state: keep the lock and judge (fail-closed)
+        except Exception as exc:
             log_error("tool", exc)
         cwd = data.get("cwd")
         if isinstance(cwd, str) and os.path.isdir(cwd):
