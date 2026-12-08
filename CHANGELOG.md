@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#58** `0f6d472` 기능: 스텔스 토론·재시도·머지 관문·보고 절차 (PR 4c)
+  - `scripts/sos-debate.py`: codex·agy 에 같은 질문을 나란히 묻고 둘 다 실패하면 Claude 하위 에이전트로 대신하라고 알린다. 240초 제한, 시간이 넘으면 프로세스 그룹째 정리, 어떤 실패도 JSON 을 낸다. `scripts/sos_stealth_merge.py` 와 `sos_stealth.py merge-ok`·`review-path`: 깨끗한 작업 트리, 승인 사본과 같은 `done.sh` 의 exit 0, CI 통과, 리뷰 [필수] 0건(끝 줄 「[필수] N건」 필수), PR 머리와 HEAD 일치일 때만 그 머리를 적고, #57 잠금은 그 머리로만 머지를 통과시킨다. 리뷰 파일은 `.git` 안에 HEAD 이름으로 둬서 새 푸시 뒤 옛 리뷰가 통하지 않는다. cycle 스킬 「스텔스」 절, done-loop 의 ralph-loop 안내를 스텔스로 바꾸고 `references/ralph-prompt.md` 삭제. agy 독립 리뷰 세 번([필수] 5 → 0 → 0, 제안 반영)
+
 - **#51** `5fdc808` 기능: 되짚기 장치 승인 말·읽기 명령 확대와 셸 판정 우회 수정
   - 짧은 승인 말(`ㅇㅇ`·`굿`·`이어서 진행`·`계속 진행`)과 번호로 고른 답을 승인으로 받고, 잠긴 턴의 읽기 명령(`readlink`·`ps`·`for` 반복문 등)을 더 받는다. 셸 판정을 새 파일 `hooks/restate_shell.py` 로 옮기고, 독립 보안 검토 여섯 번에서 찾은 「읽기로 보이지만 실제로는 쓰거나 실행하는」 꼴을 막았다(옵션 허용 목록, zsh 산술 평가, sed `\/` 등). 판정 실패·시간 초과·상태 파일 고장은 잠근 채로 두고(fail-closed, 새 파일 `hooks/restate_state.py`), 두 훅에 `onFailure: "block"` 을 달았다. #56 의 스텔스 잠금 건너뛰기는 새 구조로 옮겼다. 1811줄이라 `large-pr-approved` 라벨(2026-12-08 사용자 승인)
 
