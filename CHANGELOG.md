@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#55** `ac64a92` 기능: 화면·문구·출력 모양을 바꾸기 전에 시안부터 컨펌
+  - `references/design-preview.md`: as-is 캡처, to-be 목업, 차이 목록을 기능 폴더 `preview/` 에 두고 컨펌받은 뒤 구현. `PREVIEW.md` 의 `상태:` 줄을 `sos:build`(RED 전)와 quick 모드(done.sh 전)가 확인한다. 스텔스는 결정자가 고르고 PR 본문에 붙인다
+
 - **#54** `59bec64` 기능: /sos:doctor 도구 점검과 설치 필요 사항 표
   - 필수(`git`·`bash`·`python3`·`jq`)·선택(`gh`·`codex`·`agy`·`playwright`) 도구를 찾고 운영체제별 설치 명령을 보여 준다. 설치는 승인 뒤에만. `--json` 은 스텔스 시작 점검용. README 「설치 필요 사항」 표
 
