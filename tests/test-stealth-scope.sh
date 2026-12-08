@@ -25,6 +25,8 @@ case "${MODE:-}" in
   nodone) echo "PASS AC-01"; echo "FAIL AC-02"; exit 1 ;;
   liar) echo "PASS AC-01"; echo "PASS AC-02"; echo "DONE 2/2"; exit 1 ;;
   missing) echo "FAIL AC-02"; echo "DONE 0/2"; exit 1 ;;
+  dup) echo "FAIL AC-01"; echo "PASS AC-01"; echo "PASS AC-02"; echo "DONE 1/2"; exit 1 ;;
+  stray) echo "PASS AC-01"; echo "PASS AC-02"; echo "FAIL AC-99"; echo "DONE 2/2"; exit 1 ;;
 esac
 check AC-01 test "${AC01:-0}" = 0
 check AC-02 test "${AC02:-0}" = 0
@@ -63,6 +65,15 @@ printf '%s' "$OUT" | grep -q 'AC-09' && ok "names the unknown AC" || bad "no AC-
 R="$(approved_repo)"; start "$R" --task T1:first:AC-01
 expect "a done.sh AC no task owns refuses" 1 "$RC"
 printf '%s' "$OUT" | grep -q 'AC-02' && ok "names the uncovered AC" || bad "no AC-02 in: $OUT"
+R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02 --task T3:copy:AC-03
+expect "a task owning only MANUAL ACs refuses (nothing to check unattended)" 1 "$RC"
+printf '%s' "$OUT" | grep -q 'MANUAL' && ok "says MANUAL" || bad "no MANUAL in: $OUT"
+R="$(approved_repo)"; start "$R" --task 'T1:first: AC-01' --task 'T2:second:AC-02, AC-03'
+expect "spaces around the AC list are fine" 0 "$RC"
+R="$(approved_repo)"; start "$R" --task T1:first:AC01 --task T2:second:AC-02,AC-03
+expect "a malformed AC list refuses" 1 "$RC"
+printf '%s' "$OUT" | grep -q 'AC01' && ok "names the malformed list" || bad "no AC01 in: $OUT"
+printf '%s' "$OUT" | grep -q 'jq\|doctor\|형식' && ok "reports it among the start checks" || bad "message: $OUT"
 
 echo "M2 done-check judges the current task's ACs only"
 R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02
@@ -80,6 +91,10 @@ dcheck MODE=liar
 expect "exit 1 without a FAIL line is broken (2)" 2 "$RC"
 dcheck MODE=missing
 expect "an own AC missing from the output is broken (2)" 2 "$RC"
+dcheck MODE=dup
+expect "a FAIL followed by PASS of the same AC still fails" 1 "$RC"
+dcheck MODE=stray
+expect "a FAIL of an AC done.sh does not check does not explain exit 1 (2)" 2 "$RC"
 dcheck
 expect "all PASS passes" 0 "$RC"
 echo '# edited' >> "$R/$F/done.sh"; dcheck
@@ -99,6 +114,39 @@ R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02
 python3 "$CLI" --cwd "$R" task T1 --status draft --pr 7 --note broken
 dcheck AC01=1
 expect "T2: a drafted task's FAIL does not count" 0 "$RC"
+
+echo "M3b no current task or an old state: the whole done.sh counts"
+R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02
+SP="$(python3 "$CLI" --cwd "$R" path)"
+python3 - "$SP" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+for t in d["tasks"]:
+    del t["acs"]
+json.dump(d, open(p, "w"))
+PY
+dcheck AC02=1
+expect "old state without task ACs: done.sh must exit 0" 1 "$RC"
+dcheck
+expect "old state: exit 0 passes" 0 "$RC"
+python3 - "$SP" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+for t in d["tasks"]:
+    t["acs"] = ["AC-01"] if t["id"] == "T1" else ["AC-02"]
+d["current"] = "T9"
+json.dump(d, open(p, "w"))
+PY
+dcheck AC01=1 AC02=1
+expect "current not among the tasks: whole done.sh, so FAIL fails" 1 "$RC"
+python3 - "$SP" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+d["current"] = "T1"; d["tasks"][0]["acs"] = []
+json.dump(d, open(p, "w"))
+PY
+dcheck AC01=1 AC02=1
+expect "a task with an empty AC list: whole done.sh" 1 "$RC"
 
 echo "M4 merge gate uses the same scope"
 R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02
@@ -122,6 +170,15 @@ expect "a frozen copy equal to done.sh passes" 0 "$?"
 echo '# other' >> "$R/$F/done.sh.frozen"
 python3 "$CLI" --cwd "$R" freeze >/dev/null 2>&1
 expect "a different frozen copy refuses" 1 "$?"
+R="$(approved_repo)"; start "$R" --task T1:first:AC-01 --task T2:second:AC-02
+ln -s "$R/$F/done.sh" "$R/$F/done.sh.frozen"
+python3 "$CLI" --cwd "$R" freeze >/dev/null 2>&1
+expect "a symlinked frozen copy refuses" 1 "$?"
+dcheck
+expect "done-check refuses a symlinked frozen copy (2)" 2 "$RC"
+rm "$R/$F/done.sh.frozen"; ln -s "$R/nowhere" "$R/$F/done.sh.frozen"
+dcheck
+expect "done-check refuses a dangling frozen link (2)" 2 "$RC"
 
 echo "M6 procedure text"
 CY="$PLUGIN/skills/cycle/SKILL.md"; DL="$PLUGIN/references/done-loop.md"; SH="$PLUGIN/skills/ship/SKILL.md"
@@ -129,5 +186,6 @@ grep -qF 'done-check' "$CY" && ok "cycle uses done-check" || bad "cycle lacks do
 grep -qF ':AC-01' "$CY" && ok "cycle shows task ACs in start" || bad "cycle start lacks task ACs"
 grep -qF 'done-check' "$DL" && ok "done-loop uses done-check" || bad "done-loop lacks done-check"
 grep -qF 'done-check' "$SH" && ok "ship uses done-check in stealth" || bad "ship lacks done-check"
+grep -q 'merge-ok.*done.sh` exit 0' "$CY" && bad "cycle merge step still says done.sh exit 0" || ok "cycle merge step uses the task scope"
 
 summary

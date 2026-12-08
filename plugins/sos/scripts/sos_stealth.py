@@ -216,8 +216,9 @@ def doctor_missing() -> list[str]:
 
 
 def parse_task(spec: str) -> dict[str, Any]:
-    tid, title, acs = parse_task_spec(spec)
+    tid, title, acs, problem = parse_task_spec(spec)
     return {
+        "problem": problem,
         "id": tid,
         "title": title,
         "acs": acs,
@@ -250,14 +251,19 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         problems.append(f"기본 브랜치({b})야. 기능 브랜치에서 시작해.")
     problems += [f"필수 도구 없음: {t} (/sos:doctor)" for t in doctor_missing()]
     if not a.task:
-        problems.append("작업이 하나도 없어(--task ID:제목).")
+        problems.append("작업이 하나도 없어(--task ID:제목:AC-01,AC-02).")
     tasks = [parse_task(t) for t in a.task]
+    problems += [str(t.pop("problem")) for t in tasks if t.get("problem")]
+    for t in tasks:
+        t.pop("problem", None)
     ids = [t["id"] for t in tasks]
     if len(set(ids)) != len(ids):
         problems.append(f"작업 번호가 겹쳐: {ids}")
     approved = root / a.feature_dir / "done.sh.approved"
     if tasks and approved.is_file():
-        problems += start_problems(tasks, approved.read_text(encoding="utf-8"))
+        problems += start_problems(
+            tasks, approved.read_text(encoding="utf-8", errors="replace")
+        )
     if a.max_stops < 1:
         problems.append("--max-stops 는 1 이상이야.")
     if problems:
@@ -360,12 +366,17 @@ def cmd_done_check(cwd: Path, state: dict[str, Any]) -> int:
     print(out.rstrip())
     req = required_acs(state)
     code, problems, later = judge(
-        rc, out, req, done_acs((fd / "done.sh").read_text(encoding="utf-8"))[0]
+        rc,
+        out,
+        req,
+        done_acs((fd / "done.sh").read_text(encoding="utf-8", errors="replace"))[0],
     )
     scope = ", ".join(sorted(req)) if req is not None else "done.sh 전체"
     print(f"SCOPE {state.get('current')}: {scope}")
     if later:
-        print(f"나중 작업의 AC 라 이번 판정에서 뺐어: {', '.join(later)}")
+        print(
+            f"아직 하지 않았거나 초안으로 넘긴 작업의 AC 라 이번 판정에서 뺐어(나중·초안): {', '.join(later)}"
+        )
     for p in problems:
         print(p)
     print(f"SCOPE-RESULT {('PASS', 'FAIL', 'BROKEN')[code]}")
