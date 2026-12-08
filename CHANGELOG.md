@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#54** `59bec64` 기능: /sos:doctor 도구 점검과 설치 필요 사항 표
+  - 필수(`git`·`bash`·`python3`·`jq`)·선택(`gh`·`codex`·`agy`·`playwright`) 도구를 찾고 운영체제별 설치 명령을 보여 준다. 설치는 승인 뒤에만. `--json` 은 스텔스 시작 점검용. README 「설치 필요 사항」 표
+
 - **#53** `37cccdf` 기능: sos:grill 캐묻기와 질문 받는 방식 설정
   - 개인 grilling(mattpocock/skills, MIT) 이식. 질문 받는 방식 `batch`·`one`·`doc`(설정 `grill_mode`, 대화의 「하나씩」「문서로」「한 번에」로 그 캐묻기 동안만 바꿈). `sos:spec` 은 개인 `grilling` 이 있어도 `sos:grill` 을 쓴다
 
