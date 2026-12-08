@@ -8,7 +8,7 @@ description: >-
 
 # sos:done — 완료 조건 루프
 
-계약, 예시 스크립트, 기준선과 동결, 멈춤 조건, 약화 금지 규칙, 무인 실행(ralph-loop)은 모두 [done-loop.md](../../references/done-loop.md) 에 있다. 이 문서를 그대로 따른다.
+계약, 예시 스크립트, 기준선과 동결, 멈춤 조건, 약화 금지 규칙, 무인 실행(스텔스)은 모두 [done-loop.md](../../references/done-loop.md) 에 있다. 이 문서를 그대로 따른다.
 
 ## 이 플러그인에서 달라지는 것
 

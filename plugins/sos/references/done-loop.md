@@ -8,7 +8,7 @@
 - [작성 시점·기준선·동결](#작성-시점기준선동결)
 - [루프와 멈춤 조건](#루프와-멈춤-조건)
 - [done.sh 를 약하게 만들지 않는다](#donesh-를-약하게-만들지-않는다)
-- [무인 장시간 실행 — ralph-loop](#무인-장시간-실행--ralph-loop)
+- [무인 장시간 실행 — 스텔스](#무인-장시간-실행--스텔스)
 
 ---
 
@@ -160,19 +160,10 @@ loop:
 - **금지 — 판정을 무력화하는 수정**: `|| true`, 조기 `exit 0`, `check` 를 지우거나 주석 처리(`EXPECTED` 를 같이 줄여도 diff 에 드러난다), pytest `-k`·`--deselect`·`skip` 으로 대상 빼기, AC 를 검증하는 테스트의 단언을 약하게 바꾸기
 - 마지막 것은 done.sh 를 안 건드려도 같은 효과라, 완료 보고에 테스트 diff 도 함께 붙인다. `tdd`/`full` 은 `git diff <tests_frozen_at> -- <AC 매핑 테스트 파일>`(RED 커밋이 테스트를 담고 있어 실제 변경만 나온다), `--sdd` 는 파일마다 `git diff <그 파일을 추가한 커밋> -- <파일>`, `quick` 은 파일마다 `diff -u "$DONE_DIR/tests.frozen/<파일>" <파일>` 을 돌린다(`rsync -R` 이 저장소 상대 경로를 그대로 두므로 경로가 같다)
 
-## 무인 장시간 실행 — ralph-loop
+## 무인 장시간 실행 — 스텔스
 
-**기본은 세션 안 루프**다 — 위 루프를 이 대화에서 그대로 돈다. 사람이 자리를 비우고 오래 돌릴 때만 설치된 `ralph-loop` 플러그인을 쓴다. 이 플러그인은 응답이 끝날 때마다 같은 프롬프트를 다시 넣고, 마지막 응답에 `<promise>` 문구가 있으면 멈춘다.
+**기본은 세션 안 루프**다 — 위 루프를 이 대화에서 그대로 돈다. 사람이 자리를 비우고 오래 돌릴 때는 `sos:cycle` 의 스텔스(`/sos:cycle --stealth`)를 쓴다. sos 의 Stop 훅이 응답이 끝날 때마다 다음 단계를 지시하고, 같은 루프와 멈춤 조건을 그대로 따른다. 절차는 [cycle 의 「스텔스」](../skills/cycle/SKILL.md#스텔스) 에 있다.
 
-**promise 문구 자체는 위조할 수 있다.** 멈춤 훅은 마지막 응답 글자에 그 문구가 있는지만 본다 — 모델이 쓴 마커다. 그래서 promise 는 **같은 응답 안에서 done.sh 가 exit 0 으로 끝난 직후에만** 내고, 그 응답에 done.sh 출력 전문(`DONE n/n` 포함)을 붙인다. 사람은 promise 가 아니라 그 출력과 STATE.md Done Loop 표로 완료를 확인하고, `bash <done.sh 절대 경로>; echo "exit=$?"` 를 직접 실행한다.
-
-**시작은 사용자가 직접 입력한다.** 플러그인 명령은 `hide-from-slash-command-tool` 이라 모델이 띄울 수 없다. 또 인자가 셸 한 줄에 그대로 들어가서 여러 줄 프롬프트가 깨진다(anthropics/claude-code #16037). 그래서 지시는 [ralph-prompt.md](ralph-prompt.md) 에 두고, 인자는 `<`·`>` 없는 한 줄로 쓴다. 아래 `<절대 경로>` 는 `ls -d ~/.claude/plugins/cache/*/sos/*/references | tail -1` 로 나온 경로로 바꿔 넣는다.
-
-```
-/ralph-loop Follow <절대 경로>/references/ralph-prompt.md exactly --max-iterations 10 --completion-promise DONE_SH_EXIT_0
-```
-
-- `--max-iterations 10` 은 이 문서의 전체 상한 10 과 같은 값이다. `config/references/advanced-patterns.md` 의 Ralph Loop 줄도 이 값을 따른다
-- BLOCKED 로 멈출 때는 promise 를 쓰지 않는다. 플러그인 상태 파일을 지워서 끝낸다(`/ralph-loop:cancel-ralph` 와 같은 동작)
-- 무인 실행이므로 Ship 전에 독립 리뷰를 요청 없이도 돌린다 — 리뷰를 요청할 사람이 없기 때문이다
-- **실행으로 검증하지 않은 절차다.** 플러그인 1.0.1 의 `stop-hook.sh`·`setup-ralph-loop.sh` 를 읽고 맞춘 것이고, 실제로 돌려 본 기록은 아직 없다
+- 완료는 이 문서와 같이 `done.sh` exit 0 으로만 판정한다. 모델이 쓰는 문구로 끝내지 않는다
+- 멈춤 조건(BLOCKED)에 닿으면 스텔스는 그 작업을 한 번 재시도하고, 그래도 안 되면 초안 PR 로 넘긴다
+- 무인 실행이므로 머지 전에 독립 리뷰를 요청 없이도 돌린다 — 리뷰를 요청할 사람이 없기 때문이다
