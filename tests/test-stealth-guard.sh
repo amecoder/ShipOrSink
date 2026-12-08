@@ -112,7 +112,8 @@ for c in "docker compose --parallel 2 push" "podman compose --parallel 2 push"; 
   bash_guard "$R" "$c"
   expect "deploy blocked: $c" 2 "$GRC"
 done
-for c in "docker build -f Dockerfile ." "docker logs -f app" "podman logs -f app" "docker run -p 8080:80 img"; do
+for c in "docker build -f Dockerfile ." "docker logs -f app" "podman logs -f app" "docker run -p 8080:80 img" \
+         "docker compose --parallel 2 build" "docker compose --parallel 2 ps"; do
   bash_guard "$R" "$c"
   expect "allowed: $c" 0 "$GRC"
 done
