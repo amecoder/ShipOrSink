@@ -12,7 +12,7 @@ from __future__ import annotations
 #   status | path                                              print state JSON / its path
 #   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
-#   review-path --pr N  where to save the independent review of PR N (outside the worktree)
+#   review-path --pr N  where to save the review of PR N at this HEAD (outside the worktree)
 #   merge-ok --pr N     the merge gate of sos_stealth_merge.py -> record the PR head;
 #                       stealth_guard then allows only `gh pr merge N --match-head-commit <head>` (D6)
 #   pause --reason R | finish
@@ -323,15 +323,13 @@ def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
 
 
 def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int) -> int:
-    from sos_stealth_merge import gate, review_path  # pyright: ignore[reportMissingImports]
+    from sos_stealth_merge import gate  # pyright: ignore[reportMissingImports]
 
     root = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
     sr = state_root(cwd)
     if sr is None:
         return 1
-    head, problems = gate(
-        root, root / str(state["feature_dir"]), pr, review_path(sr, pr), git
-    )
+    head, problems = gate(root, root / str(state["feature_dir"]), pr, sr, git)
     if problems:
         print(
             "[sos stealth] 머지 관문 실패:\n- " + "\n- ".join(problems), file=sys.stderr
@@ -382,8 +380,13 @@ def main(argv: list[str] | None = None) -> int:
         from sos_stealth_merge import review_path  # pyright: ignore[reportMissingImports]
 
         sr = state_root(cwd)
-        print(review_path(sr, a.pr) if sr else "")
-        return 0 if sr else 1
+        head = git(cwd, "rev-parse", "HEAD")
+        if sr is None or not head:
+            return 1
+        rp_ = review_path(sr, a.pr, head)
+        rp_.parent.mkdir(parents=True, exist_ok=True)
+        print(rp_)
+        return 0
     if a.cmd == "path":
         p_ = state_path(cwd)
         print(p_ or "")

@@ -74,7 +74,8 @@ stub "$G" gh "case \"\$*\" in *'pr checks'*) exit \"\${CHECKS_RC:-0}\";; *'pr vi
 gate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr "${1:-7}" 2>&1); }
 RV="$(python3 "$CLI" --cwd "$R" review-path --pr 7)"; RV9="$(python3 "$CLI" --cwd "$R" review-path --pr 9)"
 case "$RV" in "$R"/.git/*) ok "review path is inside .git, outside the worktree";; *) bad "review path: $RV";; esac
-mkdir -p "$(dirname "$RV")"
+case "$RV" in *"pr-7-${SHA:0:12}.md") ok "review path names the reviewed HEAD";; *) bad "review path: $RV";; esac
+[ -d "$(dirname "$RV")" ] && ok "review-path makes its folder" || bad "no review folder"
 printf '[필수] 0건\n' > "$RV"
 OUT="$(env DONE_RC=1 bash -c "cd '$R' && PATH='$G:$PATH' python3 '$CLI' merge-ok --pr 7" 2>&1)"; RC=$?
 expect "done.sh failing refuses" 1 "$RC"
@@ -101,10 +102,23 @@ OUT="$(gate)"; RC=$?
 expect "an uncommitted change refuses" 1 "$RC"
 printf '%s' "$OUT" | grep -q '커밋하지 않은' && ok "names the dirty worktree" || bad "message: $OUT"
 rm "$R/untracked.txt"
-printf '#!/bin/sh\nexit 0 # edited\n' > "$R/$F/done.sh"; git -C "$R" commit -qam "edit done.sh"
+MARK="$(tmpd)/ran"
+printf '#!/bin/sh\ntouch %s\nexit 0\n' "$MARK" > "$R/$F/done.sh"; git -C "$R" commit -qam "edit done.sh"
+printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
 OUT="$(gate)"; RC=$?
 expect "done.sh differing from the approved copy refuses" 1 "$RC"
+[ ! -e "$MARK" ] && ok "a changed done.sh is not run" || bad "changed done.sh ran"
 git -C "$R" reset -q --hard HEAD~1; SHA="$(git -C "$R" rev-parse HEAD)"
+git -C "$R" commit -q --allow-empty -m "new push after the review"
+OUT="$(gate)"; RC=$?
+expect "a review of an older HEAD does not count" 1 "$RC"
+git -C "$R" reset -q --hard HEAD~1
+printf -- '~~~\n```\n~~~\n- [필수] after a fence that stays closed\n[필수] 0건\n' > "$RV"
+OUT="$(gate)"; RC=$?
+expect "a fence closes only with its own char: the finding counts" 1 "$RC"
+printf -- '**1. [필수]** bold numbered finding\n[필수] 0건\n' > "$RV"
+OUT="$(gate)"; RC=$?
+expect "a bold numbered finding counts" 1 "$RC"
 printf -- '- [제안] rename\n```\n[필수] inside a code block\n```\n**[필수] 0건**\n' > "$RV"
 OUT="$(gate)"; RC=$?
 expect "the summary line 「[필수] 0건」 is not a finding" 0 "$RC"

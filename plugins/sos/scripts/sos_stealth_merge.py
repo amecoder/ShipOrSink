@@ -10,16 +10,20 @@ from __future__ import annotations
 # - the saved review has no [필수] finding and ends its count with a
 #   「[필수] 0건」 line (a review without the count line is no review).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
-# (`sos_stealth.py review-path --pr N`), so saving one changes no commit.
+# (`sos_stealth.py review-path --pr N`), so saving one changes no commit. The
+# file name carries the reviewed HEAD: after a new push the old review no longer
+# counts. Anything the gate cannot read (git failing, done.sh hanging) refuses.
 
+import contextlib
 import filecmp
 import os
 import re
+import signal
 import subprocess
 from pathlib import Path
 from typing import Any
 
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FINDING_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?(?:\*\*)?\[필수\]")
 COUNT_RE = re.compile(
     r"^\s*(?:[-*+]\s+|#+\s+)?(?:총\s*)?\[필수\]\s*(?:개수|건수|합계|count)?\s*[:：]?\s*(\d+)\s*(?:건|개)?\s*\.?\s*$",
@@ -27,26 +31,31 @@ COUNT_RE = re.compile(
 )
 
 
-def review_path(state_root: Path, pr: int) -> Path:
-    return state_root.parent / "stealth-reviews" / f"pr-{pr}.md"
+def review_path(state_root: Path, pr: int, head: str) -> Path:
+    return state_root.parent / "stealth-reviews" / f"pr-{pr}-{head[:12]}.md"
 
 
 def review_problem(review: Path) -> str | None:
     """Why the saved review does not allow the merge, or None."""
     if not review.is_file():
         return f"독립 리뷰 결과 {review} 가 없어."
-    findings, count, fenced = 0, None, False
+    findings, count, fence = 0, None, ""
     for raw in review.read_text(encoding="utf-8", errors="replace").splitlines():
-        if FENCE_RE.match(raw):
-            fenced = not fenced
+        f = FENCE_RE.match(raw)
+        if fence:
+            # Only a bare fence of the same char, at least as long, closes it.
+            if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence):
+                if not f.group(2).strip():
+                    fence = ""
+            continue
+        if f:
+            fence = f.group(1)
             continue
         line = raw.replace("**", "")
-        if fenced:
-            continue
         m = COUNT_RE.match(line)
         if m:
             count = int(m.group(1))
-        elif FINDING_RE.match(raw):
+        elif FINDING_RE.match(line):
             findings += 1
     if count is None:
         return "리뷰 끝에 「[필수] N건」 줄이 없어(리뷰가 끝나지 않았거나 형식이 달라)."
@@ -63,30 +72,38 @@ def done_timeout() -> int:
 
 
 def run(argv: list[str], cwd: Path, limit: int) -> tuple[int, str]:
+    """(exit code, output tail); on timeout the whole process group is killed."""
     try:
-        p = subprocess.run(
+        proc = subprocess.Popen(
             argv,
             cwd=cwd,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=limit,
-            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return -1, f"{limit}초 안에 끝나지 않았어"
     except (OSError, subprocess.SubprocessError) as e:
         return -1, type(e).__name__
-    return p.returncode, (p.stdout + p.stderr)[-800:]
+    try:
+        out, _ = proc.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        return -1, f"{limit}초 안에 끝나지 않았어"
+    return proc.returncode, out.decode("utf-8", "replace")[-800:]
 
 
 def gate(
-    root: Path, fd: Path, pr: int, review: Path, git: Any
+    root: Path, fd: Path, pr: int, state_root: Path, git: Any
 ) -> tuple[str, list[str]]:
     """(the PR head that passed, problems); the head is "" when anything failed."""
     problems: list[str] = []
     head = git(root, "rev-parse", "HEAD") or ""
-    if git(root, "status", "--porcelain") not in ("", None):
+    status = git(root, "status", "--porcelain")
+    if status is None:
+        problems.append("`git status` 를 읽지 못했어.")
+    elif status != "":
         problems.append(
             "작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."
         )
@@ -97,16 +114,21 @@ def gate(
     if not done.is_file() or not all(
         c.is_file() and filecmp.cmp(done, c, shallow=False) for c in copies
     ):
-        problems.append("done.sh 가 승인·동결 사본과 달라.")
-    rc, out = run(["bash", str(done)], root, done_timeout())
-    if rc != 0:
-        problems.append(f"done.sh 가 exit 0 이 아니야({rc}). 끝부분:\n{out}")
+        problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
+    else:
+        rc, out = run(["bash", str(done)], root, done_timeout())
+        if rc != 0:
+            problems.append(f"done.sh 가 exit 0 이 아니야({rc}). 끝부분:\n{out}")
     rc, out = run(["gh", "pr", "checks", str(pr)], root, 120)
     if rc != 0:
         problems.append(
             f"PR {pr} 의 CI 가 모두 통과하지 않았어(`gh pr checks {pr}` exit {rc})."
         )
-    why = review_problem(review)
+    why = (
+        review_problem(review_path(state_root, pr, head))
+        if head
+        else "HEAD 를 읽지 못했어."
+    )
     if why:
         problems.append(why)
     rc, out = run(
