@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+# Stealth ralph loop (D8, D9). Usage: stealth_loop.py stop|prompt
+#   stop   — Stop hook: while the branch's stealth state is running, not paused
+#            and bound to this session, answer `decision: block` so the turn goes
+#            on with the next step. A Stop-hook continuation is not a user prompt,
+#            so UserPromptSubmit (and the restate gate) does not run for it
+#            (checked in a real 2.1.339 session, 2026-12-08).
+#            Safety stops: when HEAD, the worktree diff and the tasks stay the same
+#            over STALL_LIMIT continuations in a row the run pauses as `stalled`;
+#            more than max_stops stops pauses as `max-stops`.
+#   prompt — UserPromptSubmit: a person's words in the bound session pause the
+#            run (D8); 「이어서 진행」 or `/sos:cycle --stealth [--resume]` from the
+#            run's branch resumes it, binds the current session and resets the
+#            stop count. This hook is the only way to resume.
+# Fail-open: any error lets the turn stop and is logged to stderr.
+
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
+
+NOTIFICATION = "<task-notification>"
+RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})
+RESUME_CMD = re.compile(r"/sos:cycle\s+--stealth(?:\s+--resume)?")
+STALL_LIMIT = 3
+CLI = Path(__file__).resolve().parent.parent / "scripts" / "sos_stealth.py"
+
+
+def resumes(prompt: str) -> bool:
+    p = prompt.strip().rstrip(".!")
+    return p in RESUME_WORDS or RESUME_CMD.fullmatch(p) is not None
+
+
+def fingerprint(cwd: Path, state: dict[str, Any]) -> str:
+    parts = [
+        git(cwd, "rev-parse", "HEAD") or "",
+        git(cwd, "status", "--porcelain") or "",
+        hashlib.sha256((git(cwd, "diff", "HEAD") or "").encode()).hexdigest(),
+        json.dumps(state.get("tasks"), sort_keys=True),
+        str(state.get("current")),
+    ]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def task_line(state: dict[str, Any]) -> str:
+    cur = state.get("current")
+    for t in state.get("tasks", []):
+        if t.get("id") == cur:
+            stage = t.get("stage") or "시작 전"
+            retry = ", 재시도 1회 썼음" if t.get("retried") else ""
+            return f"현재 작업 {cur}({t.get('title', '')}) · 단계 {stage}{retry}"
+    return "남은 작업 없음"
+
+
+def continue_reason(path: Path, state: dict[str, Any]) -> str:
+    fd = state.get("feature_dir", "")
+    if next_task(state) is None:
+        return (
+            f"[sos 스텔스] 모든 작업이 끝났어. {fd}/STEALTH-REPORT.md 에 작업별 결과, 머지한 PR, "
+            "넘긴 작업과 이유, 이상해 보인 AC·테스트, 사람이 할 일, AC 밖 제안을 쓰고 "
+            f'`python3 "{CLI}" finish` 를 실행해. 상태 파일: {path}'
+        )
+    return (
+        f"[sos 스텔스] 사람에게 묻지 말고 다음 단계를 진행해. {task_line(state)}. "
+        f"상태 파일 {path} 와 {fd}/STATE.md 를 읽고 sos:cycle 「스텔스」 절차를 따른다. "
+        "SPEC·TC·done.sh·TEST-LEDGER 와 배포는 잠겨 있다."
+    )
+
+
+def owns(cwd: Path, state: dict[str, Any], sid: str) -> bool:
+    """This session drives the run: it is bound to it, or the run is still
+    unbound (before its first Stop) and the session sits on the run's branch."""
+    if not sid:
+        return False
+    bound = state.get("session_id") or ""
+    return bound == sid or (not bound and branch_of(cwd) == state.get("branch"))
+
+
+def run_stop(data: dict[str, Any]) -> dict[str, Any] | None:
+    cwd = Path(str(data.get("cwd") or ".")).resolve()
+    with locked(cwd):
+        return stop_locked(cwd, data)
+
+
+def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
+    found = load(cwd)
+    if found is None:
+        return None
+    path, state = found
+    if state.get("status") != "running" or state.get("paused"):
+        return None
+    sid = str(data.get("session_id") or "")
+    if not owns(cwd, state, sid):
+        return None
+    state["session_id"] = sid
+    state["stops"] = int(state.get("stops", 0)) + 1
+    fp = fingerprint(cwd, state)
+    state["same_count"] = (
+        int(state.get("same_count", 0)) + 1 if fp == state.get("fingerprint") else 1
+    )
+    state["fingerprint"] = fp
+    if state["stops"] > int(state.get("max_stops", 300)):
+        state.update(paused=True, pause_reason="max-stops")
+    elif state["same_count"] > STALL_LIMIT:
+        state.update(paused=True, pause_reason="stalled")
+    save(path, state)
+    if state.get("paused"):
+        return {
+            "systemMessage": f"[sos 스텔스] {state['pause_reason']} 로 멈췄어. 상태: {path}"
+        }
+    return {"decision": "block", "reason": continue_reason(path, state)}
+
+
+def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
+    prompt = str(data.get("prompt") or "")
+    if prompt.lstrip().startswith(NOTIFICATION):
+        return None
+    cwd = Path(str(data.get("cwd") or ".")).resolve()
+    with locked(cwd):
+        note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))
+    if note is None:
+        return None
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": note,
+        }
+    }
+
+
+def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
+    found = load(cwd)
+    if found is None:
+        return None
+    path, state = found
+    if state.get("status") != "running":
+        return None
+    owner = owns(cwd, state, sid)
+    # A paused run may also be taken over by a new session on the run's branch
+    # (a restarted Claude Code); a session elsewhere cannot take it.
+    takeover = (
+        bool(sid) and state.get("paused") and branch_of(cwd) == state.get("branch")
+    )
+    if resumes(prompt) and (owner or takeover):
+        state.update(
+            paused=False,
+            pause_reason="",
+            session_id=sid,
+            fingerprint="",
+            same_count=0,
+            stops=0,
+        )
+        save(path, state)
+        note = f"[sos 스텔스] 이어서 진행한다. {task_line(state)}. 상태 파일 {path} 를 읽고 다음 단계를 진행해."
+    elif owner and not state.get("paused"):
+        state.update(paused=True, pause_reason="human")
+        save(path, state)
+        note = "[sos 스텔스] 사람이 글을 써서 스텔스를 멈췄다. 평소처럼 답하고, 이어 가려면 사람이 「이어서 진행」이라고 쓴다."
+    else:
+        return None
+    return note
+
+
+def main() -> None:
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        data = json.loads(sys.stdin.read())
+        out = {"stop": run_stop, "prompt": run_prompt}[mode](data)
+    except Exception as exc:  # noqa: BLE001  # fail-open: the turn may stop
+        print(f"[sos stealth] {mode}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return
+    if out:
+        print(json.dumps(out, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

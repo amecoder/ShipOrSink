@@ -51,6 +51,11 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/context-guard.sh\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stealth_loop.py\" prompt",
+            "timeout": 15
           }
         ]
       }
@@ -75,6 +80,17 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/restate-gate.sh\" tool",
             "timeout": 5,
             "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stealth_loop.py\" stop",
+            "timeout": 30
           }
         ]
       }

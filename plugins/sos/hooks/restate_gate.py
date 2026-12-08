@@ -716,6 +716,28 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
     return f"{tool} 도구"
 
 
+def stealth_running(cwd: Any, session: str) -> bool:
+    """True while an unpaused stealth run of this session drives the branch at `cwd`.
+
+    The run started after the person approved it, and its Stop-hook turns are
+    not user prompts, so the lock of the last prompt does not apply (D8).
+    """
+    if not isinstance(cwd, str) or not os.path.isdir(cwd):
+        return False
+    sys.path.insert(
+        0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
+    )
+    from sos_stealth import active, load  # pyright: ignore[reportMissingImports]
+
+    found = load(Path(cwd))
+    return bool(
+        bool(session)
+        and found
+        and active(found[1])
+        and found[1].get("session_id") == session
+    )
+
+
 def run_tool(data: dict[str, Any]) -> None:
     path = state_path(str(data.get("session_id") or "unknown"))
     if not os.path.isfile(path):
@@ -723,6 +745,8 @@ def run_tool(data: dict[str, Any]) -> None:
     with open(path, encoding="utf-8") as fh:
         if json.load(fh).get("state") != "locked":
             return
+    if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
+        return
     cwd = data.get("cwd")
     if isinstance(cwd, str) and os.path.isdir(cwd):
         os.chdir(
