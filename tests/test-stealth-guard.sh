@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# PR 4b: while stealth runs, the guard keeps the finish line
+# (SPEC/TC/done.sh/ledger/state) and deploy commands locked.
+# shellcheck source=SCRIPTDIR/_lib.sh
+. "$(dirname "$0")/_lib.sh"
+CLI="$PLUGIN/scripts/sos_stealth.py"
+GUARD="$PLUGIN/hooks/stealth_guard.py"
+for f in "$CLI" "$GUARD"; do
+  [ -f "$f" ] || { echo "  FAIL missing: $f"; echo "PASS=0 FAIL=1"; exit 1; }
+done
+
+TMPS=()
+trap 'rm -rf "${TMPS[@]}"' EXIT
+F=docs/features/2026-12-08_demo
+
+# approved_repo: a repo on branch feat/demo with approved SPEC/TC/DESIGN
+approved_repo() {
+  local r
+  r="$(mk_repo)"; TMPS+=("$r")
+  mkdir -p "$r/$F" "$r/docs"
+  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n# %s\n' "$d" > "$r/$F/$d.md"; done
+  printf '#!/bin/sh\nexit 0\n' > "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
+  printf '# ledger\n' > "$r/docs/TEST-LEDGER.md"
+  git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
+  echo "$r"
+}
+
+start() { # repo [extra args] — sets OUT RC
+  local r="$1"; shift
+  OUT="$(cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first --task T2:second "$@" 2>&1)"; RC=$?
+}
+guard() { # repo tool json-input — sets GRC (GOUT keeps the message for debugging)
+  GOUT="$(python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","session_id":"s1","cwd":sys.argv[1],"tool_name":sys.argv[2],"tool_input":json.loads(sys.argv[3])}))' "$1" "$2" "$3" | python3 "$GUARD" 2>&1)"; GRC=$?
+}
+bash_guard() { guard "$1" Bash "$(python3 -c 'import json,sys; print(json.dumps({"command":sys.argv[1]}))' "$2")"; }
+
+echo "G1 guard keeps the finish line and deploys locked"
+R="$(approved_repo)"; start "$R"
+for p in "$F/SPEC.md" "$F/TC.md" "$F/done.sh" "$F/done.sh.frozen" "$F/done.sh.approved" docs/TEST-LEDGER.md; do
+  guard "$R" Edit "{\"file_path\":\"$R/$p\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+  expect "Edit $p blocked" 2 "$GRC"; [ -n "$GOUT" ] || bad "no message for $p"
+done
+bash_guard "$R" "cp $F/done.sh $F/done.sh.frozen"
+expect "freezing by cp is blocked (use freeze)" 2 "$GRC"
+printf '%s' "$GOUT" | grep -q 'freeze' && ok "message points at freeze" || bad "no freeze hint: $GOUT"
+python3 "$CLI" --cwd "$R" freeze >/dev/null
+cmp -s "$R/$F/done.sh" "$R/$F/done.sh.frozen" && ok "freeze copies done.sh once" || bad "freeze did not copy"
+python3 "$CLI" --cwd "$R" freeze 2>/dev/null; expect "a second freeze refuses" 1 "$?"
+guard "$R" Edit "{\"file_path\":\"$R/$F/done.sh.frozen\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+expect "an existing done.sh.frozen is locked" 2 "$GRC"
+bash_guard "$R" "cp $F/done.sh $F/done.sh.frozen"
+expect "copying over done.sh.frozen is blocked" 2 "$GRC"
+guard "$R" Write "{\"file_path\":\"$F/DESIGN.md\",\"content\":\"x\"}"
+expect "relative Write to DESIGN.md is allowed (not a finish line)" 0 "$GRC"
+guard "$R" Write "{\"file_path\":\"$R/src/app.py\",\"content\":\"x\"}"
+expect "Write to code is allowed" 0 "$GRC"
+bash_guard "$R" "echo x > $F/TC.md"
+expect "shell write to TC.md blocked" 2 "$GRC"
+bash_guard "$R" "sed -i s/a/b/ $F/SPEC.md"
+expect "sed -i on SPEC.md blocked" 2 "$GRC"
+git -C "$R" tag v1-src
+SP="$(python3 "$CLI" --cwd "$R" path)"
+bash_guard "$R" "echo '{}' > $SP"
+expect "shell write to the state file blocked" 2 "$GRC"
+guard "$R" Write "{\"file_path\":\"$SP\",\"content\":\"{}\"}"
+expect "Write to the state file blocked" 2 "$GRC"
+for c in "git tag v1.0.0" "git push --tags" "git push origin v1-src" "git push origin refs/tags/x" "git push --force origin feat/demo" "git push -f" \
+         "git push origin main" "git push origin HEAD:main" "gh release create v1" "gh workflow run deploy.yml" \
+         "npm publish" "pnpm publish" "yarn publish" "cargo publish" "twine upload dist/*" "docker push img" \
+         "kubectl apply -f k.yaml" "kubectl rollout restart deploy/x" "helm install x ." "helm upgrade x ." \
+         "terraform apply" "vercel --prod" "fly deploy" "flyctl deploy" "make test && npm publish" "bash -c 'git tag x'"; do
+  bash_guard "$R" "$c"
+  expect "deploy blocked: $c" 2 "$GRC"
+done
+for c in "git push origin feat/demo" "git push -u origin feat/demo" "git tag" "git tag -l" "git log --tags" \
+         "npm test" "gh pr create --draft" "cat $F/SPEC.md" "git status"; do
+  bash_guard "$R" "$c"
+  expect "allowed: $c" 0 "$GRC"
+done
+# review round 1 of PR 4b: quoting, grouping, short-flag clusters, --repo, global options
+for c in "bash -c 'git push --force'" 'bash -c "git push origin main"' "bash -c 'git push --tags'" "(git push origin main)" \
+         "git push -uf origin feat/demo" "git push -fv origin feat/demo" "git push --repo=origin main" "git push --repo=origin +HEAD:feat/demo" \
+         "git push --repo origin v1-src" "kubectl -n prod apply -f k.yaml" "kubectl --context=prod delete pod x" "helm -n prod upgrade x ." \
+         "terraform -chdir=infra apply" "pnpm -r publish" "gh -R o/r release create v1" "docker --context prod push img" \
+         "docker image push img" "docker buildx build --push -t img ." "git --git-dir .git push --force" "git -C/tmp push --force" \
+         "git -c 'user.name=a b' tag v9" $'git \\\npush --force' "echo 'git push -f' | sh" "x=\$(git tag v8)" "gh pr merge 7 --squash"; do
+  bash_guard "$R" "$c"
+  expect "deploy blocked: $c" 2 "$GRC"
+done
+for c in "git tag --sort=-v:refname" "git tag -n5" "git tag --list=v*" "git tag --contains=HEAD" "git tag --points-at HEAD" "git tag -h" \
+         'git commit -m "fix: block git push --force"' 'gh pr create --body "npm publish is locked"' 'git log --grep="terraform apply"' \
+         "rg 'kubectl apply' plugins/" "git push origin HEAD:feat/demo" "kubectl get pods -n prod" "docker build -t img ." "npm run build"; do
+  bash_guard "$R" "$c"
+  expect "allowed: $c" 0 "$GRC"
+done
+# review round 2 of PR 4b: quoted words, paths, options between group and subcommand, subcommand position
+for c in "git push '--force'" "git 'push' origin 'main'" 'npm "publish"' "/usr/bin/git push -f" "./node_modules/.bin/vercel --prod" \
+         "gh release -R o/r create v1" "gh pr -R o/r merge 7" "gh workflow --repo=o/r run deploy.yml" "docker compose push" \
+         "docker buildx build --push=true -t img ." "yarn npm publish" "npm --prefix pkg publish" \
+         "docker compose -f compose.prod.yml push" "podman compose -p app push" "cargo +nightly publish" \
+         "yarn workspace pkg publish" "yarn workspace pkg npm publish"; do
+  bash_guard "$R" "$c"
+  expect "deploy blocked: $c" 2 "$GRC"
+done
+for c in "cargo test publish" "npm test -- publish" "pnpm test publish" "docker compose logs push" "docker logs push" \
+         "kubectl exec -it app -- redis-cli set k v" "kubectl get pods -n patch" "git tag -li 'v1*'" "git tag -ln5 'v1*'"; do
+  bash_guard "$R" "$c"
+  expect "allowed: $c" 0 "$GRC"
+done
+OUT="$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git status"}}' "$R" | CLAUDE_PLUGIN_OPTION_STEALTH_DENY='([bad' python3 "$GUARD" 2>&1)"; RC=$?
+expect "an invalid stealth_deny regex is skipped, not a wall" 0 "$RC"
+for c in "rm -rf docs/features" "rm -rf .git/sos" "mv $F /tmp/elsewhere"; do
+  bash_guard "$R" "$c"
+  expect "removing a folder holding the finish line blocked: $c" 2 "$GRC"
+done
+WT="$R-wt2"; TMPS+=("$WT"); git -C "$R" worktree add -q "$WT" -b third 2>/dev/null; mkdir -p "$WT/$F"; cp "$R/$F/SPEC.md" "$WT/$F/"
+guard "$R" Edit "{\"file_path\":\"$WT/$F/SPEC.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+expect "SPEC.md of another worktree is locked too" 2 "$GRC"
+git -C "$R" checkout -q main
+bash_guard "$R" "git push"
+expect "bare push from the default branch blocked" 2 "$GRC"
+guard "$R" Edit "{\"file_path\":\"$R/$F/SPEC.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+expect "after checking out main SPEC.md stays locked" 2 "$GRC"
+W="$R-wt"; TMPS+=("$W"); git -C "$R" worktree add -q "$W" -b other 2>/dev/null
+bash_guard "$W" "npm publish"
+expect "another worktree of the repo is guarded too" 2 "$GRC"
+git -C "$R" checkout -q feat/demo
+OUT="$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"./scripts/release.sh"}}' "$R" | CLAUDE_PLUGIN_OPTION_STEALTH_DENY='scripts/release\.sh, ^make deploy' python3 "$GUARD" 2>&1)"; RC=$?
+expect "stealth_deny pattern blocks" 2 "$RC"
+printf '%s' "$OUT" | grep -q 'stealth_deny' && ok "message names stealth_deny" || bad "message: $OUT"
+python3 "$CLI" --cwd "$R" pause --reason human >/dev/null
+guard "$R" Edit "{\"file_path\":\"$R/$F/SPEC.md\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+expect "paused: a person may change SPEC.md" 0 "$GRC"
+R="$(approved_repo)"
+bash_guard "$R" "git tag v1"
+expect "no stealth: the guard does nothing" 0 "$GRC"
+printf 'not json' | python3 "$GUARD"; expect "unparseable input passes" 0 "$?"
+
+summary

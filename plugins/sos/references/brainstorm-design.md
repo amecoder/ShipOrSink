@@ -377,7 +377,7 @@ status: draft
 - 최소 1개 이상. 도출이 어려우면 데이터 무결성·멱등성·권한 경계에서 찾는다
 
 > **[섹션 승인 — SPEC]** AC + Invariants + 엣지 케이스 목록을 제시. 명령으로 확인할 수 없는 AC 가 있으면 "수동 확인(MANUAL)으로 둘지"를 같은 질문에 넣는다 — 이 분류는 사용자만 정한다.
-> 평문 질문: "이 명세로 확정합니까?" — 수정 요청 시 반영 후 재확인, 승인 후 Step 3 진행.
+> 평문 질문: "이 명세로 확정합니까?" — 수정 요청 시 반영 후 재확인, 승인되면 SPEC.md 머리의 `status: draft` 를 `status: approved` 로 바꾸고 Step 3 진행.
 
 ### Step 3: TDD Design → DESIGN.md
 
@@ -435,7 +435,7 @@ status: draft
 DESIGN.md 를 쓴 직후, 승인된 AC 를 하나에 `check` 한 줄씩 `$FEATURE_DIR/done.sh` 로 옮긴다. 테스트 이름은 DESIGN.md 테스트 계획의 것을 쓴다. 지금 돌리면 테스트가 없어 FAIL 이 나는 것이 당연하므로, 기준선 실행과 동결은 Phase 2 RED 커밋 직후에 한다. 문서만 요청한 실행이면 이 단계를 건너뛴다. 계약·예시: [done-loop.md](done-loop.md#donesh-계약)
 
 > **[섹션 승인 — DESIGN]** 테스트 계획 요약(AC 매핑 수) + 태스크 분해 목록 + `done.sh` 전문을 제시.
-> 평문 질문: "이 설계로 진행합니까?" — 수정 요청 시 반영 후 재확인, 승인 후 `cp done.sh done.sh.approved` 하고 셀프리뷰 진행.
+> 평문 질문: "이 설계로 진행합니까?" — 수정 요청 시 반영 후 재확인, 승인 후 DESIGN.md 머리를 `status: approved` 로 바꾸고 `cp done.sh done.sh.approved` 하고 셀프리뷰 진행. 이 둘이 사람 승인의 기록이다 — 스텔스 시작 점검(`/sos:cycle --stealth`)이 읽는다.
 
 ### Spec 셀프리뷰 (Phase 1 마무리)
 
