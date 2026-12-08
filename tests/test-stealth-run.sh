@@ -25,9 +25,9 @@ approved_repo() {
   local r; r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
   for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' > "$r/$F/$d.md"; done
-  printf '#!/bin/sh\nexit "${DONE_RC:-0}"\n' > "$r/$F/done.sh"; chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
+  printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\necho "DONE 1/1"\nexit "${DONE_RC:-0}"\n' > "$r/$F/done.sh"; chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
-  (cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:one >/dev/null)
+  (cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:one:AC-01 >/dev/null)
   echo "$r"
 }
 

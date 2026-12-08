@@ -20,7 +20,7 @@ approved_repo() {
   r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
   for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n# %s\n' "$d" > "$r/$F/$d.md"; done
-  printf '#!/bin/sh\nexit 0\n' > "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
+  printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\ncheck AC-02\necho "DONE 2/2"\nexit 0\n' > "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   printf '# ledger\n' > "$r/docs/TEST-LEDGER.md"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
   echo "$r"
@@ -28,7 +28,7 @@ approved_repo() {
 
 start() { # repo [extra args] — sets OUT RC
   local r="$1"; shift
-  OUT="$(cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first --task T2:second "$@" 2>&1)"; RC=$?
+  OUT="$(cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first:AC-01 --task T2:second:AC-02 "$@" 2>&1)"; RC=$?
 }
 state_of() { python3 "$CLI" --cwd "$1" status; }
 field() { state_of "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1], {}, {'d': d}))" "$2"; }

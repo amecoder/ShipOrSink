@@ -5,7 +5,9 @@ from __future__ import annotations
 # Passes only when, for one pinned local HEAD:
 # - the worktree is clean (what was checked is what the PR holds),
 # - done.sh equals done.sh.approved (and done.sh.frozen when it exists),
-# - done.sh exits 0 (SOS_STEALTH_DONE_TIMEOUT seconds, default 540),
+# - done.sh passes for this task (SOS_STEALTH_DONE_TIMEOUT seconds, default 540):
+#   the ACs of merged tasks and of the current task PASS, later tasks' FAIL
+#   aside (sos_stealth_scope); a state without task ACs needs exit 0,
 # - `gh pr checks N` passes (--wait: wait for them), or the PR has no checks
 #   while the repository has no active workflow: recorded as merge_no_ci, and
 #   the hook lets such a merge through only with option stealth_wait_ci,
@@ -18,7 +20,6 @@ from __future__ import annotations
 # counts. Anything the gate cannot read (git failing, done.sh hanging) refuses.
 
 import contextlib
-import filecmp
 import os
 import re
 import signal
@@ -26,6 +27,8 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
+
+from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FINDING_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?\[필수\]")
@@ -157,9 +160,14 @@ def ci_problem(
 
 
 def run(
-    argv: list[str], cwd: Path, limit: int, merge_err: bool = True
+    argv: list[str],
+    cwd: Path,
+    limit: int,
+    merge_err: bool = True,
+    tail: int | None = 800,
 ) -> tuple[int, str]:
-    """(exit code, output tail); on timeout the whole process group is killed."""
+    """(exit code, output: its last `tail` chars, all of it with None);
+    on timeout the whole process group is killed."""
     try:
         proc = subprocess.Popen(
             argv,
@@ -180,11 +188,18 @@ def run(
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.communicate(timeout=5)
         return -1, f"{limit}초 안에 끝나지 않았어"
-    return proc.returncode, out.decode("utf-8", "replace")[-800:]
+    text = out.decode("utf-8", "replace")
+    return proc.returncode, text if tail is None else text[-tail:]
 
 
 def gate(
-    root: Path, fd: Path, pr: int, state_root: Path, git: Any, wait: bool = False
+    root: Path,
+    fd: Path,
+    pr: int,
+    state_root: Path,
+    git: Any,
+    wait: bool = False,
+    required: set[str] | None = None,
 ) -> tuple[str, list[str], bool]:
     """(the PR head that passed, problems, the PR has no checks).
 
@@ -202,19 +217,16 @@ def gate(
             "작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."
         )
     done = fd / "done.sh"
-    copies = [fd / "done.sh.approved"] + [
-        p for p in [fd / "done.sh.frozen"] if p.exists()
-    ]
-    if not done.is_file() or not all(
-        c.is_file() and filecmp.cmp(done, c, shallow=False) for c in copies
-    ):
+    if not copies_match(fd):
         problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
     else:
         started = time.monotonic()
-        rc, out = run(["bash", str(done)], root, done_timeout())
+        rc, out = run(["bash", str(done)], root, done_timeout(), tail=None)
         spent = time.monotonic() - started
-        if rc != 0:
-            problems.append(f"done.sh 가 exit 0 이 아니야({rc}). 끝부분:\n{out}")
+        checks = done_acs(done.read_text(encoding="utf-8", errors="replace"))[0]
+        code, why_done, _ = judge(rc, out, required, checks)
+        if code:
+            problems.append(" ".join(why_done) + f" 끝부분:\n{out[-800:]}")
     no_ci = False
     if not wait:
         why, no_ci = ci_problem(root, pr, False)

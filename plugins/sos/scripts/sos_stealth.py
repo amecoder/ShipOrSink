@@ -8,10 +8,13 @@ from __future__ import annotations
 # (stealth_loop.py, stealth_guard.py, restate_gate.py) read it and the model
 # changes it only through this CLI (stealth_guard blocks direct writes).
 #
-#   start  --feature-dir D --task ID:title ... [--max-stops N]  start check + new state
+#   start  --feature-dir D --task ID:title:AC-01,AC-02 ... [--max-stops N]
+#                       start check + new state; every task names its ACs (sos_stealth_scope)
 #   status | path                                              print state JSON / its path
 #   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
+#                       (an equal frozen copy from an earlier task passes)
+#   done-check          run done.sh, judge only merged + current task ACs (0 / 1 fail / 2 broken)
 #   review-path --pr N  where to save the review of PR N at this HEAD (outside the worktree)
 #   merge-ok --pr N [--wait]  the merge gate of sos_stealth_merge.py -> record the PR head;
 #                       stealth_guard then allows only `gh pr merge N --match-head-commit <head>` (D6)
@@ -33,6 +36,15 @@ import time
 from pathlib import Path
 from collections.abc import Generator
 from typing import Any
+
+from sos_stealth_scope import (  # pyright: ignore[reportMissingImports]
+    copies_match,
+    done_acs,
+    judge,
+    parse_task_spec,
+    required_acs,
+    start_problems,
+)
 
 DOC_NAMES = ("SPEC.md", "TC.md", "DESIGN.md")
 DONE_TASK = frozenset({"merged", "draft"})
@@ -204,12 +216,11 @@ def doctor_missing() -> list[str]:
 
 
 def parse_task(spec: str) -> dict[str, Any]:
-    tid, _, title = spec.partition(":")
-    if not tid.strip():
-        raise SystemExit(f"작업 형식은 ID:제목 이야: {spec!r}")
+    tid, title, acs = parse_task_spec(spec)
     return {
-        "id": tid.strip(),
-        "title": title.strip(),
+        "id": tid,
+        "title": title,
+        "acs": acs,
         "status": "pending",
         "stage": "",
         "retried": False,
@@ -240,9 +251,13 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
     problems += [f"필수 도구 없음: {t} (/sos:doctor)" for t in doctor_missing()]
     if not a.task:
         problems.append("작업이 하나도 없어(--task ID:제목).")
-    ids = [t.partition(":")[0].strip() for t in a.task]
+    tasks = [parse_task(t) for t in a.task]
+    ids = [t["id"] for t in tasks]
     if len(set(ids)) != len(ids):
         problems.append(f"작업 번호가 겹쳐: {ids}")
+    approved = root / a.feature_dir / "done.sh.approved"
+    if tasks and approved.is_file():
+        problems += start_problems(tasks, approved.read_text(encoding="utf-8"))
     if a.max_stops < 1:
         problems.append("--max-stops 는 1 이상이야.")
     if problems:
@@ -250,7 +265,6 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
             "[sos stealth] 시작 점검 실패:\n- " + "\n- ".join(problems), file=sys.stderr
         )
         return 1
-    tasks = [parse_task(t) for t in a.task]
     tasks[0]["status"] = "active"
     state = {
         "version": 1,
@@ -304,7 +318,11 @@ def cmd_task(path: Path, state: dict[str, Any], a: argparse.Namespace) -> int:
 
 
 def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
-    """sos:build's freeze (`cp done.sh done.sh.frozen`) for a stealth run: never overwrites."""
+    """sos:build's freeze (`cp done.sh done.sh.frozen`) for a stealth run: never overwrites.
+
+    The second task starts from a default branch that already holds the first
+    task's frozen copy: an equal copy passes, a different one refuses.
+    """
     fd = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd) / str(
         state["feature_dir"]
     )
@@ -313,6 +331,13 @@ def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
         print(f"[sos stealth] {fd / 'done.sh'} 가 없어.", file=sys.stderr)
         return 1
     if os.path.lexists(frozen):
+        if frozen.is_file() and not frozen.is_symlink() and copies_match(fd):
+            print(
+                f"[sos stealth] {frozen} 가 이미 같은 내용이야. 그대로 써.",
+                file=sys.stderr,
+            )
+            print(frozen)
+            return 0
         print(
             f"[sos stealth] {frozen} 가 이미 있어. 다시 동결하지 않아.", file=sys.stderr
         )
@@ -320,6 +345,31 @@ def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
     shutil.copy2(fd / "done.sh", frozen)
     print(frozen)
     return 0
+
+
+def cmd_done_check(cwd: Path, state: dict[str, Any]) -> int:
+    """done.sh judged for this task: merged tasks' + current task's ACs (sos_stealth_scope)."""
+    from sos_stealth_merge import done_timeout, run  # pyright: ignore[reportMissingImports]
+
+    root = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
+    fd = root / str(state["feature_dir"])
+    if not copies_match(fd):
+        print("[sos stealth] done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
+        return 2
+    rc, out = run(["bash", str(fd / "done.sh")], root, done_timeout(), tail=None)
+    print(out.rstrip())
+    req = required_acs(state)
+    code, problems, later = judge(
+        rc, out, req, done_acs((fd / "done.sh").read_text(encoding="utf-8"))[0]
+    )
+    scope = ", ".join(sorted(req)) if req is not None else "done.sh 전체"
+    print(f"SCOPE {state.get('current')}: {scope}")
+    if later:
+        print(f"나중 작업의 AC 라 이번 판정에서 뺐어: {', '.join(later)}")
+    for p in problems:
+        print(p)
+    print(f"SCOPE-RESULT {('PASS', 'FAIL', 'BROKEN')[code]}")
+    return code
 
 
 def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int, wait: bool) -> int:
@@ -330,7 +380,7 @@ def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int, wait: bool) -> int:
     if sr is None:
         return 1
     head, problems, no_ci = gate(
-        root, root / str(state["feature_dir"]), pr, sr, git, wait
+        root, root / str(state["feature_dir"]), pr, sr, git, wait, required_acs(state)
     )
     if problems:
         print(
@@ -381,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reason", default="manual")
     sub.add_parser("finish")
     sub.add_parser("freeze")
+    sub.add_parser("done-check")
     m = sub.add_parser("merge-ok")
     m.add_argument("--pr", type=int, required=True)
     m.add_argument("--wait", action="store_true")
@@ -413,6 +464,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "status":
         print(json.dumps(state, ensure_ascii=False))
         return 0
+    if a.cmd == "done-check":  # read-only, runs outside the lock
+        if not running(state):
+            print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
+            return 2
+        return cmd_done_check(cwd, state)
     if a.cmd == "merge-ok":  # long checks run outside the lock
         if not running(state):
             print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
