@@ -15,7 +15,7 @@ API 응답 형식처럼 테스트로 판정할 수 있는 것은 대상이 아�
 
 ## 저장 위치
 
-시안은 기능 폴더 `docs/features/<YYYY-MM-DD>_<기능>/preview/` 에 두고 커밋한다. 그 기능의 BRIEF·SPEC 이 있는 폴더다. 기능 폴더가 없으면(quick 모드, spec 없이 build 만 쓸 때) 오늘 날짜와 브랜치 이름의 마지막 부분으로 `docs/features/<YYYY-MM-DD>_<브랜치 끝 이름>/` 을 만든다. 예: 브랜치 `feat/login-button` 이면 `docs/features/2026-12-08_login-button/preview/`. 아래에서 `<preview>` 는 이 폴더다.
+시안은 기능 폴더 `docs/features/<YYYY-MM-DD>_<기능>/preview/` 에 두고 커밋한다. 그 기능의 BRIEF·SPEC 이 있는 폴더다. 기능 폴더가 없으면(quick 모드, spec 없이 build 만 쓸 때) 오늘 날짜(`date +%F`)와 브랜치 이름의 마지막 부분으로 `docs/features/<YYYY-MM-DD>_<브랜치 끝 이름>/` 을 만든다. 예: 브랜치 `feat/login-button` 이면 `docs/features/YYYY-MM-DD_login-button/preview/`. 같은 브랜치 이름으로 끝나는 기능 폴더가 이미 있으면 그 폴더를 쓴다. 아래에서 `<preview>` 는 이 폴더다.
 
 ## 절차
 

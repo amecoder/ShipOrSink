@@ -31,13 +31,14 @@ for s in spec build; do
 done
 grep -q '](design-preview.md)' "$PLUGIN/references/quick-mode.md" && ok "quick mode links the reference" || bad "quick mode bypasses the preview"
 
-echo "P6 one preview folder (dated feature folder, quick fallback) and an approval line build checks"
+echo "P6 one committed preview folder and an approval line that build and quick check"
 grep -qF 'docs/features/<YYYY-MM-DD>_<기능>/preview/' "$REF" && ok "dated feature folder" || bad "preview folder is not the dated feature folder"
-grep -q '.git/sos/done' "$REF" && bad "preview kept in an uncommitted folder" || ok "preview is always committed"
+grep -qF '.git/sos/done' "$REF" && bad "preview kept in an uncommitted folder" || ok "preview is always committed"
 grep -qF 'docs/features/<YYYY-MM-DD>_<브랜치 끝 이름>/' "$REF" && ok "folder when no feature folder exists" || bad "no rule for a missing feature folder"
-grep -q 'PREVIEW.md' "$PLUGIN/references/quick-mode.md" && ok "quick mode checks the approval line" || bad "quick mode does not check PREVIEW.md"
+grep 'PREVIEW.md' "$PLUGIN/references/quick-mode.md" | grep -q 'Step 1 로 가지 않는다' && ok "quick mode checks the approval line" || bad "quick mode does not check PREVIEW.md"
 grep -q '상태: 컨펌' "$REF" && grep -q '상태: 결정' "$REF" && ok "approval line in PREVIEW.md" || bad "no approval line"
 grep -q '상태: 컨펌' "$PLUGIN/skills/build/SKILL.md" && grep -q '상태: 결정' "$PLUGIN/skills/build/SKILL.md" && ok "build checks the approval line" || bad "build does not check the approval line"
+awk '/\*\*시안\*\*/{p=NR} /\*\*RED\*\*/{r=NR} END{exit !(p && r && p < r)}' "$PLUGIN/skills/build/SKILL.md" && ok "build checks the preview before writing tests" || bad "preview gate comes after RED"
 
 echo "P7 the approval question uses the decision-block shape the hooks read"
 for lead in '고를 수 있는 건' '내 추천은' '다른 걸 고르면'; do

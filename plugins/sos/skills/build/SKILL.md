@@ -12,6 +12,7 @@ description: >-
 
 ## 순서
 
+0. **시안**: 사람이 눈으로 판단하는 것(화면, 문구, CLI 출력, 보고서 모양)을 바꾸는데 기능 폴더(없으면 [design-preview.md](../../references/design-preview.md#저장-위치) 의 규칙으로 정한 폴더)의 `preview/PREVIEW.md` 에 `상태: 컨펌` 또는 `상태: 결정` 줄이 없으면, 테스트를 쓰기 전에 [design-preview.md](../../references/design-preview.md) 대로 시안부터 컨펌받는다. 테스트는 컨펌된 시안을 기준으로 쓴다.
 1. **RED**: TC.md 의 행마다 테스트를 쓴다. 테스트 이름에 TC 번호를 넣는다(`test_tc_003_1_...`). 돌려서 **실패 이유가 "기능이 없어서"인지** 확인한다. 문법 오류나 import 오류로 실패하면 RED 가 아니다.
 2. **RED 커밋**: 테스트만 커밋한다. 이 커밋 해시를 STATE.md `tests_frozen_at` 에 적는다.
 3. **잠금**: 테스트 위치를 잠근다.
@@ -19,7 +20,7 @@ description: >-
    bash "$SOS_ROOT/scripts/sos-lock.sh" on tests/      # 프로젝트 테스트 위치에 맞춰 패턴을 준다
    ```
    잠긴 동안 테스트 파일을 고치거나 지우면 훅이 막는다(exit 2).
-4. **GREEN**: 테스트를 통과하는 최소한의 코드를 쓴다. 사람이 눈으로 판단하는 것(화면, 문구, CLI 출력, 보고서 모양)을 바꾸는데 기능 폴더(없으면 [design-preview.md](../../references/design-preview.md#저장-위치) 의 규칙으로 정한 폴더)의 `preview/PREVIEW.md` 에 `상태: 컨펌` 또는 `상태: 결정` 줄이 없으면, 코드를 고치기 전에 [design-preview.md](../../references/design-preview.md) 대로 시안부터 컨펌받는다.
+4. **GREEN**: 테스트를 통과하는 최소한의 코드를 쓴다.
 5. **REFACTOR**: 제품 코드만 정리한다. 테스트는 잠겨 있다.
 
 ## 테스트가 막힐 때
