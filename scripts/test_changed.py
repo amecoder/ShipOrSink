@@ -11,9 +11,11 @@ from __future__ import annotations
 # untracked files. Selection:
 # - a changed tests/test-*.sh or tests/*.bats runs itself;
 #   tests/_lib.sh runs every test-*.sh, tests/helpers.bash every *.bats;
-# - any other file selects the tests that mention its file name; a Python
-#   module also selects tests that mention a file importing it; a file under
-#   plugins/sos/standards/<lang>/ also selects *.bats whose name has <lang>;
+# - any other file (deleted and renamed ones too) selects the tests that
+#   mention its file name; a Python module also selects tests that mention a
+#   file importing it, directly or through other modules; a file under
+#   plugins/sos/standards/<lang>/ also selects *.bats sharing a name token with
+#   <lang> (java-spring -> enforcement-java*.bats) or naming <lang>/;
 # - changed *.md files are linted with markdownlint-cli2 (version from ci.yml).
 # Files no test mentions are listed as a warning: the full suite before merge
 # still covers them (CLAUDE.md 「고친 뒤 검사」).
@@ -38,8 +40,12 @@ class Selection:
 
 
 def git_lines(root: Path, *args: str) -> list[str]:
+    # core.quotePath=false: non-ASCII paths come out as they are, not quoted octal.
     proc = subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+        ["git", "-C", str(root), "-c", "core.quotePath=false", *args],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if proc.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} 실패: {proc.stderr.strip()}")
@@ -48,29 +54,59 @@ def git_lines(root: Path, *args: str) -> list[str]:
 
 def changed_files(root: Path, base: str) -> list[str]:
     merge_base = git_lines(root, "merge-base", base, "HEAD")[0]
-    names = set(git_lines(root, "diff", "--name-only", merge_base))
+    # --no-renames keeps the old path of a rename; deleted paths stay too, so
+    # tests that still name them are selected.
+    names = set(git_lines(root, "diff", "--no-renames", "--name-only", merge_base))
     names |= set(git_lines(root, "ls-files", "--others", "--exclude-standard"))
-    return sorted(n for n in names if (root / n).exists())
+    return sorted(names)
 
 
-def importers(root: Path, module: str) -> set[str]:
-    """Base names of plugin Python files that import the module."""
-    pat = re.compile(rf"^\s*(from\s+{module}\s+import|import\s+{module}\b)", re.M)
-    found: set[str] = set()
+def import_graph(root: Path) -> dict[str, set[str]]:
+    """Module name -> base names of plugin Python files that import it."""
+    by_module: dict[str, set[str]] = {}
+    imp = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))", re.M)
     for py in (root / "plugins").rglob("*.py"):
-        if py.stem != module and pat.search(
-            py.read_text(encoding="utf-8", errors="replace")
-        ):
-            found.add(py.name)
+        text = py.read_text(encoding="utf-8", errors="replace")
+        for m in imp.finditer(text):
+            mods = [m.group(1)] if m.group(1) else m.group(2).split(",")
+            for mod in mods:
+                name = mod.strip().split(" ")[0].split(".")[0]
+                if name and name != py.stem:
+                    by_module.setdefault(name, set()).add(py.name)
+    return by_module
+
+
+def importers(graph: dict[str, set[str]], module: str) -> set[str]:
+    """Base names of files importing the module, directly or through others."""
+    found: set[str] = set()
+    todo = [module]
+    while todo:
+        for name in graph.get(todo.pop(), set()):
+            if name not in found:
+                found.add(name)
+                todo.append(name[: -len(".py")])
     return found
 
 
-def keys_for(root: Path, path: str) -> set[str]:
+def keys_for(graph: dict[str, set[str]], path: str) -> set[str]:
     name = Path(path).name
     keys = {name}
     if name.endswith(".py"):
-        keys |= importers(root, Path(path).stem)
+        keys |= importers(graph, Path(path).stem)
     return keys
+
+
+def lang_bats(lang: str, bats_all: list[str], texts: dict[str, str]) -> set[str]:
+    """Bats of a standards language folder: a name token in common
+    (java-spring -> enforcement-java*.bats) or a body naming the folder."""
+    if lang in ("common", "docs") or "." in lang:
+        return set()
+    want = set(lang.split("-"))
+    return {
+        n
+        for n in bats_all
+        if want & set(re.split(r"[-.]", n)) or f"{lang}/" in texts[n]
+    }
 
 
 def select(root: Path, files: list[str]) -> Selection:
@@ -81,9 +117,10 @@ def select(root: Path, files: list[str]) -> Selection:
         n: (tests / n).read_text(encoding="utf-8", errors="replace")
         for n in shell_all + bats_all
     }
+    graph = import_graph(root)
     sel = Selection()
     for path in files:
-        if path.endswith(".md"):
+        if path.endswith(".md") and (root / path).is_file():
             sel.markdown.add(path)
         if path.startswith("tests/"):
             rel = path[len("tests/") :]
@@ -99,13 +136,11 @@ def select(root: Path, files: list[str]) -> Selection:
             if rel == "helpers.bash":
                 sel.bats.update(bats_all)
                 continue
-        keys = keys_for(root, path)
+        keys = keys_for(graph, path)
         hits = {n for n, text in texts.items() if any(k in text for k in keys)}
         if path.startswith(STANDARDS):
             lang = path[len(STANDARDS) :].split("/", 1)[0]
-            hits |= {
-                n for n in bats_all if re.search(rf"(^|-){re.escape(lang)}(-|\.)", n)
-            }
+            hits |= lang_bats(lang, bats_all, texts)
         sel.shell.update(h for h in hits if h.endswith(".sh"))
         sel.bats.update(h for h in hits if h.endswith(".bats"))
         if not hits and not NO_TEST_NEEDED.search(path):
@@ -131,15 +166,23 @@ def report(sel: Selection) -> None:
         print(f"경고: {path} 를 언급하는 테스트가 없어. 머지 직전 전체 검사가 맡는다.")
 
 
+def call(argv: list[str], root: Path) -> int:
+    try:
+        return subprocess.run(argv, cwd=root, check=False).returncode
+    except FileNotFoundError:
+        print(f"{argv[0]} 가 없어. bash scripts/install-dev-tools.sh 로 깔아.")
+        return 127
+
+
 def run(root: Path, sel: Selection) -> int:
     failed: list[str] = []
     for name in sorted(sel.shell):
-        rc = subprocess.run(["bash", f"tests/{name}"], cwd=root, check=False).returncode
+        rc = call(["bash", f"tests/{name}"], root)
         if rc != 0:
             failed.append(name)
     if sel.bats:
         argv = ["bats", "--jobs", "8", *(f"tests/{n}" for n in sorted(sel.bats))]
-        if subprocess.run(argv, cwd=root, check=False).returncode != 0:
+        if call(argv, root) != 0:
             failed.append("bats")
     if sel.markdown:
         argv = [
@@ -148,7 +191,7 @@ def run(root: Path, sel: Selection) -> int:
             f"markdownlint-cli2@{markdownlint_version(root)}",
             *sorted(sel.markdown),
         ]
-        if subprocess.run(argv, cwd=root, check=False).returncode != 0:
+        if call(argv, root) != 0:
             failed.append("markdownlint")
     print(f"실패: {' '.join(failed)}" if failed else "선택한 검사 모두 통과")
     return 1 if failed else 0
