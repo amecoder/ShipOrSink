@@ -227,13 +227,19 @@ expect "paused: a person decides" 0 "$GRC"
 
 echo "R4 procedure text"
 CY="$PLUGIN/skills/cycle/SKILL.md"; DL="$PLUGIN/references/done-loop.md"
-for w in -- '--stealth' 'sos_stealth.py start' 'sos_stealth.py freeze' 'merge-ok' 'sos-debate.py' 'DECISIONS.md' \
+for w in -- '--stealth' 'sos_stealth.py" start' 'sos_stealth.py" freeze' 'merge-ok' 'sos-debate.py' 'DECISIONS.md' \
          'STEALTH-REPORT.md' '이어서 진행' '--draft' '--match-head-commit' '재시도' \
          'review-path' '[필수] N건' 'git pull' 'stealth_wait_ci' 'TEST-LEDGER 기록 단계는 건너뛴다' '커밋하지 않고'; do
   [ "$w" = -- ] && continue
   grep -qF -- "$w" "$CY" && ok "cycle mentions $w" || bad "cycle lacks $w"
 done
 grep -q 'ralph-loop' "$DL" && bad "done-loop still points at the ralph-loop plugin" || ok "done-loop no longer uses ralph-loop"
+grep -q 'Base directory' "$CY" && ok "cycle finds <sos> from the skill's Base directory" || bad "cycle lacks Base directory"
+grep -q 'plugins/cache' "$CY" && bad "cycle still looks up the plugin cache" || ok "cycle does not look up the plugin cache"
+grep -q 'python3 <sos>/\|`sos_stealth\.py ' "$CY" && bad "cycle has an unquoted or bare <sos> script" || ok "cycle quotes every <sos> script"
+# A cache path fixed to the home folder ignores CLAUDE_CONFIG_DIR (the README form uses it as the default).
+HOMECACHE="$(printf '%s' '(~|\$HOME|\$\{HOME\})/\.claude/plugins/cache')"
+grep -rnE "$HOMECACHE" "$PLUGIN" | grep -v 'CLAUDE_CONFIG_DIR' && bad "a plugin file hard-codes the home plugin cache" || ok "no home plugin cache path without CLAUDE_CONFIG_DIR"
 grep -q 'stealth\|스텔스' "$DL" && ok "done-loop points at stealth" || bad "done-loop lacks stealth"
 [ ! -e "$PLUGIN/references/ralph-prompt.md" ] && ok "ralph-prompt.md removed" || bad "ralph-prompt.md still there"
 grep -rq 'ralph-prompt\|무인-장시간-실행--ralph-loop' "$PLUGIN" && bad "a link to the removed section remains" || ok "no dead ralph links"

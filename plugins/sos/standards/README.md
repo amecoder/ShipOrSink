@@ -18,7 +18,8 @@ Claude Code 에서 `/sos:setup` 을 부르면 된다. 무엇을 깔지 하나씩
 
 ```bash
 # 플러그인 설치본을 쓸 때 (경로에 버전 번호가 들어가서 가장 높은 버전을 고른다)
-SOS_STANDARDS="$(ls -d ~/.claude/plugins/cache/shiporsink/sos/*/standards | sort -V | tail -1)"
+# CLAUDE_CONFIG_DIR 로 설정 폴더를 바꿨으면 그 폴더를 쓴다
+SOS_STANDARDS="$(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/shiporsink/sos/*/standards | sort -V | tail -1)"
 
 # 또는 저장소를 직접 받아 쓸 때
 git clone https://github.com/amecoder/ShipOrSink ~/.shiporsink
