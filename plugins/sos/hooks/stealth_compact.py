@@ -15,6 +15,7 @@ from __future__ import annotations
 # Fail-open: an error is logged to stderr and compaction goes on.
 
 import json
+import os
 import re
 import sys
 import time
@@ -28,7 +29,8 @@ from stealth_loop import CLI, owns, task_line  # noqa: E402  # pyright: ignore[r
 SNAPSHOT = "COMPACT.md"
 STATE_MD_MAX = 6000
 DECISION_MAX = 2500
-DECISION_HEAD = re.compile(r"^#{2,3}\s")
+NOTE_MAX = 300
+OUT_MAX = 9500  # Claude Code cuts PreCompact stdout at 10,000 characters
 
 
 def remaining_acs(state: dict[str, Any]) -> list[str]:
@@ -45,7 +47,7 @@ def task_rows(state: dict[str, Any]) -> list[str]:
         acs = ",".join(str(a) for a in t.get("acs") or []) or "-"
         retry = " · 재시도 1회 씀" if t.get("retried") else ""
         pr = f" · PR #{t['pr']}" if t.get("pr") else ""
-        note = f" · 메모: {t['note']}" if t.get("note") else ""
+        note = f" · 메모: {str(t['note'])[:NOTE_MAX]}" if t.get("note") else ""
         stage = t.get("stage") or "시작 전"
         rows.append(
             f"  - {t.get('id')} {t.get('status')} · 단계 {stage} · AC {acs}{pr}{retry}{note}"
@@ -54,12 +56,14 @@ def task_rows(state: dict[str, Any]) -> list[str]:
 
 
 def last_decision(path: Path) -> str:
-    """The last `##`/`###` entry of DECISIONS.md (else its last 30 lines), capped."""
+    """The last `## ` entry of DECISIONS.md with its `###` subsections (else the
+    last `### `, else its last 30 lines), capped."""
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
-    heads = [i for i, line in enumerate(lines) if DECISION_HEAD.match(line)]
+    heads = [i for i, line in enumerate(lines) if re.match(r"##\s", line)]
+    heads = heads or [i for i, line in enumerate(lines) if re.match(r"###\s", line)]
     part = lines[heads[-1] :] if heads else lines[-30:]
     return "\n".join(part).strip()[:DECISION_MAX]
 
@@ -74,6 +78,7 @@ def snapshot(cwd: Path, path: Path, state: dict[str, Any]) -> str:
         [
             f"# sos 스텔스 압축 기록 ({time.strftime('%Y-%m-%dT%H:%M:%S%z')}, 훅이 씀)",
             f"- 상태 파일: {path}",
+            f"- 압축 기록: {path.parent / SNAPSHOT}",
             f"- 기능 폴더: {fd} · 지금 브랜치: {branch_of(cwd) or '?'} · HEAD {head} · 커밋 안 한 파일 {dirty}개",
             f"- 진행: {pause} · {task_line(state)}",
             f"- 남은 AC: {left}",
@@ -85,7 +90,14 @@ def snapshot(cwd: Path, path: Path, state: dict[str, Any]) -> str:
     )
 
 
-def instructions(snap: str) -> str:
+def instructions(snap: str, paused: bool) -> str:
+    if paused:
+        return (
+            "[sos 스텔스 압축] 이 세션의 sos:cycle 스텔스는 멈춰 있고 사람과 평소처럼 대화하는 중이다. "
+            "요약에 사람과 나눈 대화의 요점, 스텔스가 멈췄다는 것과 그 이유, 상태 파일 경로를 남겨라. "
+            "사람이 「이어서 진행」이라고 쓰기 전에는 스텔스 작업을 스스로 이어 가지 않는다.\n\n"
+            + snap
+        )[:OUT_MAX]
     return (
         "[sos 스텔스 압축] 이 세션은 사람에게 묻지 않고 도는 sos:cycle 스텔스다. "
         "요약에 아래를 빠짐없이 남겨라.\n"
@@ -96,7 +108,7 @@ def instructions(snap: str) -> str:
         "5. 상태 파일과 압축 기록 경로. 압축 뒤에는 이 둘과 STATE.md 를 먼저 읽고 같은 작업·단계를 이어 간다\n"
         "6. 규칙: 사람에게 묻지 않는다, SPEC·TC·done.sh·TEST-LEDGER·배포는 잠겨 있다, "
         "머지는 merge-ok 가 낸 명령으로만 한다\n\n" + snap
-    )
+    )[:OUT_MAX]
 
 
 def read_capped(path: Path, cap: int) -> str:
@@ -129,8 +141,11 @@ def run_pre(data: dict[str, Any]) -> str | None:
         state["compacted_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         save(path, state)
         snap = snapshot(cwd, path, state)
-        (path.parent / SNAPSHOT).write_text(snap + "\n", encoding="utf-8")
-    return instructions(snap)
+        out = path.parent / SNAPSHOT
+        tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+        tmp.write_text(snap + "\n", encoding="utf-8")
+        os.replace(tmp, out)  # atomic like save(): readers never see half a file
+    return instructions(snap, bool(state.get("paused")))
 
 
 def run_post(data: dict[str, Any]) -> dict[str, Any] | None:
@@ -142,11 +157,15 @@ def run_post(data: dict[str, Any]) -> dict[str, Any] | None:
     cwd, path, state = hit
     root = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
     fd = root / str(state.get("feature_dir") or "")
-    parts = [
-        "[sos 스텔스] 방금 대화가 압축됐다. 아래를 읽고 압축 전의 작업·단계를 그대로 이어 간다. "
-        "사람에게 묻지 않는다.",
-        snapshot(cwd, path, state),
-    ]
+    lead = (
+        "[sos 스텔스] 방금 대화가 압축됐다. 스텔스는 멈춰 있다"
+        f"({state.get('pause_reason')}). 평소처럼 사람과 대화하고, 사람이 「이어서 진행」이라고 "
+        "쓰기 전에는 스텔스 작업을 스스로 이어 가지 않는다."
+        if state.get("paused")
+        else "[sos 스텔스] 방금 대화가 압축됐다. 아래를 읽고 압축 전의 작업·단계를 그대로 "
+        "이어 간다. 사람에게 묻지 않는다."
+    )
+    parts = [lead, snapshot(cwd, path, state)]
     state_md = read_capped(fd / "STATE.md", STATE_MD_MAX)
     if state_md:
         parts.append(f"## {fd / 'STATE.md'}\n{state_md}")

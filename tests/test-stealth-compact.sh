@@ -25,7 +25,7 @@ approved_repo() {
   printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\ncheck AC-02\necho "DONE 2/2"\nexit 0\n' > "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   printf '# ledger\n' > "$r/docs/TEST-LEDGER.md"
   printf '# STATE\nmode: tdd\nstage: build\nMARK-STATE-MD\n' > "$r/$F/STATE.md"
-  printf '# 결정\n\n## D1 옛 결정\nOLD-DECISION\n\n## D2 새 결정\nNEW-DECISION 반대 의견: 없음\n' > "$r/$F/DECISIONS.md"
+  printf '# 결정\n\n## D1 옛 결정\nOLD-DECISION\n\n## D2 새 결정\nNEW-DECISION\n\n### 반대 의견\nSUB-DISSENT\n' > "$r/$F/DECISIONS.md"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
   (cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first:AC-01 --task T2:second:AC-02 >/dev/null 2>&1) || { echo "start failed" >&2; exit 99; }
   echo "$r"
@@ -70,9 +70,16 @@ printf '{"hook_event_name":"Stop","session_id":"s1","cwd":"%s"}' "$R" | python3 
 [ "$(field "$R" "d.get('compactions', 0)")" = 0 ] && ok "another session: state untouched" || bad "state changed by another session"
 [ -n "$(pre "$R" s1)" ] && ok "bound session: instructions" || bad "bound session got nothing"
 python3 "$CLI" --cwd "$R" pause --reason human >/dev/null
-has "$(pre "$R" s1)" "멈춤(human)" && ok "paused run: instructions say it is paused" || bad "paused not shown"
+OUT="$(pre "$R" s1)"
+has "$OUT" "멈춤(human)" && ok "paused run: snapshot says it is paused" || bad "paused not shown"
+has "$OUT" "「이어서 진행」이라고 쓰기 전에는" && ok "paused run: summary keeps the person's pause" || bad "paused pre lacks the pause rule: $OUT"
+has "$OUT" "사람에게 묻지 않고 도는" && bad "paused run still told to go on alone" || ok "paused run: no go-on-alone instruction"
+OUT="$(hook_in SessionStart s1 "$R" compact | python3 "$HOOK" post)"
+has "$OUT" "스텔스는 멈춰 있다(human)" && ok "paused run (post): says paused" || bad "paused post: $OUT"
+has "$OUT" "그대로 이어 간다" && bad "paused run (post): told to go on" || ok "paused run (post): not told to go on"
 python3 "$CLI" --cwd "$R" finish >/dev/null
 [ -z "$(pre "$R" s1)" ] && ok "finished run: no instructions" || bad "finished run printed"
+[ -z "$(post "$R" s1)" ] && ok "finished run (post): nothing" || bad "finished run post printed"
 
 echo "C3 SessionStart(compact)"
 R="$(approved_repo)"
@@ -84,6 +91,8 @@ has "$CTX" "방금 대화가 압축됐다" && ok "tells the model to go on" || b
 has "$CTX" "현재 작업 T1(first)" && ok "re-injects task and stage" || bad "no task: $CTX"
 has "$CTX" "MARK-STATE-MD" && ok "re-injects STATE.md" || bad "no STATE.md: $CTX"
 has "$CTX" "NEW-DECISION" && ok "re-injects the last decision" || bad "no last decision: $CTX"
+has "$CTX" "SUB-DISSENT" && ok "keeps the last decision's ### subsection" || bad "subsection lost: $CTX"
+has "$CTX" "압축 기록: " && ok "names the COMPACT.md path" || bad "no snapshot path: $CTX"
 has "$CTX" "OLD-DECISION" && bad "re-injects an older decision too" || ok "only the last decision"
 [ -z "$(post "$R" s1 startup)" ] && ok "startup source: nothing" || bad "startup printed"
 [ -z "$(post "$R" s1 resume)" ] && ok "resume source: nothing" || bad "resume printed"
@@ -119,8 +128,16 @@ R="$(approved_repo)"
 printf '{"hook_event_name":"Stop","session_id":"s1","cwd":"%s"}' "$R" | python3 "$LOOP" stop >/dev/null
 [ -z "$(guard "$R" s1)" ] && ok "stealth drives this session: silent" || bad "guard spoke during stealth"
 has "$(guard "$R" s2)" "컨텍스트 가드" && ok "another session: the guard speaks" || bad "other session silenced"
+tool_guard() { # cwd session: PostToolUse, the once-per-session path with a marker file
+  printf '{"hook_event_name":"PostToolUse","session_id":"%s","cwd":"%s","transcript_path":"%s"}' "$2" "$1" "$W/t.jsonl" |
+    HOME="$W/home" CLAUDE_CONFIG_DIR="" CLAUDE_PROJECT_DIR="$1" CLAUDE_PLUGIN_DATA="$W/data" \
+    CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT=40 CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k python3 "$GUARD"
+}
+[ -z "$(tool_guard "$R" s1)" ] && ok "stealth drives (PostToolUse): silent" || bad "PostToolUse spoke during stealth"
+[ ! -e "$W/data/sos-context-guard/s1" ] && ok "stealth drives (PostToolUse): no marker left" || bad "marker made during stealth"
 python3 "$CLI" --cwd "$R" pause --reason human >/dev/null
 has "$(guard "$R" s1)" "컨텍스트 가드" && ok "paused by a person: the guard speaks" || bad "silent while paused"
+has "$(tool_guard "$R" s1)" "컨텍스트 가드" && ok "paused (PostToolUse): the guard speaks once" || bad "PostToolUse silent while paused"
 
 echo "C6 launcher"
 CFG="$W/cfg"; mkdir -p "$CFG"
@@ -128,6 +145,7 @@ launch() { CLAUDE_CONFIG_DIR="$CFG" bash "$LAUNCH" "$@" 2>&1; }
 OUT="$(launch --dry-run)"; RC=$?
 expect "dry run: exit 0" 0 "$RC"
 has "$OUT" "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60 " && ok "default 60" || bad "not 60: $OUT"
+has "$OUT" "env -u DISABLE_AUTO_COMPACT" && ok "dry run shows the unset" || bad "dry run hides the unset: $OUT"
 has "$OUT" 'autoCompactEnabled' && ok "turns auto-compaction on for the session" || bad "no settings: $OUT"
 has "$OUT" '/sos:cycle\ --stealth\ --resume' && ok "first prompt is /sos:cycle --stealth --resume" || bad "no prompt: $OUT"
 printf '{"pluginConfigs":{"sos@shiporsink":{"options":{"stealth_compact_pct":25}}}}' > "$CFG/settings.json"
@@ -140,6 +158,8 @@ done
 printf '{"pluginConfigs":{"sos@x":{"options":{"stealth_compact_pct":200}}}}' > "$CFG/settings.json"
 launch --dry-run >/dev/null; expect "out-of-range option refused" 2 "$?"
 launch --bogus >/dev/null; expect "unknown argument refused" 2 "$?"
+launch --pct >/dev/null; expect "--pct without a value refused" 2 "$?"
+launch --dry-run --pct 30 -- >/dev/null; expect "an empty -- passes (set -u with an empty array)" 0 "$?"
 printf '{"env":{"DISABLE_AUTO_COMPACT":"1"}}' > "$CFG/settings.json"
 has "$(launch --dry-run)" "DISABLE_AUTO_COMPACT" && ok "warns about DISABLE_AUTO_COMPACT in settings env" || bad "no warning"
 has "$(launch --dry-run -- --model sonnet)" "--model sonnet" && ok "passes claude args after --" || bad "extra args lost"

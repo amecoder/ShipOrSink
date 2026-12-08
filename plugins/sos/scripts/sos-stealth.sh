@@ -57,14 +57,14 @@ if [ "${#pct}" -gt 3 ] || [ "$((10#$pct))" -lt 1 ] || [ "$((10#$pct))" -gt 95 ];
 fi
 pct="$((10#$pct))"
 
-if python3 -c 'import json,sys; sys.exit(0 if "DISABLE_AUTO_COMPACT" in (json.load(open(sys.argv[1])).get("env") or {}) else 1)' "$settings" 2>/dev/null; then
+if python3 -c 'import json,sys; sys.exit(0 if "DISABLE_AUTO_COMPACT" in (json.load(open(sys.argv[1], encoding="utf-8")).get("env") or {}) else 1)' "$settings" 2>/dev/null; then
   echo "[sos-stealth] 주의: $settings 의 env 에 DISABLE_AUTO_COMPACT 가 있어. 그 값이 자동 압축을 끄면 이 세션에서도 꺼진다." >&2
 fi
 
 unset DISABLE_AUTO_COMPACT
 cmd=(claude --settings '{"autoCompactEnabled":true}' ${extra[@]+"${extra[@]}"} "/sos:cycle --stealth --resume")
 if [ "$dry" = 1 ]; then
-  printf 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=%s' "$pct"
+  printf 'env -u DISABLE_AUTO_COMPACT CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=%s' "$pct"
   printf ' %q' "${cmd[@]}"
   printf '\n'
   exit 0
