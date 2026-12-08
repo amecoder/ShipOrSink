@@ -13,7 +13,7 @@ from __future__ import annotations
 #   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
 #   review-path --pr N  where to save the review of PR N at this HEAD (outside the worktree)
-#   merge-ok --pr N     the merge gate of sos_stealth_merge.py -> record the PR head;
+#   merge-ok --pr N [--wait]  the merge gate of sos_stealth_merge.py -> record the PR head;
 #                       stealth_guard then allows only `gh pr merge N --match-head-commit <head>` (D6)
 #   pause --reason R | finish
 # Only the UserPromptSubmit hook (a person's 「이어서 진행」) resumes a paused run;
@@ -322,14 +322,16 @@ def cmd_freeze(cwd: Path, state: dict[str, Any]) -> int:
     return 0
 
 
-def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int) -> int:
+def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int, wait: bool) -> int:
     from sos_stealth_merge import gate  # pyright: ignore[reportMissingImports]
 
     root = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
     sr = state_root(cwd)
     if sr is None:
         return 1
-    head, problems = gate(root, root / str(state["feature_dir"]), pr, sr, git)
+    head, problems, no_ci = gate(
+        root, root / str(state["feature_dir"]), pr, sr, git, wait
+    )
     if problems:
         print(
             "[sos stealth] 머지 관문 실패:\n- " + "\n- ".join(problems), file=sys.stderr
@@ -342,7 +344,18 @@ def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int) -> int:
             return 1
         path, fresh = found
         fresh.setdefault("merge_ok", {})[str(pr)] = head
+        no_ci_heads = fresh.setdefault("merge_no_ci", {})
+        if no_ci:
+            no_ci_heads[str(pr)] = head
+        else:
+            no_ci_heads.pop(str(pr), None)
         save(path, fresh)
+    if no_ci:
+        print(
+            f"[sos stealth] PR {pr} 에는 CI 검사가 없어(켜진 워크플로 0개). 플러그인 설정 "
+            "stealth_wait_ci 가 켜져 있을 때만 머지 훅이 이 머지를 통과시켜.",
+            file=sys.stderr,
+        )
     print(f"gh pr merge {pr} --squash --match-head-commit {head}")
     return 0
 
@@ -370,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("freeze")
     m = sub.add_parser("merge-ok")
     m.add_argument("--pr", type=int, required=True)
+    m.add_argument("--wait", action="store_true")
     rp = sub.add_parser("review-path")
     rp.add_argument("--pr", type=int, required=True)
     a = ap.parse_args(argv)
@@ -403,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         if not running(state):
             print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
             return 1
-        return cmd_merge_ok(cwd, state, a.pr)
+        return cmd_merge_ok(cwd, state, a.pr, a.wait)
     with locked(cwd):
         reloaded = load(cwd)
         if reloaded is None:
