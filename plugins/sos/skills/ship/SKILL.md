@@ -13,7 +13,7 @@ description: >-
 ## 순서
 
 1. **검증 묶음**: 빌드, 타입 검사, 린트, 전체 테스트를 돌린다. 하나라도 실패하면 `sos:done` 루프로 돌아간다.
-2. **완료 조건**: `bash <done.sh 절대 경로>` 로 다시 돌려 exit 0 을 확인한다.
+2. **완료 조건**: `bash <done.sh 절대 경로>` 로 다시 돌려 exit 0 을 확인한다. 스텔스 중이면 대신 `python3 "$SOS_ROOT/scripts/sos_stealth.py" done-check` 를 돌려 exit 0 을 확인한다 — 이 작업과 이미 머지한 작업의 AC 만 보고, 아직 하지 않은 작업의 FAIL 은 뺀다.
 3. **회귀**: `sos:regress` 묶음 모드를 부른다.
 4. **테스트 약화 검사**:
    ```bash

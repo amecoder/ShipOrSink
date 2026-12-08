@@ -19,7 +19,7 @@ approved_repo() {
   r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
   for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n# %s\n' "$d" > "$r/$F/$d.md"; done
-  printf '#!/bin/sh\nexit 0\n' > "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
+  printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\ncheck AC-02\necho "DONE 2/2"\nexit 0\n' > "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   printf '# ledger\n' > "$r/docs/TEST-LEDGER.md"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
   echo "$r"
@@ -27,7 +27,7 @@ approved_repo() {
 
 start() { # repo [extra args] — sets OUT RC
   local r="$1"; shift
-  OUT="$(cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first --task T2:second "$@" 2>&1)"; RC=$?
+  OUT="$(cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:first:AC-01 --task T2:second:AC-02 "$@" 2>&1)"; RC=$?
 }
 guard() { # repo tool json-input — sets GRC (GOUT keeps the message for debugging)
   GOUT="$(python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","session_id":"s1","cwd":sys.argv[1],"tool_name":sys.argv[2],"tool_input":json.loads(sys.argv[3])}))' "$1" "$2" "$3" | python3 "$GUARD" 2>&1)"; GRC=$?
@@ -45,7 +45,7 @@ expect "freezing by cp is blocked (use freeze)" 2 "$GRC"
 printf '%s' "$GOUT" | grep -q 'freeze' && ok "message points at freeze" || bad "no freeze hint: $GOUT"
 python3 "$CLI" --cwd "$R" freeze >/dev/null
 cmp -s "$R/$F/done.sh" "$R/$F/done.sh.frozen" && ok "freeze copies done.sh once" || bad "freeze did not copy"
-python3 "$CLI" --cwd "$R" freeze 2>/dev/null; expect "a second freeze refuses" 1 "$?"
+python3 "$CLI" --cwd "$R" freeze >/dev/null 2>&1; expect "a second freeze of the same copy passes (next task)" 0 "$?"
 guard "$R" Edit "{\"file_path\":\"$R/$F/done.sh.frozen\",\"old_string\":\"a\",\"new_string\":\"b\"}"
 expect "an existing done.sh.frozen is locked" 2 "$GRC"
 bash_guard "$R" "cp $F/done.sh $F/done.sh.frozen"
