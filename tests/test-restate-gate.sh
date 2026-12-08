@@ -220,13 +220,15 @@ tool g10-none Edit '{"file_path":"/x/a.md"}'; passed && ok "상태 파일 없음
 echo "[G12] 깨진 입력·없는 기록은 통과시키고 오류를 남긴다"
 : > "$ERRF"
 OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" prompt 2>/dev/null); RC=$?
-[ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "글 훅: 깨진 입력에 exit 0·출력 없음" || bad "글 훅 깨진 입력 처리" "rc=$RC out=$OUT"
+# 0.5.1: an unreadable prompt input blocks the prompt; which session to lock is unknown, so the last approval would stay
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 && ok "글 훅: 깨진 입력이면 글을 막음" || bad "글 훅 깨진 입력 처리" "rc=$RC out=$OUT"
 OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && ok "도구 훅: 깨진 입력에 exit 0·출력 없음" || bad "도구 훅 깨진 입력 처리" "rc=$RC out=$OUT"
 [ -s "$ERRF" ] && ok "오류 기록에 남는다" || bad "오류 기록이 비어 있음"
 printf '{"state":"locked", broken' > "$ST/g12.json"
 tool g12 Edit '{"file_path":"/x/a.md"}'
-[ "$RC" -eq 0 ] && ! denied && ok "깨진 상태 파일은 통과시킨다" || bad "깨진 상태 파일에서 막음" "rc=$RC out=$OUT"
+# 0.5.1: a state file there but unreadable denies (fail-closed); it was let through before
+denied && ok "깨진 상태 파일은 막는다(fail-closed)" || bad "깨진 상태 파일인데 통과" "rc=$RC out=$OUT"
 
 echo "[G13] 풀린 뒤 새 글이 승인 없이 오면 다시 잠긴다"
 prompt g13 "응" "$R/restate.jsonl";          expect_state g13 unlocked "먼저 풀림"
@@ -654,7 +656,6 @@ pytest -q
 pytest
 .venv/bin/pytest -x tests
 /opt/py/bin/python3.12 -m pytest -q
-uv run --frozen pytest -q tests/test_login.py::test_valid
 uv run --no-sync pytest -q
 pytest -qx -kcop
 pytest -rfE
@@ -717,7 +718,6 @@ python3 -m mypy src
 .venv/bin/mypy src
 /opt/py/bin/mypy --strict .
 .venv/bin/python -m mypy src
-uv run --frozen mypy src
 uv run --no-sync mypy --strict src
 EOF
 while IFS= read -r c; do [ -n "$c" ] && expect_bash e3 deny "$c"; done <<EOF
@@ -880,5 +880,399 @@ mypy --show-traceback --cache-dir src
 SOS_ROOT=/x mypy src
 CLAUDE_PLUGIN_DATA=/x mypy src
 EOF
+
+echo "[G24] 0.5.1: 짧은 승인 말·번호 앞 이름표는 풀고, 읽기만 하는 readlink·pgrep·ps·for·/usr/bin·ListAgents 는 통과한다"
+i=0
+for w in "ㅇㅇ" "ㅇㅇㅇ" "굿" "dmd" "tmddls" "이어서 진행" "계속 진행" $'확인 1 맞어\n확인 2 응\n\n진행해' \
+         "정할 것 1번 응" "질문 2 추천대로"; do
+  i=$((i+1)); prompt "g24w$i" "$w" "$R/bundle.jsonl"; expect_state "g24w$i" unlocked "승인하는 말: ${w//$'\n'/ / }"
+done
+i=0
+for w in "확인 1 맞어 README 도 고쳐" "굿 근데 테스트는 빼" "계속 진행 상황 알려줘" "ㅇㅇ 아니 그건 말고" "확인해 줘" \
+         "응 질문" "ㅇㅇ 확인" "굿 것"; do
+  i=$((i+1)); prompt "g24n$i" "$w" "$R/bundle.jsonl"; expect_state "g24n$i" locked "잠김: $w"
+done
+prompt g24r "ㅇㅇ" "$R/report.jsonl"; expect_state g24r locked "표식 없는 보고 뒤 \"ㅇㅇ\" 는 잠김"
+prompt g24 "새 일 해 줘" "$R/report.jsonl"; expect_state g24 locked "새 글은 잠금"
+tool g24 ListAgents; passed && ok "ListAgents 통과" || bad "ListAgents 막힘" "rc=$RC out=$OUT"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g24 pass "$c"; done <<'EOF'
+readlink ~/.claude/hooks
+readlink -f /usr/bin/python3
+realpath docs
+basename a/b.txt
+dirname a/b.txt
+which bats
+pgrep -fa claude
+ps aux
+ps -ef | grep claude
+claude --version
+/usr/bin/grep -n foo a.txt
+/bin/ls docs
+for f in a.txt b.txt; do wc -l $f; done
+for f in a.txt b.txt; do head -1 $f | cut -c1-5; done
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g24 deny "$c"; done <<'EOF'
+for f in a.txt; do rm $f; done
+for PATH in /tmp/x; do ls; done
+for IFS in x; do ls; done
+for SOS_ROOT in /x; do mypy src; done
+for CLAUDE_PLUGIN_DATA in /x; do mypy src; done
+for f in a.txt; do cat $f > out; done
+for f in a.txt
+/opt/evil/grep foo a.txt
+./grep foo a.txt
+/usr/bin/env rm x
+/usr/bin/python3 -c 'import os'
+claude -p hi
+claude --version --dangerously-skip-permissions
+pkill claude
+while true; do ls; done
+python3 -c 'import json'
+diff <(sort a) <(sort b)
+EOF
+
+echo "[G25] 0.5.1: 셸과 장치가 다르게 읽는 꼴(주석 속 따옴표, \$'…', 변수에 숨긴 옵션, \${…}·\$[…]·중괄호 확장)은 막는다"
+prompt g25 "새 일 해 줘" "$R/report.jsonl"; expect_state g25 locked "새 글은 잠금"
+for c in $'echo hi # \'\nrm x\n# \'' $'echo hi # "\nrm x\n# "' $'ls # \'\ntouch pwn'; do
+  bash_tool g25 "$c"; denied && ok "막힘: ${c//$'\n'/ \\n }" || bad "통과(막혀야 함): ${c//$'\n'/ \\n }" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g25 deny "$c"; done <<'EOF'
+echo $'\''; touch pwn # '
+echo $"x"
+x=-delete; find ./victim $x
+for o in -delete; do find ./victim $o; done
+find . -maxdepth 0 -{exec,x} touch pwn ;
+echo {a,b}
+x='$(touch f)'; echo "${x@P}"
+x='a[$(touch f)]'; echo $[x]
+echo "${x:-$(touch f)}"
+o=-o; sort $o out in.txt
+rg $x foo
+git -C $P status
+xargs $x < list.txt
+SOS_ROOT=-delete; find . $SOS_ROOT
+SOS_ROOT=/x; ls
+path=/tmp/x; ls
+for path in .; do ls; done
+for cdpath in /x; do cd a; done
+PWD=/x; mypy src
+RIPGREP_CONFIG_PATH=/x; rg foo
+PYTEST_ADDOPTS=-p; pytest
+XDG_CONFIG_HOME=/x; rg foo
+NODE_OPTIONS=--require=x; ls
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g25 pass "$c"; done <<'EOF'
+for f in a.txt b.txt; do wc -l $f; done
+P=/x/y; ls $P/hooks
+echo a#b
+echo "$HOME" "${HOME}"
+grep -n '#include' a.c
+rg -n 'foo{2}' src
+awk '{print $1}' a.txt
+python3 "$SOS_ROOT/scripts/claude-promote.py" status
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/claude-promote.py" unowned
+cat a.txt # 끝
+ls $PWD
+EOF
+
+echo "[G26] 0.5.1 2차 검토: 이스케이프·줄 잇기·CR 뒤의 #, 중첩·따옴표 든 중괄호, xargs 로 들어온 옵션, 옵션이 되는 글롭"
+prompt g26 "새 일 해 줘" "$R/report.jsonl"; expect_state g26 locked "새 글은 잠금"
+for c in 'echo a\ #b;rm x' $'echo a\\\n#b;rm x' $'echo a\r#b;rm x' $'x=\'$(touch f)\'; echo $\\\n{x@P}' \
+         $'echo "$\\\n(touch f)"' $'echo $\\\n\'\\\'\'; touch pwn # \''; do
+  bash_tool g26 "$c"; denied && ok "막힘: ${c//$'\n'/\\n}" || bad "통과(막혀야 함): ${c//$'\n'/\\n}" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g26 deny "$c"; done <<'EOF'
+find . -maxdepth 0 {-fprint,/tmp/x,-name,{}}
+find . -maxdepth 0 {-exec,sh,-c,'touch pwn',x,';'}
+sort {-o,/tmp/x,-t,' '} in.txt
+rg {--pre=sh,'a b'} foo
+echo -delete | xargs find .
+echo -o out | xargs sort in.txt
+find . *
+rg foo *
+git log ?
+FPATH=/x; ls
+MANPATH=/x; ls
+ZDOTDIR=/x; ls
+READNULLCMD=sh; ls
+SOS_PROMOTE_CACHE=/x python3 "$SOS_ROOT/scripts/claude-promote.py" status
+sort -S 1 --compress-program=sh big.txt
+date -s 2020-01-01
+date --set=2020-01-01
+test -v 'x[$(touch f)]'
+[ -v 'x[$(touch f)]' ]
+find . -name $PWD
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g26 pass "$c"; done <<'EOF'
+git stash show -p stash@{0}
+git log @{1}..HEAD
+fd -e md | xargs -I {} wc -l {}
+echo a b | xargs wc -l
+ls *.md
+find . -name '*.md'
+rg -n foo -g '*.md'
+find "$PWD" -name x
+python3 "$SOS_ROOT/scripts/claude-promote.py" status
+SOS_PROMOTE_REPO=o/r python3 "$SOS_ROOT/scripts/claude-promote.py" status
+date +%F
+sort -u a.txt
+echo a\ b
+EOF
+deep="$(printf 'xargs %.0s' $(seq 1 2000))ls"
+bash_tool g26 "$deep"; denied && ok "판정 중 오류(재귀 한도)는 잠긴 턴에서 막힘" || bad "판정 오류가 통과됨" "rc=$RC out=${OUT:0:200}"
+
+
+echo "[G27] 0.5.1 3차 검토: 주석 속 줄 잇기, 옵션 줄임말·묶음은 허용 목록으로 거절, test 의 변수, zsh 확장, PowerShell, 상태 파일 고장"
+prompt g27 "새 일 해 줘" "$R/report.jsonl"; expect_state g27 locked "새 글은 잠금"
+for c in $'true # \\\ntouch pwn' $'ls # a \\\nrm -rf x' $'cat a.txt #\\\ntouch pwn'; do
+  bash_tool g27 "$c"; denied && ok "막힘: ${c//$'\n'/\\n}" || bad "통과(막혀야 함): ${c//$'\n'/\\n}" "rc=$RC out=$OUT"
+done
+for c in $'cat a.txt # 끝 \\\n' $'echo a \\\n b'; do
+  bash_tool g27 "$c"; passed && ok "통과: ${c//$'\n'/\\n}" || bad "막힘(통과해야 함): ${c//$'\n'/\\n}" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g27 deny "$c"; done <<'EOF'
+echo x | xargs --replace rm -rf cat ./src
+echo x | xargs --process cat rm -rf ./src
+echo x | xargs --eof cat rm x
+echo x | xargs --max-lines cat rm x
+echo x | xargs -i rm {}
+echo x | xargs -e cat rm x
+gh api -iX DELETE repos/o/r
+gh api graphql -iFquery=x
+gh api --meth DELETE repos/o/r
+echo hi | sort --o=/tmp/x
+sort --out /tmp/x a.txt
+sort --co=bash -S 1K a.txt
+sort -T /tmp a.txt
+date --s=2020-01-01
+date 010100002020
+date -f dates.txt
+pytest --log-file=/tmp/x
+pytest --pastebin=all
+pytest --tx popen
+pytest @args.txt
+pytest -n 2 --dist=load
+python -m pytest --log-file x
+v=-v; test "$v" 'a[$(touch pwn)]'
+for v in -v; do test "$v" 'a[$(touch pwn)]'; done
+[ "$v" ]
+x='*(e:"touch pwn":)'; ls $~x
+x=a; ls $=x
+x=a; echo $^x
+git fetch . +HEAD~5:refs/heads/main
+git fetch origin main:main
+git fetch origin +main
+git fetch -u origin
+git fetch --depth=1 origin
+git fetch --upload-pack=evil origin
+git ls-remote --u='touch pwn; git-upload-pack' .
+git ls-remote --upload-pack=x .
+git diff --ou=x
+git log --o x
+git log --ext-diff
+git show --textconv HEAD:a.txt
+gh auth status -at
+gh auth status --show-token=true
+gh auth status --show
+awk '@load "rwarray"; BEGIN{writea("x", a)}'
+https_proxy=http://x; gh pr view 1
+UV_INDEX_URL=http://x; uv run --frozen pytest
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g27 pass "$c"; done <<'EOF'
+sort -t: -k2 -n a.txt
+sort -rn a.txt
+sort -k 2,2 a.txt
+sort --numeric-sort --reverse a.txt
+sort --key=2 a.txt
+date -u +%F
+date -d yesterday +%F
+date -I
+date -Iseconds
+date --iso-8601=seconds
+date -r a.txt +%s
+ls | xargs -0 -n 1 cat
+ls | xargs --max-args=1 cat
+ls | xargs -r wc -l
+ls | xargs --replace={} wc -l {}
+gh api -H 'Accept: x' --paginate repos/o/r
+gh api -i repos/o/r
+gh api repos/o/r -q .name
+gh auth status -a
+gh auth status -h github.com
+git fetch origin
+git fetch --prune origin
+git fetch -q
+git ls-remote --heads origin
+git ls-remote origin 'refs/tags/*'
+git diff --stat
+git diff --no-ext-diff --exit-code
+git log --oneline --format=%h
+pytest -q --tb=short -x
+pytest --lf -q tests
+pytest -n 4 tests
+python -m pytest --maxfail=1 -k "a and b"
+test -n "$SOS_ROOT"
+[ -d "$PWD/docs" ]
+EOF
+tool g27 PowerShell '{"command":"Get-Content a.txt"}'; denied && ok "PowerShell 은 잠긴 턴에 막힘" || bad "PowerShell 통과" "rc=$RC out=$OUT"
+tool g27 PowerShell '{"command":"cat x <# #>; Remove-Item -Recurse C:\\w"}'; denied && ok "PowerShell 블록 주석 우회 막힘" || bad "PowerShell 블록 주석 통과" "rc=$RC out=$OUT"
+mkdir "$ST/g27d.json"
+tool g27d Edit; denied && ok "상태 파일 자리가 폴더면 막힘(fail-closed)" || bad "상태 파일 자리가 폴더인데 통과" "rc=$RC out=$OUT"
+printf 'garbage' > "$ST/g27g.json"
+tool g27g Edit; denied && ok "상태 파일이 JSON 이 아니면 막힘" || bad "깨진 상태 파일인데 통과" "rc=$RC out=$OUT"
+printf '[]' > "$ST/g27l.json"
+tool g27l Edit; denied && ok "상태 파일이 객체가 아니면 막힘" || bad "객체 아닌 상태 파일인데 통과" "rc=$RC out=$OUT"
+printf '{"state":"unlocked"}' > "$ST/g27u.json"
+tool g27u Edit; passed && ok "풀린 상태 파일이면 통과" || bad "풀린 상태인데 막힘" "rc=$RC out=$OUT"
+tool g27none Edit; passed && ok "상태 파일이 없으면 통과(새 세션)" || bad "상태 파일 없는데 막힘" "rc=$RC out=$OUT"
+
+
+echo "[G28] 0.5.1 4차 검토: zsh 산술 평가(정수 특수 변수·\$NAME[…]), 이미 export 된 변수, gh --web, /dev/tcp, 판정 뒤 출력 오류"
+prompt g28 "새 일 해 줘" "$R/report.jsonl"; expect_state g28 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g28 deny "$c"; done <<'EOF'
+SECONDS='HOME[$(touch pwn)]'
+RANDOM='HOME[$(touch pwn)]'
+COLUMNS='HOME[$(touch pwn)]' ls
+LINES=3 ls
+for SECONDS in 'HOME[$(touch pwn)]'; do true; done
+for OPTIND in 1; do true; done
+x='HOME[$(touch pwn)]'; echo $HOME[x]
+echo "$HOME[1]"
+test 'HOME[$(touch pwn)]' -eq 0
+[ 'HOME[1]' -lt 2 ]
+x='HOME[1]'; test x -eq 0
+gh pr view 1 --web
+gh pr view 1 -w
+gh repo view --web
+cat </dev/tcp/example.com/80
+git fetch --tags origin
+git fetch origin tag v1
+pytest -W 'ignore::antigravity.X'
+find . -delet?
+uniq -*
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g28 pass "$c"; done <<'EOF'
+test 3 -eq 3
+[ 2 -lt 10 ]
+x=1; echo $x
+R=o/r; echo $R
+gh pr view 1
+find . -name 'a?'
+EOF
+c=$'BROWSER=\'sh -c "touch pwn"\'; gh pr view 1'
+tool g28 Bash "$(jq -nc --arg c "$c" '{command:$c}')" BROWSER=firefox
+denied && ok "이미 export 된 BROWSER 를 혼자 쓴 대입으로 바꾸면 막힘" || bad "export 된 변수 대입 통과" "rc=$RC out=$OUT"
+tool g28 Bash "$(jq -nc '{command:"for BROWSER in x; do true; done"}')" BROWSER=firefox
+denied && ok "이미 export 된 변수 이름의 반복문도 막힘" || bad "export 된 변수 반복문 통과" "rc=$RC out=$OUT"
+OUT=$(printf '%s' '{"hook_event_name":"PreToolUse","session_id":"g28","tool_name":"Bash","tool_input":{"command":"touch pwn \ud800"}}' \
+  | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
+denied && ok "짝 없는 서로게이트가 든 명령도 막힘(출력 오류로 열리지 않음)" || bad "서로게이트 명령이 통과" "rc=$RC out=$OUT"
+
+
+echo "[G29] 0.5.1 5차 검토: 특수 매개변수 첨자·test -t·대입값의 [ (, CR·FF·유니코드 공백, 판정 프로그램 실패·시간 초과·상태 쓰기 실패"
+prompt g29 "새 일 해 줘" "$R/report.jsonl"; expect_state g29 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g29 deny "$c"; done <<'EOF'
+x='HOME[$(touch pwn)]'; echo $*[x]
+x='HOME[$(touch pwn)]'; echo "$@[x]"
+x='HOME[$(touch pwn)]'; echo $0[x]
+x=1; echo $1[x]
+test -t 'HOME[$(touch pwn)]'
+[ -t 'HOME[1]' ]
+UID='HOME[$(touch pwn)]'
+FUNCNEST='HOME[$(touch pwn)]'
+LOGCHECK='HOME[$(touch pwn)]'
+for EUID in 'HOME[$(touch pwn)]'; do true; done
+x='HOME[1]'
+x='f(1)'
+for f in 'a[1]'; do true; done
+EOF
+for c in $'awk \'{print}\'\r\'BEGIN{system("touch pwn")}\' a.txt' $'echo hi >&1\rpwn' $'echo hi >\f&1' \
+         $'echo hi >&1 pwn' $'cat a.txt\vb'; do
+  bash_tool g29 "$c"; denied && ok "막힘: $(printf '%q' "$c")" || bad "통과(막혀야 함): $(printf '%q' "$c")" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g29 pass "$c"; done <<'EOF'
+test -t 1
+[ -t 0 ]
+x=a.txt; cat $x
+for f in a.txt b.txt; do wc -l $f; done
+echo hi 2>&1
+cat a.txt 2>/dev/null | head
+EOF
+long="cat $(printf 'a%.0s' $(seq 1 17000))"
+bash_tool g29 "$long"; denied && ok "16 KiB 를 넘는 명령은 잠긴 턴에 막힘" || bad "너무 긴 명령이 통과" "rc=$RC out=${OUT:0:120}"
+STUB="$R/stub"; mkdir -p "$STUB"; printf '#!/bin/sh\nexit 1\n' > "$STUB/python3"; chmod +x "$STUB/python3"
+tool g29 Bash '{"command":"touch pwn"}' "PATH=$STUB:$PATH"
+denied && ok "판정 프로그램이 실패하면 래퍼가 막음" || bad "판정 프로그램 실패에 통과" "rc=$RC out=$OUT"
+tool g29none Bash '{"command":"touch pwn"}' "PATH=$STUB:$PATH"
+passed && ok "상태 파일이 없으면 판정 프로그램 없이도 통과(새 세션)" || bad "새 세션인데 막힘" "rc=$RC out=$OUT"
+prompt g29w "응" "$R/restate.jsonl"; expect_state g29w unlocked "먼저 풀림"
+if [ "$(id -u)" != 0 ]; then
+  chmod a-w "$ST"
+  prompt g29w "새 일 해 줘" "$R/report.jsonl"
+  chmod u+w "$ST"
+  expect_state g29w locked "폴더에 새 파일을 못 써도 상태 파일을 제자리에서 잠김으로 바꿈"
+  tool g29w Edit; denied && ok "그 뒤의 도구는 막힘(직전 풀림이 남지 않음)" || bad "직전 풀림이 남아 도구 통과" "rc=$RC out=$OUT"
+  prompt g29x "응" "$R/restate.jsonl"; expect_state g29x unlocked "먼저 풀림"
+  chmod a-w "$ST" "$ST/g29x.json"
+  prompt g29x "새 일 해 줘" "$R/report.jsonl"
+  chmod u+w "$ST" "$ST/g29x.json"
+  printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 \
+    && ok "상태 파일까지 못 쓰면 새 글을 막음" || bad "상태를 전혀 못 쓰는데 새 글이 그냥 지나감" "rc=$RC out=$OUT"
+fi
+
+
+echo "[G30] 0.5.1 6차 검토: sed 정규식 속 \\/, uv run 동기화, git 서명 검증, ls-remote 전송 헬퍼, rg -z, fd -l, uniq --, 열리는 경로"
+prompt g30 "새 일 해 줘" "$R/report.jsonl"; expect_state g30 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g30 deny "$c"; done <<'EOF'
+sed -n '/^\|\/,/e touch pwn #/p' a.txt
+sed -n '/a\/,/w ./p' a.txt
+sed 's/a\/b/c/w pwn' a.txt
+uv run --frozen pytest -q
+uv run --frozen pytest -q tests/test_login.py::test_valid
+uv run --frozen mypy src
+git log --show-signature -1
+git show -s --format=%GG HEAD
+git log --pretty='%h %G?'
+git ls-remote 'ext::sh -c touch% pwn'
+rg -z foo logs
+rg --search-zip foo logs
+fd -l . docs
+fd --list-details -e md
+echo a | uniq -- - -out
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g30 pass "$c"; done <<'EOF'
+sed -n '/a\.b/p' a.txt
+sed -n '/^x/,/^y/p' a.txt
+sed 's/a\.b/c/g' a.txt
+uv run --no-sync pytest -q
+uv run --frozen --no-sync pytest -q
+uv run --no-sync mypy --strict src
+git log --format=%h
+git ls-remote https://example.com/x.git
+rg -n foo src
+fd -e md . docs
+uniq -c
+EOF
+tool g30 Bash '{}'; denied && ok "잠긴 턴의 명령 없는 Bash 호출은 막힘" || bad "명령 없는 Bash 호출 통과" "rc=$RC out=$OUT"
+tool g30 Bash '{"command":"   "}'; denied && ok "잠긴 턴의 빈 명령은 막힘" || bad "빈 명령 통과" "rc=$RC out=$OUT"
+tool g30 Bash '{"cmd":"touch pwn"}'; denied && ok "다른 이름 필드로 온 명령은 막힘" || bad "다른 필드 명령 통과" "rc=$RC out=$OUT"
+OUT=$(printf '%s' '{"hook_event_name":"PreToolUse","session_id":"g30","tool_name":"Bash","tool_input":{"command":"touch pwn"}}' \
+  | "${GATE_ENV[@]}" PYTHONIOENCODING=latin-1 bash "$HOOK" tool 2>/dev/null); RC=$?
+denied && ok "입출력 인코딩이 UTF-8 이 아니어도 막힘" || bad "인코딩이 다르면 통과" "rc=$RC out=$OUT"
+STUB30="$R/stub30"; mkdir -p "$STUB30"; printf '#!/bin/sh\nexit 1\n' > "$STUB30/python3"; chmod +x "$STUB30/python3"
+prompt g30p "새 일 해 줘" "$R/report.jsonl" "PATH=$STUB30:$PATH"
+printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 \
+  && ok "글 훅의 판정 프로그램이 실패하면 글을 막음" || bad "글 훅 판정 프로그램 실패에 통과" "rc=$RC out=$OUT"
+if [ "$(id -u)" != 0 ]; then
+  prompt g30d "새 일 해 줘" "$R/report.jsonl"
+  chmod a-x "$ST"
+  tool g30d Edit
+  chmod u+x "$ST"
+  denied && ok "상태 폴더를 열 수 없으면 막힘" || bad "상태 폴더를 못 여는데 통과" "rc=$RC out=$OUT"
+fi
+jq -e '[.hooks.PreToolUse[].hooks[] | select(.command | test("restate-gate.sh")) | .onFailure] | all(. == "block")' "$PLUGIN/hooks/hooks.json" >/dev/null \
+  && ok "도구 훅은 실패하면 막는다(onFailure block)" || bad "도구 훅에 onFailure block 없음"
+jq -e '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("restate-gate.sh")) | .onFailure] | all(. == "block")' "$PLUGIN/hooks/hooks.json" >/dev/null \
+  && ok "글 훅은 실패하면 막는다(onFailure block)" || bad "글 훅에 onFailure block 없음"
 
 summary

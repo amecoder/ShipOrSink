@@ -20,7 +20,8 @@ Off unless the user turned on the plugin option `restate_gate` (the wrapper chec
 `approval_words` (comma separated) replaces the built-in approval words.
 State lives in ${CLAUDE_PLUGIN_DATA}/restate-gate/<session>.json. Any error is written to
 ${CLAUDE_PLUGIN_DATA}/restate-gate.err and the hook passes (fail-open): a broken gate must not stop
-every session.
+every session. Two errors deny instead (fail-closed), since a locked turn would otherwise open: a state
+file that is there but cannot be read as a JSON object, and an error while judging a tool in a locked turn.
 """
 
 from __future__ import annotations
@@ -29,8 +30,8 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -42,9 +43,32 @@ from restate_runs import (  # noqa: E402
     apply_reads,
     runs_only,
 )
+from restate_state import (  # noqa: E402
+    emit,
+    log_error,
+    session_of,
+    state_path,
+    write_state,
+)
+from restate_shell import (  # noqa: E402
+    arith_test_safe,
+    awk_reads,
+    date_reads,
+    expanded_vars,
+    gh_api_reads,
+    gh_auth_status_reads,
+    git_reads,
+    glob_words,
+    loops_closed,
+    sed_reads,
+    short_flag,
+    sort_reads,
+    search_reads,
+    split_command,
+    xargs_command,
+)
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
-UNSAFE = re.compile(r"[^\w.-]")
 
 NOTIFICATION = "<task-notification>"
 SKIP = "확인 생략"
@@ -72,8 +96,10 @@ EMPHASIS = re.compile(r"[*_]")
 # Lines of the list under the head: blank, indented, numbered or bulleted.
 LIST_ITEM = re.compile(r"^(?:\s*$|\s+\S|\s*(?:\d+[.)]|[-*•])\s)")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
+# ㅇㅇ, dmd (응) and tmddls (승인) are the same words typed with the keyboard left in the other layout.
 APPROVAL = re.compile(
-    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자)"
+    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자"
+    r"|ㅇㅇ+|dmd|tmddls|굿)"
 )
 NEGATION = re.compile(
     r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
@@ -98,9 +124,12 @@ FILLERS = frozenset(
 OPTION_NAME = re.compile(
     r"[A-Za-z]|[0-9]+번?"
 )  # "a", "(b)", "1번", "2)" once punctuation is split off
+# Words naming which numbered item the line answers: "확인 1 맞어", "정할 것 1번 응", "질문 2 추천대로".
+OPTION_LABELS = frozenset({"확인", "질문", "정할", "것"})
 SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both ways
-GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word
-BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·응·맞아·맞어·좋아·추천대로·하자"
+GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word or a GO_LEADS word
+GO_LEADS = frozenset({"이어서", "계속"})
+BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자"
 
 READ_TOOLS = frozenset(
     {
@@ -113,6 +142,7 @@ READ_TOOLS = frozenset(
         "WebFetch",
         "Skill",
         "Agent",
+        "ListAgents",
     }
 )
 READ_TOOL_PREFIXES = ("mcp__context7__",)
@@ -128,7 +158,6 @@ PLAIN_COMMANDS = frozenset(
         "diff",
         "cmp",
         "stat",
-        "date",
         "cd",
         "pwd",
         "echo",
@@ -138,8 +167,17 @@ PLAIN_COMMANDS = frozenset(
         "od",
         "test",
         "[",
+        "readlink",
+        "realpath",
+        "basename",
+        "dirname",
+        "which",
+        "pgrep",
+        "ps",
     }
 )
+# An absolute path into these folders names the same program as its bare name ("/usr/bin/grep").
+SYSTEM_BIN = re.compile(r"/(?:usr/)?bin/([\w.+-]+)")
 # Known tools that only print their version for a lone --version (-V for python).
 VERSION_COMMANDS = frozenset(
     {
@@ -158,49 +196,50 @@ VERSION_COMMANDS = frozenset(
         "ruff",
         "shellcheck",
         "bash",
+        "claude",
     }
 )
-GIT_READ = frozenset(
-    {
-        "status",
-        "log",
-        "diff",
-        "show",
-        "rev-list",
-        "ls-remote",
-        "fetch",
-        "ls-files",
-        "ls-tree",
-        "rev-parse",
-    }
-)
-# Options that only say where the repository is: --git-dir=X, --work-tree X, ...
-GIT_LOCATION = ("--git-dir", "--work-tree")
 # A leading NAME=value. Before a command it reaches that program's environment, so only names that
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*", re.S)
-ENV_FOR_COMMAND = re.compile(
-    r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR|COLUMNS"
-)
+ENV_FOR_COMMAND = re.compile(r"SOS_\w+|CLAUDE_PLUGIN_\w+|LC_\w+|LANG|TZ|NO_COLOR")
 SHELL_ACTS_ON = re.compile(
     r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
     r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL"
+    r"|PWD|OLDPWD|RIPGREP_CONFIG_PATH|PYTEST_\w+|XDG_\w+|NODE_OPTIONS"
+    r"|path|cdpath|fpath|module_path|manpath"  # zsh ties these to PATH, CDPATH, ...
+    r"|FPATH|MODULE_PATH|MANPATH|ZDOTDIR|READNULLCMD|NULLCMD|LESSOPEN|LESSCLOSE|GCONV_PATH"
+    # read by the tools on the pass list once already exported: "UV_INDEX_URL=x; uv run ..." would reach uv
+    r"|UV_\w+|MYPY\w*|AWK\w*|JQ_\w+|\w*_proxy|\w*_PROXY|SSL_\w+|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE"
+    # integer specials: zsh evaluates a value given to them as arithmetic, where NAME[$(cmd)] runs cmd
+    r"|SECONDS|RANDOM|SRANDOM|LINENO|OPTIND|OPTARG|COLUMNS|LINES|SHLVL|TMOUT|KEYTIMEOUT|SAVEHIST|MAILCHECK"
+    r"|LISTMAX|DIRSTACKSIZE|BAUD|ERRNO|TRY_BLOCK_\w+|ZLE_\w+|EPOCH\w*|BASH_\w+"
 )
-AWK_UNSAFE = re.compile(r"system|getline|[>|]")
+# A value with [ or ( can be arithmetic with a subscript or a math function once zsh evaluates it (an integer
+# special such as FUNCNEST or UID, or a typeset -i variable from the user's rc file), so values and loop words
+# with them are refused whatever the name.
+VALUE_UNSAFE = re.compile(r"[\[(]")
+MAX_COMMAND = (
+    16 * 1024
+)  # longer commands are refused in a locked turn: judging them could outrun the hook
+JUDGE_SECONDS = (
+    3.0  # the hook's timeout is 5 s; a judgment still running at 3 s denies instead
+)
+PROMPT_UNJUDGED = "[되짚기 장치] 이 글을 판정하지 못해 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. 다시 보내 줘."
+STATE_WRITE_FAILED = (
+    "[되짚기 장치] 이 글의 잠금 상태를 저장하지 못해 글을 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. "
+    "{folder} 폴더에 쓸 수 있는지 확인한 뒤 다시 보내 줘."
+)
+# A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
+# plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
+ARG_VARS = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*|PWD")
+# "for NAME in WORDS; do COMMAND; done" is split into these segments. while/until run their condition as a
+# command and are not read here.
+LOOP_WORDS = frozenset({"for", "do", "done"})
+LOOP_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # sos scripts that only read: claude-promote.py status | unowned [--strict]
 PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
-GIT_BRANCH_FLAGS = frozenset(
-    {"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"}
-)
-GIT_LIST_ONLY = frozenset(
-    {"stash", "worktree"}
-)  # read only as "<sub> list" (stash also "show")
-GIT_CAT_FILE_FLAGS = frozenset(
-    {"-p", "-t", "-s", "-e"}
-)  # --textconv/--filters run configured drivers
-# Long options that write a file or run a program; git accepts unique prefixes, so match the prefix.
-GIT_UNSAFE_PREFIXES = ("--ou", "--up", "--ex")  # --output · --upload-pack · --exec
 GH_READ = (
     ("pr", "view"),
     ("pr", "list"),
@@ -214,9 +253,6 @@ GH_READ = (
     ("run", "view"),
     ("run", "list"),
 )
-# gh api sends GET unless one of these sets a method or a request body.
-GH_API_WRITE_SHORT = frozenset("XfF")
-GH_API_WRITE_LONG = ("--method", "--field", "--raw-field", "--input")
 FIND_ACTIONS = frozenset(
     {
         "-exec",
@@ -230,28 +266,7 @@ FIND_ACTIONS = frozenset(
         "-fls",
     }
 )
-# xargs options that take a value (GNU and BSD); the value is attached ("-n1") or the next argument ("-n 1").
-XARGS_VALUE_LETTERS = frozenset("nLPsdEIaJRS")
-XARGS_VALUE_LONG = frozenset(
-    {
-        "--max-args",
-        "--max-lines",
-        "--max-procs",
-        "--max-chars",
-        "--arg-file",
-        "--delimiter",
-        "--eof",
-        "--replace",
-        "--process-slot-var",
-    }
-)
-# sed scripts that only print or substitute. A /regex/ address or s/// part cannot hold another command,
-# and the s flags exclude w (write a file) and e (run the pattern space as a command).
-SED_ADDR = r"(?:[0-9$]+|/[^/\n]*/)"
-SED_PRINT = re.compile(rf"{SED_ADDR}(?:,(?:{SED_ADDR}|[0-9$+]+))?p")
-SED_SUB = re.compile(r"s/[^/\n]*/[^/\n]*/[gpI0-9]*")
 TEST_FILE = re.compile(r"(^|/)tests/test-[\w.-]+\.(sh|py)$")
-SAFE_REDIRECT = re.compile(r"\s*(/dev/null|&[12])(?=[\s;|&]|$)")
 
 LOCKED_NOTICE = (
     "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
@@ -272,18 +287,6 @@ DENY_REASON = (
     "우회하지 않는다. 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
     "사용자가 승인하는 말로 답하면 다음 턴에 풀린다. 읽기만 하는 명령이 막힌 것이면 그 사실을 알린다."
 )
-
-
-def data_path(name: str) -> str:
-    """A path under ${CLAUDE_PLUGIN_DATA}, the plugin's own data folder."""
-    root = os.environ.get("CLAUDE_PLUGIN_DATA")
-    if not root:
-        raise RuntimeError("CLAUDE_PLUGIN_DATA is not set")
-    return os.path.join(root, name)
-
-
-def state_path(session: str) -> str:
-    return os.path.join(data_path("restate-gate"), f"{UNSAFE.sub('_', session)}.json")
 
 
 def last_reply(transcript: str) -> str:
@@ -369,13 +372,13 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
     if tokens and tokens[-1] == GO:
         if len(tokens) == 1:
             spans = [*spans, (0, 1)]
-        elif tokens[-2].endswith("대로"):
+        elif tokens[-2].endswith("대로") or tokens[-2] in GO_LEADS:
             spans = [*spans, (len(tokens) - 2, len(tokens))]
     return spans
 
 
 def line_kind(line: str, custom: list[list[str]]) -> str:
-    """ "full" when the line is only approval words, fillers and option names; "part" when it has an
+    """ "full" when the line is only approval words, fillers, option names and their labels; "part" when it has an
     approval word next to other words; "none" when it has none or a negation."""
     if NEGATION.search(line):
         return "none"
@@ -385,9 +388,15 @@ def line_kind(line: str, custom: list[list[str]]) -> str:
         return "none"
     covered = {i for start, end in spans for i in range(start, end)}
     rest = [t for i, t in enumerate(tokens) if i not in covered]
+    if any(t in OPTION_LABELS for t in rest) and not any(
+        OPTION_NAME.fullmatch(t) for t in rest
+    ):
+        return "part"  # a label names a numbered item; "응 질문" alone is not an answer to one
     return (
         "full"
-        if all(t in FILLERS or OPTION_NAME.fullmatch(t) for t in rest)
+        if all(
+            t in FILLERS or t in OPTION_LABELS or OPTION_NAME.fullmatch(t) for t in rest
+        )
         else "part"
     )
 
@@ -422,147 +431,59 @@ def decide(
     return "locked", "no-marker"
 
 
+# Set once run_tool knows the turn is locked, or run_prompt has written the lock: main then denies or blocks
+# on any error that escapes, instead of letting the call through.
+JUDGING = {"tool_locked": False, "prompt_locked": False}
+
+
 def run_prompt(data: dict[str, Any]) -> None:
+    """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
+    leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
+    prompt = str(data.get("prompt") or "")
+    if prompt.lstrip().startswith(NOTIFICATION) or not os.environ.get(
+        "CLAUDE_PLUGIN_DATA"
+    ):
+        return  # a notification is not the user's words; with no data folder nothing is ever locked
+    path = state_path(session_of(data))
+    try:
+        write_state(path, "locked", "new-prompt")
+    except OSError as exc:
+        log_error("prompt", exc)
+        reason = STATE_WRITE_FAILED.format(folder=os.path.dirname(path))
+        emit({"decision": "block", "reason": reason})
+        return
+    JUDGING["prompt_locked"] = True
     custom = custom_words()
-    verdict = decide(
-        str(data.get("prompt") or ""), str(data.get("transcript_path") or ""), custom
-    )
+    try:
+        verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
+    except Exception as exc:  # unjudgeable: the turn stays locked
+        log_error("prompt", exc)
+        verdict = ("locked", "new-prompt")
     if verdict is None:
         return
     state, reason = verdict
-    path = state_path(str(data.get("session_id") or "unknown"))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(
-            {
-                "state": state,
-                "reason": reason,
-                "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            },
-            fh,
-        )
-    os.replace(tmp, path)
+    write_state(path, state, reason)
     if state == "locked":
         words = "·".join(" ".join(w) for w in custom) if custom else BUILTIN_WORDS
         notice = LOCKED_NOTICE.format(why=WHY[reason], words=words)
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": "UserPromptSubmit",
-                        "additionalContext": notice,
-                    }
-                },
-                ensure_ascii=False,
-            )
+        emit(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "UserPromptSubmit",
+                    "additionalContext": notice,
+                }
+            }
         )
 
 
-def split_command(command: str) -> list[str] | None:
-    """Segments between unquoted ; & | and newlines. None when the command can write a file or run other code:
-    a redirect to anything but /dev/null or a file descriptor, $( ), backticks, a here-document, a subshell."""
-    segments: list[str] = []
-    buf: list[str] = []
-    quote = ""
-    i, n = 0, len(command)
-    while i < n:
-        c = command[i]
-        if quote == "'":
-            buf.append(c)
-            quote = "" if c == "'" else quote
-        elif c == "`" or (c == "$" and command[i + 1 : i + 2] == "("):
-            return None
-        elif c == "\\" and i + 1 < n:
-            buf.extend((c, command[i + 1]))
-            i += 1
-        elif quote == '"':
-            buf.append(c)
-            quote = "" if c == '"' else quote
-        elif c in "'\"":
-            quote = c
-            buf.append(c)
-        elif c == "&" and command[i + 1 : i + 2] == ">":
-            pass  # "&>" — the redirect itself is judged on the next character
-        elif c == ">":
-            target = SAFE_REDIRECT.match(command, i + 1)
-            if not target:
-                return None
-            if buf and buf[-1].isdigit() and (len(buf) == 1 or buf[-2].isspace()):
-                buf.pop()  # the file descriptor number glued to the redirect ("2>")
-            buf.append(" ")
-            i = target.end() - 1
-        elif c == "<":
-            if command[i + 1 : i + 2] in ("<", "("):
-                return None
-            buf.append(" ")
-        elif c in "()":
-            return None
-        elif c in ";|&\n":
-            segments.append("".join(buf))
-            buf = []
-        else:
-            buf.append(c)
-        i += 1
-    if quote:
-        return None
-    return [*segments, "".join(buf)]
-
-
-def short_flag(arg: str, letters: str) -> bool:
-    return (
-        arg.startswith("-")
-        and not arg.startswith("--")
-        and any(ch in arg for ch in letters)
+def shell_name_unsafe(name: str) -> bool:
+    """A name a lone assignment or a for loop must not set: one the shell acts on, a plugin folder, or one
+    already exported, since setting it then reaches every later program ("BROWSER=x; gh pr view --web")."""
+    return bool(
+        SHELL_ACTS_ON.fullmatch(name)
+        or PLUGIN_ENV.fullmatch(name)
+        or name in os.environ
     )
-
-
-def git_reads(args: list[str]) -> bool:
-    rest = list(args)
-    while rest and (
-        rest[0] in ("-C", "--no-pager", *GIT_LOCATION)
-        or rest[0].split("=", 1)[0] in GIT_LOCATION
-    ):
-        rest = rest[2:] if rest[0] in ("-C", *GIT_LOCATION) else rest[1:]
-    if not rest:
-        return False
-    sub, opts = rest[0], rest[1:]
-    if any(o.startswith(GIT_UNSAFE_PREFIXES) for o in opts):
-        return False
-    flags = [o for o in opts if o.startswith("-")]
-    if sub == "branch":
-        listing = (
-            "--list" in opts or "-l" in opts
-        )  # then the other words are name patterns
-        return all(o in GIT_BRANCH_FLAGS for o in flags) and (
-            listing or len(flags) == len(opts)
-        )
-    if sub in GIT_LIST_ONLY:
-        reads = ("list", "show") if sub == "stash" else ("list",)
-        return bool(opts) and opts[0] in reads
-    if sub == "cat-file":
-        return (
-            all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
-        )
-    if sub == "remote":
-        return opts == ["-v"] or (opts[:1] == ["get-url"] and len(opts) == 2)
-    if sub == "check-ignore":
-        return "--stdin" not in opts
-    return sub in GIT_READ
-
-
-def awk_reads(args: list[str]) -> bool:
-    """awk with only -F and -v options and a program that cannot run a command or write a file."""
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        arg = args[i]
-        if arg in ("-F", "-v"):
-            i += 2
-        elif arg.startswith(("-F", "-v")):
-            i += 1
-        else:
-            return False  # -f runs a program file, -i inplace edits, the rest is not needed to read
-    return i < len(args) and not AWK_UNSAFE.search(args[i])
 
 
 def assignments_read(argv: list[str], moved: bool = False) -> bool:
@@ -570,82 +491,91 @@ def assignments_read(argv: list[str], moved: bool = False) -> bool:
     names: list[str] = []
     rest = list(argv)
     while rest and (match := ASSIGNMENT.fullmatch(rest[0])):
-        names = [*names, match.group(1)]
+        if VALUE_UNSAFE.search(rest[0].split("=", 1)[1]):
+            return False
+        names.append(match.group(1))
         rest = rest[1:]
-    if not rest:
-        return not any(SHELL_ACTS_ON.fullmatch(name) for name in names)
-    plugin_env = any(PLUGIN_ENV.fullmatch(name) for name in names)
+    if not rest:  # a plugin folder set here would reach every later $SOS_ROOT
+        return not any(shell_name_unsafe(name) for name in names)
+    # SOS_PROMOTE_REPO only names which repo claude-promote.py reads; other plugin names move folders
+    plugin_env = any(
+        PLUGIN_ENV.fullmatch(name) and name != "SOS_PROMOTE_REPO" for name in names
+    )
     return all(ENV_FOR_COMMAND.fullmatch(name) for name in names) and reads_only(
         rest, moved, plugin_env
     )
 
 
-def gh_api_reads(args: list[str]) -> bool:
-    for arg in args:
-        if arg.startswith("--"):
-            if arg.startswith(GH_API_WRITE_LONG):
-                return False
-        elif arg.startswith("-") and arg[1:2] in GH_API_WRITE_SHORT:
-            return False
-    return True
+def program_of(argv: list[str]) -> str:
+    """The program a segment runs: after NAME=value words and a loop's "do", without /usr/bin/."""
+    rest = list(argv)
+    while rest and (ASSIGNMENT.fullmatch(rest[0]) or rest[0] == "do"):
+        rest = rest[1:]
+    if not rest:
+        return ""
+    system = SYSTEM_BIN.fullmatch(rest[0])
+    return system.group(1) if system else rest[0]
 
 
-def sed_reads(args: list[str]) -> bool:
-    """sed -n with a print script, or sed with one substitution, then file names only."""
-    if args[:1] == ["-n"]:
-        script, files = args[1:2], args[2:]
-        ok = bool(script) and bool(SED_PRINT.fullmatch(script[0]))
-    else:
-        script, files = args[:1], args[1:]
-        ok = bool(script) and bool(SED_SUB.fullmatch(script[0]))
-    return ok and not any(a.startswith("-") for a in files)
+def vars_safe(segment: str, argv: list[str]) -> bool:
+    """Variables reach only plain commands, a loop's word list, or are plugin folders and $PWD. test and [
+    are judged like the other programs: "v=-v; test $v 'a[$(cmd)]'" hides -v otherwise."""
+    program = program_of(argv)
+    if not program or program == "for":
+        return True
+    if program in PLAIN_COMMANDS and program not in ("test", "["):
+        return True
+    if glob_words(segment):
+        return False  # "find . *" gets a file named -delete as an option
+    # quoted, so a folder name with a blank stays one word
+    return all(
+        quoted and ARG_VARS.fullmatch(name) for name, quoted in expanded_vars(segment)
+    )
 
 
-def xargs_command(args: list[str]) -> list[str] | None:
-    """The command xargs would run, after its options. None when an option is missing its value."""
-    i = 0
-    while i < len(args) and args[i].startswith("-") and args[i] != "-":
-        arg = args[i]
-        i += 1
-        if arg == "--":
-            break
-        if arg.startswith("--"):
-            if "=" not in arg and arg in XARGS_VALUE_LONG:
-                if i >= len(args):
-                    return None
-                i += 1
-            continue
-        for pos, letter in enumerate(arg[1:], start=1):
-            if letter in XARGS_VALUE_LETTERS:
-                if pos == len(arg) - 1:  # value is the next argument
-                    if i >= len(args):
-                        return None
-                    i += 1
-                break
-    return args[i:]
+def loop_part_reads(argv: list[str], moved: bool, plugin_env: bool) -> bool:
+    """One segment of "for NAME in WORDS; do COMMAND; done". The head sets only a shell variable, so a name
+    the shell acts on (PATH, IFS, ...) is refused; the body is judged like any other command."""
+    cmd, args = argv[0], argv[1:]
+    if cmd == "for":
+        # PLUGIN_ENV: SOS_ROOT=/x mypy is refused, so is the loop form
+        return (
+            len(args) >= 2
+            and args[1] == "in"
+            and bool(LOOP_NAME.fullmatch(args[0]))
+            and not shell_name_unsafe(args[0])
+            and not any(VALUE_UNSAFE.search(word) for word in args[2:])
+        )
+    if cmd == "do":
+        return not args or reads_only(args, moved, plugin_env)
+    return not args  # "done"
 
 
 def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -> bool:
     """True when this one command is on the pass list. moved and plugin_env go to runs_only."""
     cmd, args = argv[0], argv[1:]
+    if system := SYSTEM_BIN.fullmatch(cmd):
+        return reads_only([system.group(1), *args], moved, plugin_env)
     if ASSIGNMENT.fullmatch(cmd):
         return assignments_read(argv, moved)
+    if cmd in LOOP_WORDS:
+        return loop_part_reads(argv, moved, plugin_env)
+    if cmd in ("test", "[") and (
+        any(a in ("-v", "-R") for a in args) or not arith_test_safe(args)
+    ):
+        return False  # bash evaluates an array subscript there: -v 'x[$(cmd)]' runs cmd
     if cmd in PLAIN_COMMANDS:
         return True
     if cmd in VERSION_COMMANDS and (
         args == ["--version"] or (args == ["-V"] and cmd.startswith("python"))
     ):
         return True
-    if cmd == "rg":
-        return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
-    if cmd == "fd":
-        return not any(a.startswith("--exec") or short_flag(a, "xX") for a in args)
+    if cmd in ("rg", "fd", "uniq"):
+        return search_reads(cmd, args)
     if cmd == "sort":
-        return not any(a.startswith("--output") or short_flag(a, "o") for a in args)
-    if cmd == "uniq":
-        return all(
-            a.startswith("-") for a in args
-        )  # a second file name would be written
+        return sort_reads(args)
+    if cmd == "date":
+        return date_reads(args)
     if cmd == "sed":
         return sed_reads(args)
     if cmd == "awk":
@@ -663,17 +593,30 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return git_reads(args)
     if cmd == "gh":
         if args[:2] == ["auth", "status"]:
-            return not any(a in ("-t", "--show-token") for a in args[2:])
+            return gh_auth_status_reads(args[2:])
         if args[:1] == ["api"]:
             return gh_api_reads(args[1:])
+        if any(a.split("=", 1)[0] == "--web" or short_flag(a, "w") for a in args):
+            return (
+                False  # --web starts $BROWSER, which a lone assignment may have changed
+            )
         return tuple(args[:2]) in GH_READ or (len(args) >= 2 and args[0] == "search")
     if cmd == "xargs":
         inner = xargs_command(args)
+        # no command means echo; otherwise only a plain command, since input lines become its arguments
         return inner is not None and (
-            not inner or reads_only(inner, moved, plugin_env)
-        )  # no command means echo
+            not inner
+            or (
+                program_of(inner) in PLAIN_COMMANDS
+                and reads_only(inner, moved, plugin_env)
+            )
+        )
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
-        return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
+        return (
+            not plugin_env
+            and args[1:2] in (["status"], ["unowned"])
+            and args[2:] in ([], ["--strict"])
+        )
     if cmd == "bash" and args[:1] and APPLY_SCRIPT.search(args[0]):
         return apply_reads(args[1:])
     if runs_only(argv, moved, plugin_env):
@@ -701,8 +644,10 @@ def blocked_part(command: str) -> str | None:
             return f"해석할 수 없는 셸 명령 `{segment.strip()[:80]}`"
     # any word naming cd/pushd/popd counts, even after NAME=value: relative paths then mean another folder
     moved = any(DIR_CHANGE.intersection(argv) for _, argv in parsed)
+    if not loops_closed([argv for _, argv in parsed]):
+        return "for 반복문 모양이 아닌 셸 명령(for … in …; do …; done)"
     for segment, argv in parsed:
-        if argv and not reads_only(argv, moved):
+        if argv and not (vars_safe(segment, argv) and reads_only(argv, moved)):
             return f"셸 명령 `{segment.strip()[:80]}`"
     return None
 
@@ -711,8 +656,17 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
     """What to name in the deny reason, or None when the tool may run in a locked turn."""
     if tool in READ_TOOLS or tool.startswith(READ_TOOL_PREFIXES):
         return None
-    if tool in ("Bash", "PowerShell"):
-        return blocked_part(str(tool_input.get("command") or ""))
+    if tool == "Bash":
+        command = tool_input.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return "명령을 읽을 수 없는 셸 호출"
+        if len(command) > MAX_COMMAND:
+            return f"{MAX_COMMAND} 글자를 넘는 셸 명령"
+        return blocked_part(command)
+    if (
+        tool == "PowerShell"
+    ):  # its quoting and comments (<# #>) are not the shell's this reader knows
+        return "PowerShell 명령(잠긴 턴에는 읽기인지 판정하지 않는다)"
     return f"{tool} 도구"
 
 
@@ -738,62 +692,92 @@ def stealth_running(cwd: Any, session: str) -> bool:
     )
 
 
+def judge_timeout(signum: int, frame: object) -> None:
+    raise TimeoutError(f"judging took over {JUDGE_SECONDS} s")
+
+
 def run_tool(data: dict[str, Any]) -> None:
-    path = state_path(str(data.get("session_id") or "unknown"))
-    if not os.path.isfile(path):
+    path = state_path(session_of(data))
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return  # a new session: no turn has been locked yet
+    except OSError as exc:  # the folder cannot be read: the turn may be locked
+        log_error("tool", exc)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        locked = not isinstance(saved, dict) or saved.get("state") != "unlocked"
+    except Exception as exc:  # a folder, a broken file or an unreadable one in its place: deny (fail-closed)
+        log_error("tool", exc)
+        locked = True
+    if not locked:
         return
-    with open(path, encoding="utf-8") as fh:
-        if json.load(fh).get("state") != "locked":
-            return
-    if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
-        return
-    cwd = data.get("cwd")
-    if isinstance(cwd, str) and os.path.isdir(cwd):
-        os.chdir(
-            cwd
-        )  # relative paths in the command are resolved where the shell runs it
-    tool_input = data.get("tool_input")
-    what = blocked(
-        str(data.get("tool_name") or ""),
-        tool_input if isinstance(tool_input, dict) else {},
-    )
+    JUDGING["tool_locked"] = True
+    timer = hasattr(signal, "setitimer")  # not on Windows
+    try:
+        if timer:
+            signal.signal(signal.SIGALRM, judge_timeout)
+            signal.setitimer(signal.ITIMER_REAL, JUDGE_SECONDS)
+        try:
+            if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
+                return  # an approved stealth run drives this session (D8)
+        except TimeoutError:
+            raise
+        # unknown stealth state: keep the lock and judge (fail-closed)
+        except Exception as exc:
+            log_error("tool", exc)
+        cwd = data.get("cwd")
+        if isinstance(cwd, str) and os.path.isdir(cwd):
+            # relative paths in the command are resolved where the shell runs it
+            os.chdir(cwd)
+        tool_input = data.get("tool_input")
+        what = blocked(
+            str(data.get("tool_name") or ""),
+            tool_input if isinstance(tool_input, dict) else {},
+        )
+    except Exception as exc:  # locked and unjudgeable: deny (fail-closed), and leave the cause in the log
+        log_error("tool", exc)
+        what = "판정하다 오류가 났거나 시간이 넘친 도구 호출"
+    finally:
+        if timer:
+            signal.setitimer(signal.ITIMER_REAL, 0)
     if what is None:
         return
-    print(
-        json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": DENY_REASON.format(what=what),
-                }
-            },
-            ensure_ascii=False,
-        )
+    emit_deny(what)
+
+
+def emit_deny(what: str) -> None:
+    # a lone surrogate quoted from the command is not valid in JSON: replace it, or the deny may not be read
+    what = what.encode("utf-8", "replace").decode("utf-8")
+    emit(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": DENY_REASON.format(what=what),
+            }
+        }
     )
-
-
-def log_error(mode: str, exc: Exception) -> None:
-    try:
-        err = data_path("restate-gate.err")
-        os.makedirs(os.path.dirname(err) or ".", exist_ok=True)
-        with open(err, "a", encoding="utf-8") as fh:
-            fh.write(
-                f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {mode or '?'}: {type(exc).__name__}: {exc}\n"
-            )
-    except Exception:  # nowhere to write: stay silent, the hook still passes
-        pass
 
 
 def main() -> None:
+    """Errors pass (fail-open) except where a locked turn would open: a tool call already known to be locked
+    is denied, and a prompt whose lock was not written yet is blocked, so the last approval cannot carry over."""
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
-        data = json.loads(sys.stdin.read())
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         if not isinstance(data, dict):
             raise ValueError("hook input is not a JSON object")
         {"prompt": run_prompt, "tool": run_tool}[mode](data)
-    except Exception as exc:  # fail-open: record the cause, never block
+    except Exception as exc:
+        if hasattr(signal, "setitimer"):
+            signal.setitimer(signal.ITIMER_REAL, 0)
         log_error(mode, exc)
+        if mode == "tool" and JUDGING["tool_locked"]:
+            emit_deny("판정하다 오류가 난 도구 호출")
+        elif mode == "prompt" and not JUDGING["prompt_locked"]:
+            emit({"decision": "block", "reason": PROMPT_UNJUDGED})
 
 
 main()
