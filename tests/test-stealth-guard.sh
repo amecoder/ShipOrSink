@@ -96,7 +96,9 @@ done
 # review round 2 of PR 4b: quoted words, paths, options between group and subcommand, subcommand position
 for c in "git push '--force'" "git 'push' origin 'main'" 'npm "publish"' "/usr/bin/git push -f" "./node_modules/.bin/vercel --prod" \
          "gh release -R o/r create v1" "gh pr -R o/r merge 7" "gh workflow --repo=o/r run deploy.yml" "docker compose push" \
-         "docker buildx build --push=true -t img ." "yarn npm publish" "npm --prefix pkg publish"; do
+         "docker buildx build --push=true -t img ." "yarn npm publish" "npm --prefix pkg publish" \
+         "docker compose -f compose.prod.yml push" "podman compose -p app push" "cargo +nightly publish" \
+         "yarn workspace pkg publish" "yarn workspace pkg npm publish"; do
   bash_guard "$R" "$c"
   expect "deploy blocked: $c" 2 "$GRC"
 done

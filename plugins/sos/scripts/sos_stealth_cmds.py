@@ -142,7 +142,24 @@ VALUE_OPTS = {
     "pnpm": {"--filter", "-F", "-C", "--dir"},
     "yarn": {"--cwd"},
     "bun": {"--cwd"},
-    "docker": {"--context", "-c", "-H", "--host", "--config", "--log-level", "-l"},
+    "docker": {
+        "--context",
+        "-c",
+        "-H",
+        "--host",
+        "--config",
+        "--log-level",
+        "-l",
+        "-f",
+        "--file",
+        "-p",
+        "--project-name",
+        "--env-file",
+        "--profile",
+        "--project-directory",
+        "--ansi",
+        "--progress",
+    },
     "podman": {
         "--context",
         "-c",
@@ -152,6 +169,15 @@ VALUE_OPTS = {
         "--log-level",
         "-l",
         "--connection",
+        "-f",
+        "--file",
+        "-p",
+        "--project-name",
+        "--env-file",
+        "--profile",
+        "--project-directory",
+        "--ansi",
+        "--progress",
     },
     "buildah": {"--root", "--runroot", "--storage-driver"},
     "gh": {"-R", "--repo"},
@@ -201,7 +227,9 @@ def positionals(name: str, args: list[str]) -> list[str]:
         if a in value_opts:
             k += 2
             continue
-        if not a.startswith("-") or a == "-":
+        if name == "cargo" and a.startswith("+") and not out:
+            pass  # rustup toolchain: `cargo +nightly publish`
+        elif not a.startswith("-") or a == "-":
             out.append(a)
         k += 1
     return out
@@ -356,6 +384,8 @@ def problem(argv: list[str], cwd: Path, state: dict[str, Any], ctx: Any) -> str 
     if name == "vercel" and any(a in ("--prod", "--production") for a in args):
         return "vercel --prod"
     pos = positionals(name, args)
+    if name == "yarn" and pos[:1] == ["workspace"]:
+        pos = pos[2:]  # `yarn workspace <pkg> publish`
     pushes = any(a in ("--push", "--push=true") or "type=registry" in a for a in args)
     if name in ("docker", "podman") and pos[:1] == ["buildx"] and pushes:
         return "이미지 push"
