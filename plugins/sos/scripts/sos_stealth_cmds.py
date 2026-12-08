@@ -12,6 +12,7 @@ from __future__ import annotations
 # Limits: a command built at run time (`$CMD push`), or a program that writes
 # by itself (`python3 -c ...`), is not read as a deploy.
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -338,6 +339,14 @@ def gh_problem(args: list[str], state: dict[str, Any]) -> str | None:
     return None
 
 
+def wait_ci_on() -> bool:
+    """Plugin option stealth_wait_ci. Read here, in the hook process: Claude Code
+    exports options to hooks only, so a script run from Bash cannot be trusted
+    with it (the run could set the variable itself)."""
+    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_STEALTH_WAIT_CI", "")
+    return raw.strip().lower() in ("true", "1", "yes", "on")
+
+
 def merge_problem(args: list[str], state: dict[str, Any]) -> str | None:
     """A PR merge passes only as `gh pr merge N --match-head-commit <head>` after merge-ok."""
     pr, head = "", ""
@@ -349,6 +358,11 @@ def merge_problem(args: list[str], state: dict[str, Any]) -> str | None:
         elif not pr and re.fullmatch(r"\d+|https?://\S+/pull/\d+", a):
             pr = a.rsplit("/", 1)[-1]
     if pr and head and (state.get("merge_ok") or {}).get(pr) == head:
+        if (state.get("merge_no_ci") or {}).get(pr) == head and not wait_ci_on():
+            return (
+                "CI 검사가 없는 PR 머지(플러그인 설정 stealth_wait_ci 가 꺼져 있어서 "
+                "CI 를 통과한 PR 만 머지한다)"
+            )
         return None
     return (
         "머지 관문을 통과하지 않은 PR 머지(`sos_stealth.py merge-ok --pr N` 이 낸 "

@@ -56,6 +56,12 @@
       "title": "스텔스 배포 차단 추가 패턴",
       "description": "스텔스(/sos:cycle --stealth) 중 더 막을 명령의 정규식. 쉼표나 줄바꿈으로 나눈다. 예: scripts/release\\.sh, ^make deploy. 내장 목록(태그·강제·기본 브랜치 푸시, 릴리스, 패키지·이미지 배포, kubectl·helm·terraform 등)은 늘 막는다.",
       "default": ""
+    },
+    "stealth_wait_ci": {
+      "type": "boolean",
+      "title": "스텔스 머지 관문의 CI 기다리기",
+      "description": "켜면 스텔스(/sos:cycle --stealth) 머지 관문이 PR 의 CI 검사가 끝날 때까지 기다리고(한 번에 기본 420초, done.sh 가 쓰고 남은 Bash 600초 안에서, 직접 정하려면 SOS_STEALTH_CI_TIMEOUT), 켜진 워크플로가 하나도 없어 검사가 없는 PR(CI 를 꺼 둔 저장소)도 머지를 허락한다. done.sh exit 0 과 리뷰 [필수] 0건은 그대로 본다. 기본 꺼짐: CI 가 지금 모두 통과해야 한다.",
+      "default": false
     }
   }
 }

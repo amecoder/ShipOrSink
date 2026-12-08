@@ -70,7 +70,7 @@ grep -q '"240"' "$DEBATE" && ok "default timeout 240 s (inside the 600 s Bash ca
 
 echo "R2 merge gate records the head only when every check passes"
 R="$(approved_repo)"; G="$(tmpd)"; SHA="$(git -C "$R" rev-parse HEAD)"
-stub "$G" gh "case \"\$*\" in *'pr checks'*) exit \"\${CHECKS_RC:-0}\";; *'pr view'*) echo \"\${PR_HEAD:-\$(git rev-parse HEAD)}\";; esac"
+stub "$G" gh "case \"\$*\" in *'pr checks'*) echo \"\$*\" >> \"\${CHECKS_LOG:-/dev/null}\"; [ -n \"\${HEAD_AFTER:-}\" ] && echo \"\$HEAD_AFTER\" > \"\$CHECKS_LOG.head\"; [ -n \"\${CHECKS_SLEEP:-}\" ] && sleep \"\$CHECKS_SLEEP\"; exit \"\${CHECKS_RC:-0}\";; *statusCheckRollup*) [ \"\${ROLLUP:-1}\" = fail ] && exit 1; echo \"\${ROLLUP:-1}\";; *actions/workflows*) [ \"\${ACTIVE_WF:-0}\" = fail ] && exit 1; echo \"\${ACTIVE_WF:-0}\";; *'pr view'*) cat \"\${CHECKS_LOG:-/dev/null}.head\" 2>/dev/null || echo \"\${PR_HEAD:-\$(git rev-parse HEAD)}\";; esac"
 gate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1); }
 RV="$(python3 "$CLI" --cwd "$R" review-path --pr 7)"; RV9="$(python3 "$CLI" --cwd "$R" review-path --pr 9)"
 case "$RV" in "$R"/.git/*) ok "review path is inside .git, outside the worktree";; *) bad "review path: $RV";; esac
@@ -133,6 +133,82 @@ OUT="$(env PR_HEAD=ffff bash -c "cd '$R' && PATH='$G:$PATH' python3 '$CLI' merge
 expect "PR head differing from the checked HEAD refuses" 1 "$RC"
 printf '%s' "$OUT" | grep -q '머리' && ok "the refusal names the head mismatch" || bad "message: $OUT"
 
+echo "R2b no checks, --wait, and the hook's stealth_wait_ci"
+RV11="$(python3 "$CLI" --cwd "$R" review-path --pr 11)"; printf '[필수] 0건\n' > "$RV11"
+CLOG="$(tmpd)/checks.log"; : > "$CLOG"
+wgate() { env "$@" bash -c "cd '$R' && PATH='$G:$PATH' CHECKS_LOG='$CLOG' python3 '$CLI' merge-ok --pr 11 \${WAIT:+--wait}" 2>&1; }
+mguard() { python3 -c 'import json,sys; print(json.dumps({"session_id":"s1","cwd":sys.argv[1],"tool_name":"Bash","tool_input":{"command":sys.argv[2]}}))' "$R" "gh pr merge 11 --squash --match-head-commit $SHA" | env "$@" python3 "$GUARD" >/dev/null 2>&1; GRC=$?; }
+OUT="$(wgate ROLLUP=0 ACTIVE_WF=0 CHECKS_RC=1)"; RC=$?
+expect "no checks and no active workflow: the gate records a pass" 0 "$RC"
+printf '%s' "$OUT" | grep -q 'stealth_wait_ci' && ok "says the merge needs stealth_wait_ci" || bad "message: $OUT"
+[ ! -s "$CLOG" ] && ok "no checks: gh pr checks is not called" || bad "called: $(cat "$CLOG")"
+python3 "$CLI" --cwd "$R" status | grep -q '"merge_no_ci": {"11"' && ok "recorded as merge_no_ci" || bad "not recorded as no-CI"
+mguard
+expect "hook: option unset blocks a merge without checks" 2 "$GRC"
+mguard CLAUDE_PLUGIN_OPTION_STEALTH_WAIT_CI=false
+expect "hook: option false blocks it" 2 "$GRC"
+mguard CLAUDE_PLUGIN_OPTION_STEALTH_WAIT_CI=" True "
+expect "hook: option true allows it" 0 "$GRC"
+OUT="$(wgate CLAUDE_PLUGIN_OPTION_STEALTH_WAIT_CI=true ROLLUP=0 ACTIVE_WF=0 DONE_RC=1)"; RC=$?
+expect "no checks: done.sh failing still refuses" 1 "$RC"
+OUT="$(wgate ROLLUP=0 ACTIVE_WF=2)"; RC=$?
+expect "no checks yet but active workflows: refuses (checks not attached yet)" 1 "$RC"
+printf '%s' "$OUT" | grep -q '워크플로가 2개' && ok "names the active workflows" || bad "message: $OUT"
+OUT="$(wgate ROLLUP=0 ACTIVE_WF=fail)"; RC=$?
+expect "unreadable workflow list refuses" 1 "$RC"
+OUT="$(wgate ROLLUP=fail)"; RC=$?
+expect "unreadable check list refuses" 1 "$RC"
+OUT="$(wgate ROLLUP=junk)"; RC=$?
+expect "a non-number check count refuses" 1 "$RC"
+J="$(cd "$PLUGIN/scripts" && python3 -c 'import sos_stealth_merge as m; print(m.ROLLUP_JQ)')"
+echo '{"statusCheckRollup":null}' | jq -e "$J" >/dev/null 2>&1 && bad "null rollup reads as a count" || ok "null rollup fails the jq query"
+echo '{}' | jq -e "$J" >/dev/null 2>&1 && bad "missing rollup reads as a count" || ok "missing rollup fails the jq query"
+[ "$(echo '{"statusCheckRollup":[1,2]}' | jq "$J")" = 2 ] && ok "a check list reads as its length" || bad "jq length"
+W="$(cd "$PLUGIN/scripts" && python3 -c 'import sos_stealth_merge as m; print(m.ACTIVE_WF_JQ)')"
+[ "$(echo '{"workflows":[{"state":"active"},{"state":"disabled_manually"},{"state":"active"}]}' | jq "$W")" = 2 ] && ok "only active workflows count" || bad "active workflow count"
+[ "$(echo '{"workflows":[]}' | jq "$W")" = 0 ] && ok "no workflow reads as 0" || bad "empty workflow list"
+echo '{"workflows":null}' | jq -e "$W" >/dev/null 2>&1 && bad "null workflow list reads as a count" || ok "null workflow list fails the jq query"
+: > "$CLOG"
+OUT="$(wgate WAIT=1 ROLLUP=3 CHECKS_RC=0)"; RC=$?
+expect "--wait: checks that pass after waiting pass" 0 "$RC"
+grep -q -- '--watch' "$CLOG" && ok "--wait uses gh pr checks --watch" || bad "no --watch: $(cat "$CLOG")"
+python3 "$CLI" --cwd "$R" status | grep -q '"merge_no_ci": {}' && ok "a pass with checks clears merge_no_ci" || bad "merge_no_ci kept"
+mguard
+expect "hook: a PR whose checks passed merges with the option off" 0 "$GRC"
+: > "$CLOG"
+OUT="$(wgate ROLLUP=3 CHECKS_RC=0)"; RC=$?
+expect "without --wait: checks pass" 0 "$RC"
+grep -q -- '--watch' "$CLOG" && bad "waited without --wait" || ok "without --wait it does not wait"
+OUT="$(wgate WAIT=1 ROLLUP=3 CHECKS_RC=1)"; RC=$?
+expect "--wait: a failing check still refuses" 1 "$RC"
+OUT="$(wgate WAIT=1 ROLLUP=3 CHECKS_RC=0 HEAD_AFTER=ffff)"; RC=$?; rm -f "$CLOG.head"
+expect "--wait: a PR head that moved while waiting refuses" 1 "$RC"
+printf '%s' "$OUT" | grep -q '머리(ffff)' && ok "names the moved head" || bad "message: $OUT"
+: > "$CLOG"
+OUT="$(wgate WAIT=1 ROLLUP=3 CHECKS_RC=0 DONE_RC=1)"; RC=$?
+expect "--wait: another gate failing refuses" 1 "$RC"
+[ ! -s "$CLOG" ] && ok "--wait does not wait when another gate already failed" || bad "waited anyway"
+START=$SECONDS
+OUT="$(wgate WAIT=1 SOS_STEALTH_CI_TIMEOUT=5 ROLLUP=3 CHECKS_SLEEP=60 CHECKS_RC=0)"; RC=$?
+expect "--wait: checks still running at the limit refuse" 1 "$RC"
+[ $((SECONDS - START)) -lt 55 ] && ok "stops waiting at SOS_STEALTH_CI_TIMEOUT (at least 30 s)" || bad "took $((SECONDS - START))s"
+printf '%s' "$OUT" | grep -q '30초 안에 끝나지 않았어. 같은 턴에서 다시 돌려' && ok "the timeout tells the run to go again" || bad "message: $OUT"
+T="$(cd "$PLUGIN/scripts" && env -u SOS_STEALTH_CI_TIMEOUT python3 -c 'import sos_stealth_merge as m; print(m.ci_timeout(0), m.ci_timeout(400), m.ci_timeout(560))')"
+[ "$T" = "420 170 30" ] && ok "CI wait fits the Bash budget left after done.sh" || bad "ci_timeout: $T"
+T="$(cd "$PLUGIN/scripts" && SOS_STEALTH_CI_TIMEOUT=900 python3 -c 'import sos_stealth_merge as m; print(m.ci_timeout(400))')"
+[ "$T" = 900 ] && ok "an explicit SOS_STEALTH_CI_TIMEOUT wins" || bad "explicit timeout: $T"
+for v in '' ' ' bad; do
+  T="$(cd "$PLUGIN/scripts" && SOS_STEALTH_CI_TIMEOUT="$v" python3 -c 'import sos_stealth_merge as m; print(m.ci_timeout(400))')"
+  [ "$T" = 170 ] && ok "SOS_STEALTH_CI_TIMEOUT='$v' falls back to the budget" || bad "fallback for '$v': $T"
+done
+T="$(cd "$PLUGIN/scripts" && SOS_STEALTH_CI_TIMEOUT=5 python3 -c 'import sos_stealth_merge as m; print(m.ci_timeout(0))')"
+[ "$T" = 30 ] && ok "an explicit value below 30 s becomes 30" || bad "floor: $T"
+python3 - "$PLUGIN/.claude-plugin/plugin.json" <<'PYEOF' && ok "plugin.json offers stealth_wait_ci, default false" || bad "plugin.json lacks stealth_wait_ci"
+import json, sys
+o = json.load(open(sys.argv[1]))["userConfig"]["stealth_wait_ci"]
+sys.exit(0 if o["type"] == "boolean" and o["default"] is False else 1)
+PYEOF
+
 echo "R3 gh pr merge only with the recorded head"
 bguard() { python3 -c 'import json,sys; print(json.dumps({"session_id":"s1","cwd":sys.argv[1],"tool_name":"Bash","tool_input":{"command":sys.argv[2]}}))' "$1" "$2" | python3 "$GUARD" 2>/dev/null; GRC=$?; }
 bguard "$R" "gh pr merge 7 --squash --match-head-commit $SHA"
@@ -153,7 +229,7 @@ echo "R4 procedure text"
 CY="$PLUGIN/skills/cycle/SKILL.md"; DL="$PLUGIN/references/done-loop.md"
 for w in -- '--stealth' 'sos_stealth.py start' 'sos_stealth.py freeze' 'merge-ok' 'sos-debate.py' 'DECISIONS.md' \
          'STEALTH-REPORT.md' '이어서 진행' '--draft' '--match-head-commit' '재시도' \
-         'review-path' '[필수] N건' 'git pull' 'TEST-LEDGER 기록 단계는 건너뛴다' '커밋하지 않고'; do
+         'review-path' '[필수] N건' 'git pull' 'stealth_wait_ci' 'TEST-LEDGER 기록 단계는 건너뛴다' '커밋하지 않고'; do
   [ "$w" = -- ] && continue
   grep -qF -- "$w" "$CY" && ok "cycle mentions $w" || bad "cycle lacks $w"
 done

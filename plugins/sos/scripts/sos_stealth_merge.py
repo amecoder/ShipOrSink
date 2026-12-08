@@ -6,7 +6,10 @@ from __future__ import annotations
 # - the worktree is clean (what was checked is what the PR holds),
 # - done.sh equals done.sh.approved (and done.sh.frozen when it exists),
 # - done.sh exits 0 (SOS_STEALTH_DONE_TIMEOUT seconds, default 540),
-# - `gh pr checks N` passes and the PR head is that HEAD,
+# - `gh pr checks N` passes (--wait: wait for them), or the PR has no checks
+#   while the repository has no active workflow: recorded as merge_no_ci, and
+#   the hook lets such a merge through only with option stealth_wait_ci,
+# - the PR head is that HEAD,
 # - the saved review has no [필수] finding and ends its count with a
 #   「[필수] 0건」 line (a review without the count line is no review).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
@@ -20,6 +23,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -72,7 +76,89 @@ def done_timeout() -> int:
         return 540
 
 
-def run(argv: list[str], cwd: Path, limit: int) -> tuple[int, str]:
+# The model runs merge-ok in the foreground under the Bash tool's 600 s cap.
+BASH_BUDGET = 570
+
+
+def ci_timeout(spent: float) -> int:
+    """Seconds to wait for CI: SOS_STEALTH_CI_TIMEOUT when set, else 420 s cut to
+    what is left of the Bash budget after done.sh (spent seconds); at least 30."""
+    raw = os.environ.get("SOS_STEALTH_CI_TIMEOUT", "")
+    try:
+        if raw.strip():
+            return max(30, int(raw))
+    except ValueError:
+        pass
+    return max(30, min(420, int(BASH_BUDGET - spent)))
+
+
+# null or a missing field must fail, not read as 0 checks (`null | length` is 0).
+ROLLUP_JQ = (
+    'if (.statusCheckRollup | type) == "array" '
+    'then (.statusCheckRollup | length) else error("no check list") end'
+)
+ACTIVE_WF_JQ = '[.workflows[] | select(.state == "active")] | length'
+
+
+def gh_count(argv: list[str], root: Path) -> int | None:
+    """A count printed by a gh --jq query; None when gh fails or prints no number."""
+    rc, out = run(argv, root, 60, merge_err=False)
+    text = out.strip()
+    return int(text) if rc == 0 and text.isdigit() else None
+
+
+def ci_problem(
+    root: Path, pr: int, wait: bool, spent: float = 0.0
+) -> tuple[str | None, bool]:
+    """(why the PR's CI does not allow the merge or None, the PR has no checks).
+
+    No checks counts only when the repository has no active GitHub Actions
+    workflow: right after a push the checks may not be attached yet. Only Actions
+    is asked, so a repo whose CI is an outside app (commit statuses) can read as
+    no CI right after a push; the option stays off by default for that reason.
+    Whether a PR without checks may merge is the hook's call (option
+    stealth_wait_ci), not this script's: the option reaches hooks only, and an
+    env var given here could be forged.
+    """
+    view = ["gh", "pr", "view", str(pr), "--json", "statusCheckRollup", "--jq"]
+    count = gh_count([*view, ROLLUP_JQ], root)
+    if count is None:
+        return f"PR {pr} 의 검사 목록을 읽지 못했어.", False
+    if count == 0:
+        wf = ["gh", "api", "repos/{owner}/{repo}/actions/workflows?per_page=100"]
+        active = gh_count([*wf, "--jq", ACTIVE_WF_JQ], root)
+        if active is None:
+            return "저장소의 워크플로 목록을 읽지 못했어.", False
+        if active:
+            return (
+                f"PR {pr} 에 아직 검사가 없는데 켜진 워크플로가 {active}개야. "
+                "CI 가 붙기 전일 수 있으니 잠시 뒤 다시 돌려.",
+                False,
+            )
+        return None, True
+    limit = ci_timeout(spent) if wait else 120
+    argv = ["gh", "pr", "checks", str(pr)]
+    if wait:
+        argv += ["--watch", "--interval", "30"]
+    rc, out = run(argv, root, limit)
+    if wait and rc == -1 and out.endswith("끝나지 않았어"):
+        return (
+            f"PR {pr} 의 CI 가 {limit}초 안에 끝나지 않았어. 같은 턴에서 다시 돌려.",
+            False,
+        )
+    if rc != 0:
+        tail = out.strip().splitlines()[-1:] or [""]
+        return (
+            f"PR {pr} 의 CI 가 모두 통과하지 않았어(`{' '.join(argv[:4])}` "
+            f"exit {rc}: {tail[0]}).",
+            False,
+        )
+    return None, False
+
+
+def run(
+    argv: list[str], cwd: Path, limit: int, merge_err: bool = True
+) -> tuple[int, str]:
     """(exit code, output tail); on timeout the whole process group is killed."""
     try:
         proc = subprocess.Popen(
@@ -80,7 +166,7 @@ def run(argv: list[str], cwd: Path, limit: int) -> tuple[int, str]:
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.STDOUT if merge_err else subprocess.DEVNULL,
             start_new_session=True,
         )
     except (OSError, subprocess.SubprocessError) as e:
@@ -98,10 +184,15 @@ def run(argv: list[str], cwd: Path, limit: int) -> tuple[int, str]:
 
 
 def gate(
-    root: Path, fd: Path, pr: int, state_root: Path, git: Any
-) -> tuple[str, list[str]]:
-    """(the PR head that passed, problems); the head is "" when anything failed."""
+    root: Path, fd: Path, pr: int, state_root: Path, git: Any, wait: bool = False
+) -> tuple[str, list[str], bool]:
+    """(the PR head that passed, problems, the PR has no checks).
+
+    The head is "" when anything failed. With wait the CI step runs last and
+    only when everything else passed, then the PR head is read again.
+    """
     problems: list[str] = []
+    spent = 0.0
     head = git(root, "rev-parse", "HEAD") or ""
     status = git(root, "status", "--porcelain")
     if status is None:
@@ -119,14 +210,16 @@ def gate(
     ):
         problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
     else:
+        started = time.monotonic()
         rc, out = run(["bash", str(done)], root, done_timeout())
+        spent = time.monotonic() - started
         if rc != 0:
             problems.append(f"done.sh 가 exit 0 이 아니야({rc}). 끝부분:\n{out}")
-    rc, out = run(["gh", "pr", "checks", str(pr)], root, 120)
-    if rc != 0:
-        problems.append(
-            f"PR {pr} 의 CI 가 모두 통과하지 않았어(`gh pr checks {pr}` exit {rc})."
-        )
+    no_ci = False
+    if not wait:
+        why, no_ci = ci_problem(root, pr, False)
+        if why:
+            problems.append(why)
     why = (
         review_problem(review_path(state_root, pr, head))
         if head
@@ -134,14 +227,26 @@ def gate(
     )
     if why:
         problems.append(why)
+    problems += head_problems(root, pr, head, git)
+    if wait:
+        if problems:
+            problems.append("다른 관문이 막혀서 CI 는 기다리지 않았어.")
+        else:
+            why, no_ci = ci_problem(root, pr, True, spent)
+            problems += [why] if why else head_problems(root, pr, head, git)
+    return ("" if problems else head), problems, no_ci
+
+
+def head_problems(root: Path, pr: int, head: str, git: Any) -> list[str]:
     rc, out = run(
         ["gh", "pr", "view", str(pr), "--json", "headRefOid", "--jq", ".headRefOid"],
         root,
         60,
+        merge_err=False,
     )
     pr_head = out.strip() if rc == 0 else ""
     if not head or pr_head != head or git(root, "rev-parse", "HEAD") != head:
-        problems.append(
+        return [
             f"PR {pr} 머리({pr_head or '?'})가 검사한 로컬 HEAD({head[:12] or '?'})와 달라."
-        )
-    return ("" if problems else head), problems
+        ]
+    return []
