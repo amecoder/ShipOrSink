@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#64** `de6cda7` 수정: cycle 스텔스의 sos 위치를 스킬 Base directory 로 찾기
+  - F1: cycle 스킬이 `<sos>` 를 `ls -d ~/.claude/plugins/cache/*/sos/*/ | tail -1` 로 찾아 `CLAUDE_CONFIG_DIR` 를 무시하고 글자 순으로 판을 골랐다(0.9.0 > 0.10.0). 다른 스킬처럼 Base directory 두 단계 위를 쓰고, 모든 스크립트 명령을 따옴표로 묶었다. `standards/README.md` 의 손 명령도 `CLAUDE_CONFIG_DIR` 를 따른다
 - **#63** `b5b7013` 문서: PR 4 스텔스 실제 세션 판정 기록 (채택)
   - 비공개 시험 저장소에서 작업 둘(성공 하나, 실패 하나)로 판정 기준 다섯 가지가 모두 맞았다. 새 결함 F1(cycle 스킬의 sos 위치 찾기가 `CLAUDE_CONFIG_DIR` 를 무시)을 계획서 「진행 기록」에 적었다
 - **#62** `4e8e7be` 수정: 스텔스 작업이 여럿일 때 작업별 AC 로 판정
