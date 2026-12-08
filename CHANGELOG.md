@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#59** `4c43692` 수정: 스텔스 잠금 docker·podman 값 옵션 한 목록, compose --parallel
+  - `scripts/sos_stealth_cmds.py`: docker·podman·compose 의 값 옵션을 `CONTAINER_OPTS` 한 목록으로 합치고 `--parallel` 을 더해, `docker|podman compose --parallel 2 push` 가 잠금을 빠져나가던 틈을 막았다. 평소 명령(`docker build -f`·`logs -f`·`run -p`)은 통과하는 시험과 두 목록이 어긋나지 않는지 보는 시험을 더했다. #57 리뷰의 참고 의견 반영
+
 - **#58** `0f6d472` 기능: 스텔스 토론·재시도·머지 관문·보고 절차 (PR 4c)
   - `scripts/sos-debate.py`: codex·agy 에 같은 질문을 나란히 묻고 둘 다 실패하면 Claude 하위 에이전트로 대신하라고 알린다. 240초 제한, 시간이 넘으면 프로세스 그룹째 정리, 어떤 실패도 JSON 을 낸다. `scripts/sos_stealth_merge.py` 와 `sos_stealth.py merge-ok`·`review-path`: 깨끗한 작업 트리, 승인 사본과 같은 `done.sh` 의 exit 0, CI 통과, 리뷰 [필수] 0건(끝 줄 「[필수] N건」 필수), PR 머리와 HEAD 일치일 때만 그 머리를 적고, #57 잠금은 그 머리로만 머지를 통과시킨다. 리뷰 파일은 `.git` 안에 HEAD 이름으로 둬서 새 푸시 뒤 옛 리뷰가 통하지 않는다. cycle 스킬 「스텔스」 절, done-loop 의 ralph-loop 안내를 스텔스로 바꾸고 `references/ralph-prompt.md` 삭제. agy 독립 리뷰 세 번([필수] 5 → 0 → 0, 제안 반영)
 
