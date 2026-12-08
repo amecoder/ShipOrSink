@@ -107,6 +107,17 @@ for c in "cargo test publish" "npm test -- publish" "pnpm test publish" "docker 
   bash_guard "$R" "$c"
   expect "allowed: $c" 0 "$GRC"
 done
+# review of PR 4b (#57): one value-option list for docker and podman, compose --parallel
+for c in "docker compose --parallel 2 push" "podman compose --parallel 2 push"; do
+  bash_guard "$R" "$c"
+  expect "deploy blocked: $c" 2 "$GRC"
+done
+for c in "docker build -f Dockerfile ." "docker logs -f app" "podman logs -f app" "docker run -p 8080:80 img"; do
+  bash_guard "$R" "$c"
+  expect "allowed: $c" 0 "$GRC"
+done
+PYTHONPATH="$PLUGIN/scripts" python3 -c 'from sos_stealth_cmds import VALUE_OPTS as V; import sys; sys.exit(0 if V["docker"] <= V["podman"] and V["podman"] - V["docker"] == {"--connection"} else 1)' \
+  && ok "docker and podman share one value-option list (podman adds --connection)" || bad "docker and podman value options drift apart"
 OUT="$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git status"}}' "$R" | CLAUDE_PLUGIN_OPTION_STEALTH_DENY='([bad' python3 "$GUARD" 2>&1)"; RC=$?
 expect "an invalid stealth_deny regex is skipped, not a wall" 0 "$RC"
 for c in "rm -rf docs/features" "rm -rf .git/sos" "mv $F /tmp/elsewhere"; do
