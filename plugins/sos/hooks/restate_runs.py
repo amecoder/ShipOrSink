@@ -201,7 +201,7 @@ def diff_check_reads(argv: list[str]) -> bool:
 
 def git_out(*args: str) -> str:
     done = subprocess.run(
-        ["git", *args], capture_output=True, text=True, timeout=5, check=True
+        ["git", *args], capture_output=True, text=True, timeout=1, check=True
     )
     return done.stdout.strip()
 

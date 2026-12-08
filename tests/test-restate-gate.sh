@@ -1169,4 +1169,56 @@ OUT=$(printf '%s' '{"hook_event_name":"PreToolUse","session_id":"g28","tool_name
   | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
 denied && ok "짝 없는 서로게이트가 든 명령도 막힘(출력 오류로 열리지 않음)" || bad "서로게이트 명령이 통과" "rc=$RC out=$OUT"
 
+
+echo "[G29] 0.5.1 5차 검토: 특수 매개변수 첨자·test -t·대입값의 [ (, CR·FF·유니코드 공백, 판정 프로그램 실패·시간 초과·상태 쓰기 실패"
+prompt g29 "새 일 해 줘" "$R/report.jsonl"; expect_state g29 locked "새 글은 잠금"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g29 deny "$c"; done <<'EOF'
+x='HOME[$(touch pwn)]'; echo $*[x]
+x='HOME[$(touch pwn)]'; echo "$@[x]"
+x='HOME[$(touch pwn)]'; echo $0[x]
+x=1; echo $1[x]
+test -t 'HOME[$(touch pwn)]'
+[ -t 'HOME[1]' ]
+UID='HOME[$(touch pwn)]'
+FUNCNEST='HOME[$(touch pwn)]'
+LOGCHECK='HOME[$(touch pwn)]'
+for EUID in 'HOME[$(touch pwn)]'; do true; done
+x='HOME[1]'
+x='f(1)'
+for f in 'a[1]'; do true; done
+EOF
+for c in $'awk \'{print}\'\r\'BEGIN{system("touch pwn")}\' a.txt' $'echo hi >&1\rpwn' $'echo hi >\f&1' \
+         $'echo hi >&1 pwn' $'cat a.txt\vb'; do
+  bash_tool g29 "$c"; denied && ok "막힘: $(printf '%q' "$c")" || bad "통과(막혀야 함): $(printf '%q' "$c")" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g29 pass "$c"; done <<'EOF'
+test -t 1
+[ -t 0 ]
+x=a.txt; cat $x
+for f in a.txt b.txt; do wc -l $f; done
+echo hi 2>&1
+cat a.txt 2>/dev/null | head
+EOF
+long="cat $(printf 'a%.0s' $(seq 1 17000))"
+bash_tool g29 "$long"; denied && ok "16 KiB 를 넘는 명령은 잠긴 턴에 막힘" || bad "너무 긴 명령이 통과" "rc=$RC out=${OUT:0:120}"
+STUB="$R/stub"; mkdir -p "$STUB"; printf '#!/bin/sh\nexit 1\n' > "$STUB/python3"; chmod +x "$STUB/python3"
+tool g29 Bash '{"command":"touch pwn"}' "PATH=$STUB:$PATH"
+denied && ok "판정 프로그램이 실패하면 래퍼가 막음" || bad "판정 프로그램 실패에 통과" "rc=$RC out=$OUT"
+tool g29none Bash '{"command":"touch pwn"}' "PATH=$STUB:$PATH"
+passed && ok "상태 파일이 없으면 판정 프로그램 없이도 통과(새 세션)" || bad "새 세션인데 막힘" "rc=$RC out=$OUT"
+prompt g29w "응" "$R/restate.jsonl"; expect_state g29w unlocked "먼저 풀림"
+if [ "$(id -u)" != 0 ]; then
+  chmod a-w "$ST"
+  prompt g29w "새 일 해 줘" "$R/report.jsonl"
+  chmod u+w "$ST"
+  expect_state g29w locked "폴더에 새 파일을 못 써도 상태 파일을 제자리에서 잠김으로 바꿈"
+  tool g29w Edit; denied && ok "그 뒤의 도구는 막힘(직전 풀림이 남지 않음)" || bad "직전 풀림이 남아 도구 통과" "rc=$RC out=$OUT"
+  prompt g29x "응" "$R/restate.jsonl"; expect_state g29x unlocked "먼저 풀림"
+  chmod a-w "$ST" "$ST/g29x.json"
+  prompt g29x "새 일 해 줘" "$R/report.jsonl"
+  chmod u+w "$ST" "$ST/g29x.json"
+  printf '%s' "$OUT" | jq -e '.decision == "block"' >/dev/null 2>&1 \
+    && ok "상태 파일까지 못 쓰면 새 글을 막음" || bad "상태를 전혀 못 쓰는데 새 글이 그냥 지나감" "rc=$RC out=$OUT"
+fi
+
 summary

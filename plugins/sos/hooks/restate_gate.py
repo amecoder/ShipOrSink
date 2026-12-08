@@ -30,6 +30,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import time
 from pathlib import Path
@@ -210,6 +211,22 @@ SHELL_ACTS_ON = re.compile(
 )
 # test and [ compare these as numbers; zsh evaluates each side as arithmetic, so only integers are let through.
 ARITH_TEST = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge"})
+# zsh also evaluates the file descriptor of -t as arithmetic.
+ARITH_UNARY = frozenset({"-t"})
+# A value with [ or ( can be arithmetic with a subscript or a math function once zsh evaluates it (an integer
+# special such as FUNCNEST or UID, or a typeset -i variable from the user's rc file), so values and loop words
+# with them are refused whatever the name.
+VALUE_UNSAFE = re.compile(r"[\[(]")
+MAX_COMMAND = (
+    16 * 1024
+)  # longer commands are refused in a locked turn: judging them could outrun the hook
+JUDGE_SECONDS = (
+    3.0  # the hook's timeout is 5 s; a judgment still running at 3 s denies instead
+)
+STATE_WRITE_FAILED = (
+    "[되짚기 장치] 이 글의 잠금 상태를 저장하지 못해 글을 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. "
+    "{folder} 폴더에 쓸 수 있는지 확인한 뒤 다시 보내 줘."
+)
 INTEGER = re.compile(r"-?[0-9]+")
 # A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
 # plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
@@ -423,27 +440,51 @@ def decide(
     return "locked", "no-marker"
 
 
+def write_state(path: str, state: str, reason: str) -> None:
+    """Write the state through a temporary file and a rename. When the folder refuses new files but the old
+    state file is writable, overwrite it in place, so a locked turn never keeps the previous approval."""
+    record = {
+        "state": state,
+        "reason": reason,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        os.replace(tmp, path)
+    except OSError:
+        if not os.path.isfile(path):
+            raise
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+
+
 def run_prompt(data: dict[str, Any]) -> None:
+    """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
+    leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
+    prompt = str(data.get("prompt") or "")
+    if prompt.lstrip().startswith(NOTIFICATION):
+        return
+    path = state_path(str(data.get("session_id") or "unknown"))
+    try:
+        write_state(path, "locked", "new-prompt")
+    except OSError as exc:
+        log_error("prompt", exc)
+        reason = STATE_WRITE_FAILED.format(folder=os.path.dirname(path))
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        return
     custom = custom_words()
-    verdict = decide(
-        str(data.get("prompt") or ""), str(data.get("transcript_path") or ""), custom
-    )
+    try:
+        verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
+    except Exception as exc:  # unjudgeable: the turn stays locked
+        log_error("prompt", exc)
+        verdict = ("locked", "new-prompt")
     if verdict is None:
         return
     state, reason = verdict
-    path = state_path(str(data.get("session_id") or "unknown"))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(
-            {
-                "state": state,
-                "reason": reason,
-                "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            },
-            fh,
-        )
-    os.replace(tmp, path)
+    write_state(path, state, reason)
     if state == "locked":
         words = "·".join(" ".join(w) for w in custom) if custom else BUILTIN_WORDS
         notice = LOCKED_NOTICE.format(why=WHY[reason], words=words)
@@ -471,9 +512,12 @@ def shell_name_unsafe(name: str) -> bool:
 
 
 def arith_test_safe(args: list[str]) -> bool:
-    """Both sides of every -eq/-ne/-lt/-le/-gt/-ge in a test or [ are integers."""
+    """Both sides of every -eq/-ne/-lt/-le/-gt/-ge in a test or [ are integers, and so is the word after -t."""
     for k, arg in enumerate(args):
-        if arg in ARITH_TEST:
+        if arg in ARITH_UNARY and k + 1 < len(args):
+            if not INTEGER.fullmatch(args[k + 1]):
+                return False
+        elif arg in ARITH_TEST:
             left = args[k - 1] if k > 0 else ""
             right = args[k + 1] if k + 1 < len(args) else ""
             if not (INTEGER.fullmatch(left) and INTEGER.fullmatch(right)):
@@ -486,7 +530,9 @@ def assignments_read(argv: list[str], moved: bool = False) -> bool:
     names: list[str] = []
     rest = list(argv)
     while rest and (match := ASSIGNMENT.fullmatch(rest[0])):
-        names = [*names, match.group(1)]
+        if VALUE_UNSAFE.search(rest[0].split("=", 1)[1]):
+            return False
+        names.append(match.group(1))
         rest = rest[1:]
     if not rest:  # a plugin folder set here would reach every later $SOS_ROOT
         return not any(shell_name_unsafe(name) for name in names)
@@ -537,6 +583,7 @@ def loop_part_reads(argv: list[str], moved: bool, plugin_env: bool) -> bool:
             and args[1] == "in"
             and bool(LOOP_NAME.fullmatch(args[0]))
             and not shell_name_unsafe(args[0])
+            and not any(VALUE_UNSAFE.search(word) for word in args[2:])
         )
     if cmd == "do":
         return not args or reads_only(args, moved, plugin_env)
@@ -655,7 +702,10 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
     if tool in READ_TOOLS or tool.startswith(READ_TOOL_PREFIXES):
         return None
     if tool == "Bash":
-        return blocked_part(str(tool_input.get("command") or ""))
+        command = str(tool_input.get("command") or "")
+        if len(command) > MAX_COMMAND:
+            return f"{MAX_COMMAND} 글자를 넘는 셸 명령"
+        return blocked_part(command)
     if (
         tool == "PowerShell"
     ):  # its quoting and comments (<# #>) are not the shell's this reader knows
@@ -685,6 +735,10 @@ def stealth_running(cwd: Any, session: str) -> bool:
     )
 
 
+def judge_timeout(signum: int, frame: object) -> None:
+    raise TimeoutError(f"judging took over {JUDGE_SECONDS} s")
+
+
 def run_tool(data: dict[str, Any]) -> None:
     path = state_path(str(data.get("session_id") or "unknown"))
     if not os.path.lexists(path):
@@ -699,12 +753,18 @@ def run_tool(data: dict[str, Any]) -> None:
         locked = True
     if not locked:
         return
+    timer = hasattr(signal, "setitimer")  # not on Windows
     try:
-        if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
-            return  # an approved stealth run drives this session (D8)
-    except Exception as exc:  # unknown stealth state: keep the lock (fail-closed)
-        log_error("tool", exc)
-    try:
+        if timer:
+            signal.signal(signal.SIGALRM, judge_timeout)
+            signal.setitimer(signal.ITIMER_REAL, JUDGE_SECONDS)
+        try:
+            if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
+                return  # an approved stealth run drives this session (D8)
+        except TimeoutError:
+            raise
+        except Exception as exc:  # unknown stealth state: keep the lock and judge (fail-closed)
+            log_error("tool", exc)
         cwd = data.get("cwd")
         if isinstance(cwd, str) and os.path.isdir(cwd):
             # relative paths in the command are resolved where the shell runs it
@@ -716,7 +776,10 @@ def run_tool(data: dict[str, Any]) -> None:
         )
     except Exception as exc:  # locked and unjudgeable: deny (fail-closed), and leave the cause in the log
         log_error("tool", exc)
-        what = "판정하다 오류가 난 도구 호출"
+        what = "판정하다 오류가 났거나 시간이 넘친 도구 호출"
+    finally:
+        if timer:
+            signal.setitimer(signal.ITIMER_REAL, 0)
     if what is None:
         return
     # a lone surrogate quoted from the command is not valid in JSON: replace it, or the deny may not be read

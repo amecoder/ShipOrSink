@@ -31,7 +31,14 @@ if [ "$MODE" = tool ]; then
       [ -f "$F" ] && grep -q '"state": "unlocked"' "$F" && ! grep -q '"state": "locked"' "$F" && exit 0
       ;;
   esac
-  printf '%s' "$INPUT" | python3 "$PY" tool 2>/dev/null
+  # Here the state file is there and does not say unlocked (or the session id was unusual). If Python itself
+  # fails (missing, broken install, killed), deny: the turn may be locked and nothing judged the tool.
+  OUT=$(printf '%s' "$INPUT" | python3 "$PY" tool 2>/dev/null); RC=$?
+  if [ "$RC" -ne 0 ]; then
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[되짚기 장치] 판정 프로그램이 실행되지 않아 잠긴 턴의 도구를 막았다. python3 이 동작하는지 확인한다."}}'
+    exit 0
+  fi
+  [ -z "$OUT" ] || printf '%s\n' "$OUT"
   exit 0
 fi
 python3 "$PY" "$MODE" 2>/dev/null

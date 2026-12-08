@@ -45,7 +45,10 @@ GIT_UNSAFE_LONG = ("--output", "--upload-pack", "--exec", "--ext-diff", "--textc
 # A word the shell ends a word on; a # right after one of these starts a comment.
 WORD_BREAKS = " \t\n;|&()<>"
 # zsh reads $NAME[...] as a subscript and evaluates it as arithmetic, where a NAME[$(cmd)] in the value runs cmd.
-SUBSCRIPT = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\[")
+# Special and positional parameters take a subscript too ($*[x], $0[x], $1[x]), with zsh flags before them.
+SUBSCRIPT = re.compile(r"\$[#+^=~]*(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])\[")
+# The shell splits words on blanks only; Python's \s and shlex also split on these, so the two would disagree.
+ODD_SPACE = re.compile(r"[\r\v\f]")
 # bash opens a network connection for a redirect to these.
 DEV_NET = re.compile(r"/dev/(?:tcp|udp)/")
 
@@ -162,7 +165,7 @@ GIT_LS_REMOTE = OptSpec(
 SED_ADDR = r"(?:[0-9$]+|/[^/\n]*/)"
 SED_PRINT = re.compile(rf"{SED_ADDR}(?:,(?:{SED_ADDR}|[0-9$+]+))?p")
 SED_SUB = re.compile(r"s/[^/\n]*/[^/\n]*/[gpI0-9]*")
-SAFE_REDIRECT = re.compile(r"\s*(/dev/null|&[12])(?=[\s;|&]|$)")
+SAFE_REDIRECT = re.compile(r"[ \t]*(/dev/null|&[12])(?=[ \t\n;|&]|$)")
 BRACED_NAME = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 # Braces the shell leaves as they are: "{}" (xargs -I {}) and git's "@{0}", "@{upstream}". Any other unquoted
 # brace may expand ({a,b}, nested or with quoted parts), so it is refused.
@@ -219,7 +222,8 @@ def expanded_vars(segment: str) -> list[tuple[str, bool]]:
         elif c == "$":
             ref = VAR_REF.match(segment, i)
             if ref:  # always matches; group 3 may be empty at the end
-                found = [*found, (ref.group(1) or ref.group(2) or "", quote == '"')]
+                # append, not a new list per $: a long run of $ must not take seconds (the hook would time out)
+                found.append((ref.group(1) or ref.group(2) or "", quote == '"'))
         elif c in "'\"" and not (quote == '"' and c == "'"):
             quote = "" if quote == c else c
         i += 1
@@ -267,7 +271,7 @@ def split_command(command: str) -> list[str] | None:
     a subshell, a brace other than {} and git's @{...}, zsh's $~ $= $^ and $NAME[...], or /dev/tcp and
     /dev/udp. Backslash-newline is joined first, as the shell does."""
     command = join_lines(command)
-    if DEV_NET.search(command):
+    if DEV_NET.search(command) or ODD_SPACE.search(command):
         return None
     segments: list[str] = []
     buf: list[str] = []
@@ -413,7 +417,7 @@ def operands(args: list[str], spec: OptSpec, stop: bool = False) -> list[str] | 
         elif stop:
             return [*found, *args[i - 1 :]]
         else:
-            found = [*found, arg]
+            found.append(arg)
     return found
 
 
