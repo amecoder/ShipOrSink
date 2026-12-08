@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#65** `ef2bbaf` 기능: 되짚기 장치가 git grep·reflog·range-diff 를 읽기로 받기
+  - 잠긴 턴에 `git grep`(페이저 `-O`·`--open-files-in-pager` 는 막음), `git reflog` 보기(허용 목록: `show`·`list`·`exists`·`HEAD`·`@{}`·경로 꼴 ref, `reflog --all expire` 같은 옵션 선행 쓰기는 막음), `git range-diff` 를 받는다. `git remote -v` 는 이미 받고 있었다
+  - 출력 스타일: `/clear` 뒤에 이어 갈 일은 열린 작업에 `(진행 중)` 과 「`/clear` 뒤에 시작」을 같은 줄에 적는다
 - **#64** `de6cda7` 수정: cycle 스텔스의 sos 위치를 스킬 Base directory 로 찾기
   - F1: cycle 스킬이 `<sos>` 를 `ls -d ~/.claude/plugins/cache/*/sos/*/ | tail -1` 로 찾아 `CLAUDE_CONFIG_DIR` 를 무시하고 글자 순으로 판을 골랐다(0.9.0 > 0.10.0). 다른 스킬처럼 Base directory 두 단계 위를 쓰고, 모든 스크립트 명령을 따옴표로 묶었다. `standards/README.md` 의 손 명령도 `CLAUDE_CONFIG_DIR` 를 따른다
 - **#63** `b5b7013` 문서: PR 4 스텔스 실제 세션 판정 기록 (채택)
