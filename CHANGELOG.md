@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+- **#61** `06c128b` 기능: 바뀐 파일과 관련된 테스트만 돌리는 test_changed.py
+  - `references/implement-tdd.md`: RED·GREEN 은 새 테스트와 바꿀 코드에 닿는 테스트만 돌린다. `references/quick-mode.md`: 반복마다 전체를 돌리지 않고 Ship 검증 묶음이 한 번. 전체 테스트는 `sos:ship`·`sos:regress` 가 PR 직전에 돈다
+  - 이 저장소: `scripts/test_changed.py`(바뀐 파일 이름을 언급하는 테스트, 직접·간접 importer 의 테스트, 표준 언어 bats, 바뀐 `.md` 의 markdownlint). CLAUDE.md 에 「고치는 동안 선택 실행, 머지 직전 전체 한 번」과 「리뷰는 PR 마다 한 번, [필수] 가 있을 때만 고친 부분 재리뷰」(2026-12-08 사용자 결정). 이 PR 기준 검사 시간 약 6분 → 52초
+
 - **#60** `4d1632a` 기능: 스텔스 머지 관문 stealth_wait_ci (CI 기다리기·검사 없음)
   - 플러그인 설정 `stealth_wait_ci`(기본 꺼짐). `merge-ok --wait` 는 다른 관문이 다 통과한 뒤 `gh pr checks --watch` 로 기다리고 PR 머리를 다시 본다. 대기는 done.sh 가 쓰고 남은 Bash 600초 안에서 기본 420초(`SOS_STEALTH_CI_TIMEOUT`). 켜진 Actions 워크플로가 0개라 검사가 없는 PR 은 `merge_no_ci` 로 적고, 잠금 훅이 설정이 켜졌을 때만 그 머지를 허락한다. 설정은 훅에만 전달돼서 판단을 훅에 뒀다. 검사 목록이 `null` 이면 거부. 0.6.0 계획서 D6 에 예외 한 줄. agy 리뷰 네 번([필수] 3 → 0 → 0 → 0)
 
