@@ -7,6 +7,9 @@
 
 ## 다음 릴리스
 
+- **#60** `4d1632a` 기능: 스텔스 머지 관문 stealth_wait_ci (CI 기다리기·검사 없음)
+  - 플러그인 설정 `stealth_wait_ci`(기본 꺼짐). `merge-ok --wait` 는 다른 관문이 다 통과한 뒤 `gh pr checks --watch` 로 기다리고 PR 머리를 다시 본다. 대기는 done.sh 가 쓰고 남은 Bash 600초 안에서 기본 420초(`SOS_STEALTH_CI_TIMEOUT`). 켜진 Actions 워크플로가 0개라 검사가 없는 PR 은 `merge_no_ci` 로 적고, 잠금 훅이 설정이 켜졌을 때만 그 머지를 허락한다. 설정은 훅에만 전달돼서 판단을 훅에 뒀다. 검사 목록이 `null` 이면 거부. 0.6.0 계획서 D6 에 예외 한 줄. agy 리뷰 네 번([필수] 3 → 0 → 0 → 0)
+
 - **#59** `4c43692` 수정: 스텔스 잠금 docker·podman 값 옵션 한 목록, compose --parallel
   - `scripts/sos_stealth_cmds.py`: docker·podman·compose 의 값 옵션을 `CONTAINER_OPTS` 한 목록으로 합치고 `--parallel` 을 더해, `docker|podman compose --parallel 2 push` 가 잠금을 빠져나가던 틈을 막았다. 평소 명령(`docker build -f`·`logs -f`·`run -p`)은 통과하는 시험과 두 목록이 어긋나지 않는지 보는 시험을 더했다. #57 리뷰의 참고 의견 반영
 
