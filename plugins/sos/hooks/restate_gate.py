@@ -20,7 +20,8 @@ Off unless the user turned on the plugin option `restate_gate` (the wrapper chec
 `approval_words` (comma separated) replaces the built-in approval words.
 State lives in ${CLAUDE_PLUGIN_DATA}/restate-gate/<session>.json. Any error is written to
 ${CLAUDE_PLUGIN_DATA}/restate-gate.err and the hook passes (fail-open): a broken gate must not stop
-every session.
+every session. Two errors deny instead (fail-closed), since a locked turn would otherwise open: a state
+file that is there but cannot be read as a JSON object, and an error while judging a tool in a locked turn.
 """
 
 from __future__ import annotations
@@ -44,13 +45,16 @@ from restate_runs import (  # noqa: E402
 )
 from restate_shell import (  # noqa: E402
     awk_reads,
+    date_reads,
     expanded_vars,
-    glob_words,
     gh_api_reads,
+    gh_auth_status_reads,
     git_reads,
+    glob_words,
     loops_closed,
     sed_reads,
     short_flag,
+    sort_reads,
     split_command,
     xargs_command,
 )
@@ -200,6 +204,8 @@ SHELL_ACTS_ON = re.compile(
     r"|PWD|OLDPWD|RIPGREP_CONFIG_PATH|PYTEST_\w+|XDG_\w+|NODE_OPTIONS"
     r"|path|cdpath|fpath|module_path|manpath"  # zsh ties these to PATH, CDPATH, ...
     r"|FPATH|MODULE_PATH|MANPATH|ZDOTDIR|READNULLCMD|NULLCMD|LESSOPEN|LESSCLOSE|GCONV_PATH"
+    # read by the tools on the pass list once already exported: "UV_INDEX_URL=x; uv run ..." would reach uv
+    r"|UV_\w+|MYPY\w*|AWK\w*|JQ_\w+|\w*_proxy|\w*_PROXY|SSL_\w+|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE"
 )
 # A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
 # plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
@@ -483,9 +489,12 @@ def program_of(argv: list[str]) -> str:
 
 
 def vars_safe(segment: str, argv: list[str]) -> bool:
-    """Variables reach only plain commands, a loop's word list, or are plugin folders and $PWD."""
+    """Variables reach only plain commands, a loop's word list, or are plugin folders and $PWD. test and [
+    are judged like the other programs: "v=-v; test $v 'a[$(cmd)]'" hides -v otherwise."""
     program = program_of(argv)
-    if not program or program in PLAIN_COMMANDS or program == "for":
+    if not program or program == "for":
+        return True
+    if program in PLAIN_COMMANDS and program not in ("test", "["):
         return True
     if glob_words(segment):
         return False  # "find . *" gets a file named -delete as an option
@@ -534,12 +543,10 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
     if cmd == "fd":
         return not any(a.startswith("--exec") or short_flag(a, "xX") for a in args)
-    if cmd == "sort":  # --compress-program runs a program
-        return not any(
-            a.startswith(("--output", "--compress")) or short_flag(a, "o") for a in args
-        )
-    if cmd == "date":  # -s / --set changes the clock
-        return not any(a.startswith("--set") or short_flag(a, "s") for a in args)
+    if cmd == "sort":
+        return sort_reads(args)
+    if cmd == "date":
+        return date_reads(args)
     if cmd == "uniq":
         return all(
             a.startswith("-") for a in args
@@ -561,7 +568,7 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return git_reads(args)
     if cmd == "gh":
         if args[:2] == ["auth", "status"]:
-            return not any(a in ("-t", "--show-token") for a in args[2:])
+            return gh_auth_status_reads(args[2:])
         if args[:1] == ["api"]:
             return gh_api_reads(args[1:])
         return tuple(args[:2]) in GH_READ or (len(args) >= 2 and args[0] == "search")
@@ -620,8 +627,12 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
     """What to name in the deny reason, or None when the tool may run in a locked turn."""
     if tool in READ_TOOLS or tool.startswith(READ_TOOL_PREFIXES):
         return None
-    if tool in ("Bash", "PowerShell"):
+    if tool == "Bash":
         return blocked_part(str(tool_input.get("command") or ""))
+    if (
+        tool == "PowerShell"
+    ):  # its quoting and comments (<# #>) are not the shell's this reader knows
+        return "PowerShell 명령(잠긴 턴에는 읽기인지 판정하지 않는다)"
     return f"{tool} 도구"
 
 
@@ -649,13 +660,25 @@ def stealth_running(cwd: Any, session: str) -> bool:
 
 def run_tool(data: dict[str, Any]) -> None:
     path = state_path(str(data.get("session_id") or "unknown"))
-    if not os.path.isfile(path):
+    if not os.path.lexists(path):
+        return  # a new session: no turn has been locked yet
+    try:
+        with open(path, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        locked = not isinstance(saved, dict) or saved.get("state") != "unlocked"
+    except (
+        OSError,
+        ValueError,
+    ) as exc:  # a folder or a broken file in its place: deny (fail-closed)
+        log_error("tool", exc)
+        locked = True
+    if not locked:
         return
-    with open(path, encoding="utf-8") as fh:
-        if json.load(fh).get("state") != "locked":
-            return
-    if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
-        return
+    try:
+        if stealth_running(data.get("cwd"), str(data.get("session_id") or "")):
+            return  # an approved stealth run drives this session (D8)
+    except Exception as exc:  # unknown stealth state: keep the lock (fail-closed)
+        log_error("tool", exc)
     cwd = data.get("cwd")
     if isinstance(cwd, str) and os.path.isdir(cwd):
         os.chdir(

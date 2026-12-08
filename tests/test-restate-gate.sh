@@ -226,7 +226,8 @@ OUT=$(printf 'not json' | "${GATE_ENV[@]}" bash "$HOOK" tool 2>/dev/null); RC=$?
 [ -s "$ERRF" ] && ok "오류 기록에 남는다" || bad "오류 기록이 비어 있음"
 printf '{"state":"locked", broken' > "$ST/g12.json"
 tool g12 Edit '{"file_path":"/x/a.md"}'
-[ "$RC" -eq 0 ] && ! denied && ok "깨진 상태 파일은 통과시킨다" || bad "깨진 상태 파일에서 막음" "rc=$RC out=$OUT"
+# 0.5.1: a state file there but unreadable denies (fail-closed); it was let through before
+denied && ok "깨진 상태 파일은 막는다(fail-closed)" || bad "깨진 상태 파일인데 통과" "rc=$RC out=$OUT"
 
 echo "[G13] 풀린 뒤 새 글이 승인 없이 오면 다시 잠긴다"
 prompt g13 "응" "$R/restate.jsonl";          expect_state g13 unlocked "먼저 풀림"
@@ -1020,5 +1021,110 @@ echo a\ b
 EOF
 deep="$(printf 'xargs %.0s' $(seq 1 2000))ls"
 bash_tool g26 "$deep"; denied && ok "판정 중 오류(재귀 한도)는 잠긴 턴에서 막힘" || bad "판정 오류가 통과됨" "rc=$RC out=${OUT:0:200}"
+
+
+echo "[G27] 0.5.1 3차 검토: 주석 속 줄 잇기, 옵션 줄임말·묶음은 허용 목록으로 거절, test 의 변수, zsh 확장, PowerShell, 상태 파일 고장"
+prompt g27 "새 일 해 줘" "$R/report.jsonl"; expect_state g27 locked "새 글은 잠금"
+for c in $'true # \\\ntouch pwn' $'ls # a \\\nrm -rf x' $'cat a.txt #\\\ntouch pwn'; do
+  bash_tool g27 "$c"; denied && ok "막힘: ${c//$'\n'/\\n}" || bad "통과(막혀야 함): ${c//$'\n'/\\n}" "rc=$RC out=$OUT"
+done
+for c in $'cat a.txt # 끝 \\\n' $'echo a \\\n b'; do
+  bash_tool g27 "$c"; passed && ok "통과: ${c//$'\n'/\\n}" || bad "막힘(통과해야 함): ${c//$'\n'/\\n}" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g27 deny "$c"; done <<'EOF'
+echo x | xargs --replace rm -rf cat ./src
+echo x | xargs --process cat rm -rf ./src
+echo x | xargs --eof cat rm x
+echo x | xargs --max-lines cat rm x
+echo x | xargs -i rm {}
+echo x | xargs -e cat rm x
+gh api -iX DELETE repos/o/r
+gh api graphql -iFquery=x
+gh api --meth DELETE repos/o/r
+echo hi | sort --o=/tmp/x
+sort --out /tmp/x a.txt
+sort --co=bash -S 1K a.txt
+sort -T /tmp a.txt
+date --s=2020-01-01
+date 010100002020
+date -f dates.txt
+pytest --log-file=/tmp/x
+pytest --pastebin=all
+pytest --tx popen
+pytest @args.txt
+pytest -n 2 --dist=load
+python -m pytest --log-file x
+v=-v; test "$v" 'a[$(touch pwn)]'
+for v in -v; do test "$v" 'a[$(touch pwn)]'; done
+[ "$v" ]
+x='*(e:"touch pwn":)'; ls $~x
+x=a; ls $=x
+x=a; echo $^x
+git fetch . +HEAD~5:refs/heads/main
+git fetch origin main:main
+git fetch origin +main
+git fetch -u origin
+git fetch --depth=1 origin
+git fetch --upload-pack=evil origin
+git ls-remote --u='touch pwn; git-upload-pack' .
+git ls-remote --upload-pack=x .
+git diff --ou=x
+git log --o x
+git log --ext-diff
+git show --textconv HEAD:a.txt
+gh auth status -at
+gh auth status --show-token=true
+gh auth status --show
+awk '@load "rwarray"; BEGIN{writea("x", a)}'
+https_proxy=http://x; gh pr view 1
+UV_INDEX_URL=http://x; uv run --frozen pytest
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g27 pass "$c"; done <<'EOF'
+sort -t: -k2 -n a.txt
+sort -rn a.txt
+sort -k 2,2 a.txt
+sort --numeric-sort --reverse a.txt
+sort --key=2 a.txt
+date -u +%F
+date -d yesterday +%F
+date -I
+date -Iseconds
+date --iso-8601=seconds
+date -r a.txt +%s
+ls | xargs -0 -n 1 cat
+ls | xargs --max-args=1 cat
+ls | xargs -r wc -l
+ls | xargs --replace={} wc -l {}
+gh api -H 'Accept: x' --paginate repos/o/r
+gh api -i repos/o/r
+gh api repos/o/r -q .name
+gh auth status -a
+gh auth status -h github.com
+git fetch origin
+git fetch --prune origin
+git fetch -q
+git ls-remote --heads origin
+git ls-remote origin 'refs/tags/*'
+git diff --stat
+git diff --no-ext-diff --exit-code
+git log --oneline --format=%h
+pytest -q --tb=short -x
+pytest --lf -q tests
+pytest -n 4 tests
+python -m pytest --maxfail=1 -k "a and b"
+test -n "$SOS_ROOT"
+[ -d "$PWD/docs" ]
+EOF
+tool g27 PowerShell '{"command":"Get-Content a.txt"}'; denied && ok "PowerShell 은 잠긴 턴에 막힘" || bad "PowerShell 통과" "rc=$RC out=$OUT"
+tool g27 PowerShell '{"command":"cat x <# #>; Remove-Item -Recurse C:\\w"}'; denied && ok "PowerShell 블록 주석 우회 막힘" || bad "PowerShell 블록 주석 통과" "rc=$RC out=$OUT"
+mkdir "$ST/g27d.json"
+tool g27d Edit; denied && ok "상태 파일 자리가 폴더면 막힘(fail-closed)" || bad "상태 파일 자리가 폴더인데 통과" "rc=$RC out=$OUT"
+printf 'garbage' > "$ST/g27g.json"
+tool g27g Edit; denied && ok "상태 파일이 JSON 이 아니면 막힘" || bad "깨진 상태 파일인데 통과" "rc=$RC out=$OUT"
+printf '[]' > "$ST/g27l.json"
+tool g27l Edit; denied && ok "상태 파일이 객체가 아니면 막힘" || bad "객체 아닌 상태 파일인데 통과" "rc=$RC out=$OUT"
+printf '{"state":"unlocked"}' > "$ST/g27u.json"
+tool g27u Edit; passed && ok "풀린 상태 파일이면 통과" || bad "풀린 상태인데 막힘" "rc=$RC out=$OUT"
+tool g27none Edit; passed && ok "상태 파일이 없으면 통과(새 세션)" || bad "상태 파일 없는데 막힘" "rc=$RC out=$OUT"
 
 summary

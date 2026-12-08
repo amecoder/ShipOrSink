@@ -12,30 +12,62 @@ import re
 import subprocess
 from collections.abc import Callable
 
+from restate_shell import OptSpec, operands
+
 # sos setup status: apply.sh --check | --diff [--target DIR] only reads (E2)
 APPLY_SCRIPT = re.compile(r"(^|/)standards/apply\.sh$")
 APPLY_READ_MODES = frozenset({"--check", "--diff"})
 # python / python3 / python3.12, bare or from a venv's bin/
 PYTHON_CMD = re.compile(r"(?:(?:^|.*/)bin/)?python(?:3(?:\.\d+)?)?")
 PYTEST_CMD = re.compile(r"(?:(?:^|.*/)bin/)?pytest")
-# pytest options that load other code or config, or write/delete a chosen path
-PYTEST_UNSAFE_SHORT = frozenset("pco")
-# short options whose value may be glued on (-kEXPR, -mMARK, -rfE, -Werror, -n4)
-PYTEST_VALUE_SHORT = frozenset("kmrWn")
-PYTEST_UNSAFE_LONG = (
-    "--rootdir",
-    "--confcutdir",
-    "--basetemp",
-    "--junitxml",
-    "--junit-xml",
-    "--override-ini",
-    "--debug",
-    "--html",
-    "--report-log",
-    "--resultlog",
-    "--cov-report",
-    "--config-file",
-    "--inifile",
+# pytest runs only with options on this list: they pick tests and shape the output. Anything else is refused,
+# including what loads code or config or writes a chosen path (-p, -c, -o, --rootdir, --basetemp, --junitxml,
+# --log-file, --debug), sends results away (--pastebin) and options plugins add (xdist's --tx, --dist).
+PYTEST = OptSpec(
+    flags="qvxslh",
+    values="kmrWn",  # -n is xdist's worker count
+    long_flags=frozenset(
+        {
+            "--quiet",
+            "--verbose",
+            "--exitfirst",
+            "--showlocals",
+            "--lf",
+            "--last-failed",
+            "--ff",
+            "--failed-first",
+            "--nf",
+            "--new-first",
+            "--sw",
+            "--stepwise",
+            "--co",
+            "--collect-only",
+            "--no-header",
+            "--no-summary",
+            "--disable-warnings",
+            "--strict-markers",
+            "--runxfail",
+            "--setup-show",
+            "--version",
+            "--help",
+        }
+    ),
+    long_values=frozenset(
+        {
+            "--tb",
+            "--maxfail",
+            "--durations",
+            "--durations-min",
+            "--deselect",
+            "--ignore",
+            "--ignore-glob",
+            "--color",
+            "--capture",
+            "--import-mode",
+            "--verbosity",
+            "--numprocesses",
+        }
+    ),
 )
 # uv run options that keep uv.lock and the environment as they are
 UV_NO_LOCK_WRITE = frozenset({"--frozen", "--no-sync"})
@@ -90,18 +122,9 @@ PLUGIN_ENV = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*")
 
 
 def pytest_args_safe(args: list[str]) -> bool:
-    """pytest arguments without a plugin, config or output-path option."""
-    for a in args:
-        if a.startswith("--"):
-            if a.split("=", 1)[0].startswith(PYTEST_UNSAFE_LONG):
-                return False
-        elif a.startswith("-"):
-            for ch in a[1:]:  # a cluster like -qp NAME is -q -p NAME
-                if ch in PYTEST_UNSAFE_SHORT:
-                    return False  # -p NAME / -pNAME, -c FILE, -o KEY=VALUE
-                if ch in PYTEST_VALUE_SHORT:
-                    break  # the rest is that option's value (-kfoo)
-    return True
+    """pytest options from the PYTEST list and test paths. @FILE reads more arguments from a file (pytest 8.2+)."""
+    paths = operands(args, PYTEST)
+    return paths is not None and not any(p.startswith("@") for p in paths)
 
 
 def tool_reads(

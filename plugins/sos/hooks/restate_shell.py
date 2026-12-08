@@ -8,6 +8,7 @@ Split from restate_gate.py to keep that file under the 800-line limit.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 GIT_READ = frozenset(
     {
@@ -25,7 +26,9 @@ GIT_READ = frozenset(
 )
 # Options that only say where the repository is: --git-dir=X, --work-tree X, ...
 GIT_LOCATION = ("--git-dir", "--work-tree")
-AWK_UNSAFE = re.compile(r"system|getline|[>|]")
+AWK_UNSAFE = re.compile(
+    r"system|getline|[>|@]"
+)  # @load and @f() are gawk's way to more code
 GIT_BRANCH_FLAGS = frozenset(
     {"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"}
 )
@@ -35,25 +38,120 @@ GIT_LIST_ONLY = frozenset(
 GIT_CAT_FILE_FLAGS = frozenset(
     {"-p", "-t", "-s", "-e"}
 )  # --textconv/--filters run configured drivers
-# Long options that write a file or run a program; git accepts unique prefixes, so match the prefix.
-GIT_UNSAFE_PREFIXES = ("--ou", "--up", "--ex")  # --output · --upload-pack · --exec
-# gh api sends GET unless one of these sets a method or a request body.
-GH_API_WRITE_SHORT = frozenset("XfF")
-GH_API_WRITE_LONG = ("--method", "--field", "--raw-field", "--input")
-# xargs options that take a value (GNU and BSD); the value is attached ("-n1") or the next argument ("-n 1").
-XARGS_VALUE_LETTERS = frozenset("nLPsdEIaJRS")
-XARGS_VALUE_LONG = frozenset(
-    {
-        "--max-args",
-        "--max-lines",
-        "--max-procs",
-        "--max-chars",
-        "--arg-file",
-        "--delimiter",
-        "--eof",
-        "--replace",
-        "--process-slot-var",
-    }
+# Long options that write a file or run a program (a configured diff or textconv driver). git accepts any
+# unique abbreviation ("--u" for --upload-pack), so an option is refused when it starts one of these or one
+# of these starts it.
+GIT_UNSAFE_LONG = ("--output", "--upload-pack", "--exec", "--ext-diff", "--textconv")
+# A word the shell ends a word on; a # right after one of these starts a comment.
+WORD_BREAKS = " \t\n;|&()<>"
+
+
+@dataclass(frozen=True)
+class OptSpec:
+    """The options a command may get, each spelled out in full. Anything else is refused: an unknown option,
+    an abbreviation ("--o" for --output) and a short letter not listed, wherever it stands in a cluster.
+    flags: short letters that stand alone. values: short letters that take a value, glued ("-k2") or the next
+    word ("-k 2"). glued: short letters whose value can only be glued ("-Iseconds"). long_flags: long options
+    without a value. long_values: long options with a value ("--key=2" or "--key 2"). long_glued: long options
+    whose value can only follow "=" (GNU optional arguments: "--replace=X"; bare "--replace" is refused, since
+    the tool would not take the next word as its value)."""
+
+    flags: str = ""
+    values: str = ""
+    glued: str = ""
+    long_flags: frozenset[str] = frozenset()
+    long_values: frozenset[str] = frozenset()
+    long_glued: frozenset[str] = frozenset()
+
+
+# GNU sort: ordering and field options only. -o/--output writes a file, -T/-S/--compress-program and
+# --files0-from are left out with every other option.
+SORT = OptSpec(
+    flags="bdfgiMhnRrVuszcCm",
+    values="kt",
+    long_flags=frozenset(
+        {
+            "--ignore-leading-blanks",
+            "--dictionary-order",
+            "--ignore-case",
+            "--general-numeric-sort",
+            "--ignore-nonprinting",
+            "--month-sort",
+            "--human-numeric-sort",
+            "--numeric-sort",
+            "--random-sort",
+            "--reverse",
+            "--version-sort",
+            "--check",
+            "--merge",
+            "--stable",
+            "--unique",
+            "--zero-terminated",
+        }
+    ),
+    long_values=frozenset({"--key", "--field-separator"}),
+)
+# date: print options only; -s/--set and a bare MMDDhhmm operand set the clock, -f reads a file of dates.
+DATE = OptSpec(
+    flags="uR",
+    values="dr",
+    glued="I",
+    long_flags=frozenset({"--utc", "--universal", "--rfc-email", "--iso-8601"}),
+    long_values=frozenset({"--date", "--reference"}),
+    long_glued=frozenset({"--iso-8601", "--rfc-3339"}),
+)
+# xargs (GNU and BSD): options end at the first word that is not one, the command follows. GNU's -i, -l, -e
+# and bare --replace, --max-lines, --eof take an optional value that must be glued, so they are refused.
+XARGS = OptSpec(
+    flags="0rtx",
+    values="nLPsdIa",
+    long_flags=frozenset({"--null", "--no-run-if-empty", "--verbose", "--exit"}),
+    long_values=frozenset(
+        {"--max-args", "--max-procs", "--max-chars", "--delimiter", "--arg-file"}
+    ),
+    long_glued=frozenset({"--replace", "--max-lines"}),
+)
+# gh api with these options sends GET: -X/--method, -f/-F/--field/--raw-field and --input are left out.
+GH_API = OptSpec(
+    flags="i",
+    values="Hqtp",
+    long_flags=frozenset(
+        {"--paginate", "--slurp", "--include", "--silent", "--verbose"}
+    ),
+    long_values=frozenset(
+        {"--header", "--jq", "--template", "--cache", "--hostname", "--preview"}
+    ),
+)
+# gh auth status without -t/--show-token, which prints the token.
+GH_AUTH_STATUS = OptSpec(
+    flags="a",
+    values="h",
+    long_flags=frozenset({"--active"}),
+    long_values=frozenset({"--hostname"}),
+)
+# git fetch updates only remote-tracking refs and FETCH_HEAD with these options. -u, --depth, --unshallow,
+# --upload-pack and refspecs with ":" or "+" (which write local branches) are left out.
+GIT_FETCH = OptSpec(
+    flags="qvp",
+    long_flags=frozenset(
+        {"--quiet", "--verbose", "--prune", "--all", "--tags", "--no-tags", "--dry-run"}
+    ),
+)
+GIT_LS_REMOTE = OptSpec(
+    flags="htqb",
+    long_flags=frozenset(
+        {
+            "--heads",
+            "--tags",
+            "--branches",
+            "--refs",
+            "--quiet",
+            "--exit-code",
+            "--get-url",
+            "--symref",
+        }
+    ),
+    long_values=frozenset({"--sort"}),
 )
 # sed scripts that only print or substitute. A /regex/ address or s/// part cannot hold another command,
 # and the s flags exclude w (write a file) and e (run the pattern space as a command).
@@ -72,24 +170,33 @@ GLOB_START = "*?["
 
 
 def join_lines(command: str) -> str:
-    """Drop backslash-newline outside single quotes, as the shell does before it reads words."""
+    """Drop backslash-newline outside single quotes and outside comments, as the shell does before it reads
+    words. A # at the start of a word opens a comment that runs to the end of the line as written: bash and
+    zsh do not join lines there, so "true # \\" followed by a newline leaves the next line a command."""
     out: list[str] = []
     quote = ""
+    boundary = True  # at the start of a word
     i, n = 0, len(command)
     while i < n:
         c = command[i]
         if quote == "'":
             quote = "" if c == "'" else quote
         elif c == "\\" and i + 1 < n:
-            if command[i + 1] == "\n":
-                i += 2
-                continue
-            out.append(c)
-            c = command[i + 1]
-            i += 1
+            if command[i + 1] != "\n":
+                out.extend((c, command[i + 1]))
+                boundary = False
+            i += 2  # a joined line leaves the word state as it was
+            continue
+        elif c == "#" and boundary and not quote:
+            end = command.find("\n", i)
+            end = n if end < 0 else end
+            out.append(command[i:end])
+            i = end
+            continue
         elif c in "'\"" and not (quote == '"' and c == "'"):
             quote = "" if quote == c else c
         out.append(c)
+        boundary = not quote and c in WORD_BREAKS
         i += 1
     return "".join(out)
 
@@ -132,7 +239,10 @@ def glob_words(segment: str) -> bool:
         elif c in BLANKS:
             start = True
         else:
-            if start and c in GLOB_START:
+            lone_bracket = c == "[" and segment[i + 1 : i + 2] in ("", *BLANKS)
+            if (
+                start and c in GLOB_START and not lone_bracket
+            ):  # "[" alone is the test command
                 return True
             start = False
         i += 1
@@ -166,7 +276,11 @@ def split_command(command: str) -> list[str] | None:
             i = braced.end() - 1
         elif c == "$" and not quote and command[i + 1 : i + 2] in ("'", '"'):
             return None  # $'...' and $"..." end where the shell, not this reader, says
+        elif c == "$" and command[i + 1 : i + 2] in ("~", "=", "^"):
+            return None  # zsh $~x globs the value (with (e:...:) qualifiers), $=x splits it, $^x distributes it
         elif c == "\\" and i + 1 < n:
+            if command[i + 1] == "\n":
+                return None  # join_lines left it, so this reader and the shell disagree on a comment
             buf.extend((c, command[i + 1]))
             i += 1
         elif quote == '"':
@@ -246,6 +360,55 @@ def short_flag(arg: str, letters: str) -> bool:
     )
 
 
+def operands(args: list[str], spec: OptSpec, stop: bool = False) -> list[str] | None:
+    """The words of args that are neither options nor option values, or None when an option is not on spec's
+    list or lacks its value. stop: options end at the first operand and the rest is returned whole (xargs,
+    where a command follows); otherwise options may stand anywhere, as GNU tools and gh allow."""
+    found: list[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--":
+            return [*found, *args[i:]]
+        if arg.startswith("--"):
+            name, eq, _ = arg.partition("=")
+            if name in spec.long_values:
+                if not eq:
+                    if i >= len(args):
+                        return None
+                    i += 1
+            elif not (
+                (eq and name in spec.long_glued) or (not eq and arg in spec.long_flags)
+            ):
+                return None
+        elif arg.startswith("-") and arg != "-":
+            for pos, letter in enumerate(arg[1:], start=1):
+                if letter in spec.glued:
+                    break  # the rest of the cluster, possibly empty, is its value
+                if letter in spec.values:
+                    if pos == len(arg) - 1:  # the value is the next word
+                        if i >= len(args):
+                            return None
+                        i += 1
+                    break
+                if letter not in spec.flags:
+                    return None
+        elif stop:
+            return [*found, *args[i - 1 :]]
+        else:
+            found = [*found, arg]
+    return found
+
+
+def git_unsafe(arg: str) -> bool:
+    """A long option that is, or abbreviates, one of GIT_UNSAFE_LONG."""
+    name = arg.split("=", 1)[0]
+    if not name.startswith("--") or name == "--":
+        return False
+    return any(u.startswith(name) or name.startswith(u) for u in GIT_UNSAFE_LONG)
+
+
 def git_reads(args: list[str]) -> bool:
     rest = list(args)
     while rest and (
@@ -256,8 +419,13 @@ def git_reads(args: list[str]) -> bool:
     if not rest:
         return False
     sub, opts = rest[0], rest[1:]
-    if any(o.startswith(GIT_UNSAFE_PREFIXES) for o in opts):
+    if any(git_unsafe(o) for o in opts):
         return False
+    if sub == "fetch":
+        refs = operands(opts, GIT_FETCH)
+        return refs is not None and not any(":" in r or r.startswith("+") for r in refs)
+    if sub == "ls-remote":
+        return operands(opts, GIT_LS_REMOTE) is not None
     flags = [o for o in opts if o.startswith("-")]
     if sub == "branch":
         listing = (
@@ -295,13 +463,25 @@ def awk_reads(args: list[str]) -> bool:
 
 
 def gh_api_reads(args: list[str]) -> bool:
-    for arg in args:
-        if arg.startswith("--"):
-            if arg.startswith(GH_API_WRITE_LONG):
-                return False
-        elif arg.startswith("-") and arg[1:2] in GH_API_WRITE_SHORT:
-            return False
-    return True
+    """gh api <endpoint> with options that keep the request a GET."""
+    endpoint = operands(args, GH_API)
+    return endpoint is not None and len(endpoint) == 1
+
+
+def gh_auth_status_reads(args: list[str]) -> bool:
+    return operands(args, GH_AUTH_STATUS) == []
+
+
+def sort_reads(args: list[str]) -> bool:
+    return operands(args, SORT) is not None
+
+
+def date_reads(args: list[str]) -> bool:
+    """date that prints: one +FORMAT at most; any other operand sets the clock."""
+    words = operands(args, DATE)
+    return (
+        words is not None and len(words) <= 1 and all(w.startswith("+") for w in words)
+    )
 
 
 def sed_reads(args: list[str]) -> bool:
@@ -316,27 +496,8 @@ def sed_reads(args: list[str]) -> bool:
 
 
 def xargs_command(args: list[str]) -> list[str] | None:
-    """The command xargs would run, after its options. None when an option is missing its value."""
-    i = 0
-    while i < len(args) and args[i].startswith("-") and args[i] != "-":
-        arg = args[i]
-        i += 1
-        if arg == "--":
-            break
-        if arg.startswith("--"):
-            if "=" not in arg and arg in XARGS_VALUE_LONG:
-                if i >= len(args):
-                    return None
-                i += 1
-            continue
-        for pos, letter in enumerate(arg[1:], start=1):
-            if letter in XARGS_VALUE_LETTERS:
-                if pos == len(arg) - 1:  # value is the next argument
-                    if i >= len(args):
-                        return None
-                    i += 1
-                break
-    return args[i:]
+    """The command xargs would run, after its options. None when an option is not on XARGS or lacks its value."""
+    return operands(args, XARGS, stop=True)
 
 
 def loops_closed(parsed: list[list[str]]) -> bool:
