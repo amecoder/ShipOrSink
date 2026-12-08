@@ -234,6 +234,9 @@ for w in -- '--stealth' 'sos_stealth.py start' 'sos_stealth.py freeze' 'merge-ok
   grep -qF -- "$w" "$CY" && ok "cycle mentions $w" || bad "cycle lacks $w"
 done
 grep -q 'ralph-loop' "$DL" && bad "done-loop still points at the ralph-loop plugin" || ok "done-loop no longer uses ralph-loop"
+grep -q 'Base directory' "$CY" && ok "cycle finds <sos> from the skill's Base directory" || bad "cycle lacks Base directory"
+# a fixed ~/.claude cache path ignores CLAUDE_CONFIG_DIR, and `tail -1` without sort -V picks 0.9 over 0.10
+grep -rn '~/\.claude/plugins/cache\|\$HOME/\.claude/plugins/cache' "$PLUGIN" && bad "a plugin file hard-codes the ~/.claude plugin cache" || ok "no hard-coded ~/.claude plugin cache path"
 grep -q 'stealth\|스텔스' "$DL" && ok "done-loop points at stealth" || bad "done-loop lacks stealth"
 [ ! -e "$PLUGIN/references/ralph-prompt.md" ] && ok "ralph-prompt.md removed" || bad "ralph-prompt.md still there"
 grep -rq 'ralph-prompt\|무인-장시간-실행--ralph-loop' "$PLUGIN" && bad "a link to the removed section remains" || ok "no dead ralph links"

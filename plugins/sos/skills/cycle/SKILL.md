@@ -63,7 +63,7 @@ description: >-
 
 ## 스텔스
 
-사람이 SPEC·TC·DESIGN 을 승인한 뒤에 `/sos:cycle --stealth` 로 시작한다. 그다음은 사람에게 묻고 기다리지 않는다. 완료 조건(SPEC 의 AC, TC, 잠긴 테스트, `done.sh`)은 바꾸지 않는다. 아래 `<sos>` 는 이 플러그인 폴더다(`ls -d ~/.claude/plugins/cache/*/sos/*/ | tail -1`).
+사람이 SPEC·TC·DESIGN 을 승인한 뒤에 `/sos:cycle --stealth` 로 시작한다. 그다음은 사람에게 묻고 기다리지 않는다. 완료 조건(SPEC 의 AC, TC, 잠긴 테스트, `done.sh`)은 바꾸지 않는다. 아래 `<sos>` 는 이 스킬의 Base directory 에서 두 단계 위(sos 설치본)다. 명령에는 그 절대 경로를 펼쳐 쓴다 — 플러그인 캐시 폴더를 `ls` 로 찾으면 설정 폴더(`CLAUDE_CONFIG_DIR`)가 다르거나 판이 여럿일 때 다른 판을 집는다.
 
 1. **시작**: 되짚기 장치가 켜져 있으면 무엇을 스텔스로 돌릴지(기능 폴더, 작업 목록, 머지까지 간다는 것) 되짚고 승인을 받는다. 승인되면 DESIGN.md 의 태스크 분해를 작업으로 넘겨 `python3 <sos>/scripts/sos_stealth.py start --feature-dir docs/features/<기능> --task T1:<제목>:AC-01,AC-02 --task T2:<제목>:AC-03` 을 실행한다. 작업마다 맡을 AC 를 `:` 뒤에 쉼표로 적는다 — DESIGN 의 태스크가 어느 AC 를 채우는지 그대로 옮긴다. `done.sh.approved` 의 `check` AC 는 모두 어느 작업이든 맡아야 하고, 맡은 AC 는 그 파일에 있어야 한다. 시작 점검(세 문서 머리의 `status: approved`, `done.sh.approved`, 작업별 AC, 기능 브랜치, `sos-doctor` 필수 도구)이 실패하면 고치지 말고 사람에게 알린다. 성공하면 브랜치를 바꾸지 말고 그 답을 끝낸다. 첫 Stop 훅이 이 세션을 스텔스에 묶는다.
 2. **반복**: 응답이 끝날 때마다 Stop 훅이 다음 단계를 지시한다. 작업마다 `sos:build` → `sos:done` → `sos:ship` 을 돈다. 첫 작업은 지금 기능 브랜치에서 한다. 다음 작업은 앞 작업이 머지됐든 초안으로 넘어갔든 기본 브랜치로 돌아가 `git pull` 한 뒤 `<기능 브랜치>-<ID>` 브랜치를 새로 딴다(상태 파일은 저장소 공용이라 브랜치가 바뀌어도 이어진다). 초안으로 넘긴 작업의 변경은 그 초안 PR 에만 남는다. 단계가 바뀌면 `sos_stealth.py task <ID> --stage <단계>` 로 적는다. 정할 것은 묻지 않고 세션 모델이 정한다. 화면·문구를 바꾸는 작업이면 시안(as-is·to-be)을 만들어 PR 본문에 붙인다.
