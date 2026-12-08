@@ -7,6 +7,12 @@
 
 ## 다음 릴리스
 
+- **#51** `5fdc808` 기능: 되짚기 장치 승인 말·읽기 명령 확대와 셸 판정 우회 수정
+  - 짧은 승인 말(`ㅇㅇ`·`굿`·`이어서 진행`·`계속 진행`)과 번호로 고른 답을 승인으로 받고, 잠긴 턴의 읽기 명령(`readlink`·`ps`·`for` 반복문 등)을 더 받는다. 셸 판정을 새 파일 `hooks/restate_shell.py` 로 옮기고, 독립 보안 검토 여섯 번에서 찾은 「읽기로 보이지만 실제로는 쓰거나 실행하는」 꼴을 막았다(옵션 허용 목록, zsh 산술 평가, sed `\/` 등). 판정 실패·시간 초과·상태 파일 고장은 잠근 채로 두고(fail-closed, 새 파일 `hooks/restate_state.py`), 두 훅에 `onFailure: "block"` 을 달았다. #56 의 스텔스 잠금 건너뛰기는 새 구조로 옮겼다. 1811줄이라 `large-pr-approved` 라벨(2026-12-08 사용자 승인)
+
+- **#57** `06d56ca` 기능: 스텔스 중 완료 조건과 배포 명령 잠금 (PR 4b)
+  - `hooks/stealth_guard.py`: 스텔스 중 SPEC·TC·`done.sh`·TEST-LEDGER 쓰기와 배포성 명령(태그, 강제·기본 브랜치 푸시, 릴리스, 패키지·이미지 배포, kubectl·helm·terraform 등)을 막는다. 판정은 `scripts/sos_stealth_cmds.py` 가 셸 단어를 풀어 서브커맨드 위치로 본다. 프로젝트 설정 `stealth_deny` 로 패턴을 더한다. agy 독립 리뷰 네 번([필수] 3 → 1 → 1 → 0)
+
 - **#56** `eb80c2d` 기능: 스텔스 랄프 상태와 Stop 훅 반복 장치 (PR 4a)
   - `scripts/sos_stealth.py`: 시작 점검(SPEC·TC·DESIGN `status: approved`, `done.sh.approved`, 기능 브랜치, doctor 필수 도구)과 공용 git 폴더의 상태 파일. `hooks/stealth_loop.py`: Stop 훅이 다음 단계를 이어 시키고, 사람 글이면 멈추고 「이어서 진행」이면 다시 간다. 진척 없는 3회·상한 300회면 스스로 멈춘다. 되짚기 장치는 Stop 훅이 묶은 세션의 멈추지 않은 스텔스에서만 잠금을 건너뛴다. 4b(잠금)·4c(절차) 전에는 시작 절차가 없어 사용자 동작은 그대로다
   - 확인할 사실 2·4번을 실제 세션(2.1.339)으로 확인: Stop 훅이 이어 간 턴에는 UserPromptSubmit 이 불리지 않고, 플러그인 훅이 PreCompact·SessionStart(`compact`)를 받는다. agy 독립 리뷰 세 번([필수] 8 → 2 → 0)
