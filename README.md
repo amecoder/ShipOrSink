@@ -20,8 +20,19 @@ claude plugin marketplace add amecoder/ShipOrSink
 claude plugin install sos@shiporsink
 ```
 
-기본 도구는 `git`, `python3`, `bash`다.
-번들된 sos 표준의 훅에는 `jq`도 필요하다.
+### 설치 필요 사항
+
+플러그인 설치로는 명령줄 도구가 깔리지 않는다. 설치한 뒤 `/sos:doctor` 를 치면 빠진 도구와 설치 명령을 알려 주고, 승인하면 깔아 준다.
+
+| 도구 | 구분 | 쓰는 곳 |
+|---|---|---|
+| `git`, `bash`, `python3` | 필수 | 모든 단계와 훅 |
+| `jq` | 필수 | 번들된 sos 표준의 훅 |
+| `gh` | 선택 | `sos:ship` 의 PR, 스텔스 머지 |
+| `codex` | 선택 | 스텔스 토론, 독립 리뷰. 없으면 Claude 하위 에이전트가 대신한다 |
+| `agy` | 선택 | 스텔스 토론. 없으면 Claude 하위 에이전트가 대신한다 |
+| `playwright` | 선택 | 시안 먼저의 스크린샷. 없으면 HTML 경로와 텍스트로만 보여 준다 |
+
 언어 설정을 검사하려면 Ruff, ESLint 등 해당 언어의 도구가 설치돼 있어야 한다.
 
 ### 첫 사용
