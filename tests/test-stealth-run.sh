@@ -112,10 +112,14 @@ git -C "$R" reset -q --hard HEAD~1; SHA="$(git -C "$R" rev-parse HEAD)"
 git -C "$R" commit -q --allow-empty -m "new push after the review"
 OUT="$(gate)"; RC=$?
 expect "a review of an older HEAD does not count" 1 "$RC"
+printf '%s' "$OUT" | grep -q '독립 리뷰' && ok "the refusal is the missing review of the new HEAD" || bad "message: $OUT"
 git -C "$R" reset -q --hard HEAD~1
 printf -- '~~~\n```\n~~~\n- [필수] after a fence that stays closed\n[필수] 0건\n' > "$RV"
 OUT="$(gate)"; RC=$?
 expect "a fence closes only with its own char: the finding counts" 1 "$RC"
+printf -- '```inline``` code at a line start\n[필수] 0건\n' > "$RV"
+OUT="$(gate)"; RC=$?
+expect "inline code at a line start is no fence: the count line still counts" 0 "$RC"
 printf -- '**1. [필수]** bold numbered finding\n[필수] 0건\n' > "$RV"
 OUT="$(gate)"; RC=$?
 expect "a bold numbered finding counts" 1 "$RC"

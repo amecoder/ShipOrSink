@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
-FINDING_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?(?:\*\*)?\[필수\]")
+FINDING_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?\[필수\]")
 COUNT_RE = re.compile(
     r"^\s*(?:[-*+]\s+|#+\s+)?(?:총\s*)?\[필수\]\s*(?:개수|건수|합계|count)?\s*[:：]?\s*(\d+)\s*(?:건|개)?\s*\.?\s*$",
     re.IGNORECASE,
@@ -48,7 +48,8 @@ def review_problem(review: Path) -> str | None:
                 if not f.group(2).strip():
                     fence = ""
             continue
-        if f:
+        # A backtick run with a backtick after it is inline code, not a fence (CommonMark).
+        if f and not (f.group(1)[0] == "`" and "`" in f.group(2)):
             fence = f.group(1)
             continue
         line = raw.replace("**", "")
@@ -89,7 +90,9 @@ def run(argv: list[str], cwd: Path, limit: int) -> tuple[int, str]:
     except subprocess.TimeoutExpired:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        # A child that left the group may hold the pipe open: stop waiting.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.communicate(timeout=5)
         return -1, f"{limit}초 안에 끝나지 않았어"
     return proc.returncode, out.decode("utf-8", "replace")[-800:]
 

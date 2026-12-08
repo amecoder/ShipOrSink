@@ -64,7 +64,9 @@ def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
     except subprocess.TimeoutExpired:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        # A child that left the group may hold the pipe open: stop waiting.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.communicate(timeout=5)
         raise
     # Bytes in, decoded here: a non-UTF-8 answer is kept, never a crash.
     return subprocess.CompletedProcess(
