@@ -7,10 +7,14 @@ DOCTOR="$PLUGIN/scripts/sos-doctor.py"
 PY="$(python3 -c 'import sys; print(sys.executable)')"  # the real binary, not a version-manager shim that needs PATH
 [ -f "$DOCTOR" ] || { echo "  FAIL script missing: $DOCTOR"; echo "PASS=0 FAIL=1"; exit 1; }
 
+TMPS=()
+trap 'rm -rf "${TMPS[@]}"' EXIT
+
 # fake_path <tool...>: a temp dir holding only the named tools, as stub scripts
 fake_path() {
   local d t
   d="$(mktemp -d "${TMPDIR:-/tmp}/sos-doctor.XXXXXX")"
+  TMPS+=("$d")
   for t in "$@"; do
     printf '#!/bin/sh\necho "%s 9.9.9"\n' "$t" > "$d/$t"
     chmod +x "$d/$t"
@@ -71,9 +75,39 @@ run "$P" other
 printf '%s\n' "$OUT" | grep -q 'apt-get\|brew install' && bad "guessed a package manager: $OUT" || ok "no guessed command"
 printf '%s\n' "$OUT" | grep -q 'https://jqlang.org' && ok "jq docs link" || bad "no docs link: $OUT"
 
-echo "D7 skill and README list the same tools"
-for t in jq gh codex agy playwright; do
-  grep -q "$t" "$PLUGIN/skills/doctor/SKILL.md" && grep -q "\`$t\`" "$ROOT/README.md" && ok "$t documented" || bad "$t missing from skill or README"
-done
+echo "D7 skill and README list every tool the script checks, with the same required/optional split"
+out="$("$PY" - "$DOCTOR" "$PLUGIN/skills/doctor/SKILL.md" "$ROOT/README.md" <<'PY2'
+import importlib.util, re, sys
+spec = importlib.util.spec_from_file_location("doctor", sys.argv[1]); m = importlib.util.module_from_spec(spec)
+sys.modules["doctor"] = m; spec.loader.exec_module(m)
+problems = []
+for doc in sys.argv[2:]:
+    rows = [l for l in open(doc).read().splitlines() if l.startswith("| `")]
+    for tool in m.TOOLS:
+        row = next((r for r in rows if f"`{tool.name}`" in r), None)
+        want = "필수" if tool.required else "선택"
+        if row is None or want not in row:
+            problems.append(f"{doc.rsplit('/', 1)[-1]}:{tool.name}")
+print(",".join(problems) or "ok")
+PY2
+)"
+[ "$out" = "ok" ] && ok "skill and README tables match TOOLS" || bad "tables differ: $out"
+
+echo "D8 probes that fail: non-zero shim, version on stderr only, no answer"
+P="$(fake_path git bash python3)"
+printf '#!/bin/sh\necho "shim: no version set" >&2\nexit 3\n' > "$P/jq"; chmod +x "$P/jq"
+printf '#!/bin/sh\necho "gh 2.0 (stderr)" >&2\n' > "$P/gh"; chmod +x "$P/gh"
+printf '#!/bin/sh\nexec %s 5\n' "$(command -v sleep)" > "$P/codex"; chmod +x "$P/codex"
+OUT="$(PATH="$P" SOS_DOCTOR_OS=linux-apt SOS_DOCTOR_TIMEOUT=1 "$PY" "$DOCTOR" 2>&1)"; RC=$?
+printf '%s\n' "$OUT" | grep 'jq' | grep -q 'exit 3' && ok "non-zero shim shows its exit code" || bad "shim: $OUT"
+printf '%s\n' "$OUT" | grep 'gh' | grep -q 'gh 2.0 (stderr)' && ok "stderr version shown" || bad "stderr: $OUT"
+printf '%s\n' "$OUT" | grep 'codex' | grep -q 'no answer' && ok "hanging probe times out" || bad "timeout: $OUT"
+
+echo "D9 --json with a required tool missing: exit 1 and the name in required_missing; dnf hints"
+P="$(fake_path git bash python3)"
+run "$P" linux-dnf --json
+expect "json exit when jq missing" 1 "$RC"
+res="$(printf '%s' "$OUT" | "$PY" -c 'import json,sys; d=json.load(sys.stdin); t={x["name"]:x for x in d["tools"]}; print("ok" if d["required_missing"]==["jq"] and t["jq"]["install"]=="sudo dnf install -y jq" else d)')"
+[ "$res" = "ok" ] && ok "required_missing and dnf hint" || bad "json: $res"
 
 summary

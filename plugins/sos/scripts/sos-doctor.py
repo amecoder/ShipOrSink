@@ -5,7 +5,8 @@ Required tools (exit 1 when one is missing): git, bash, python3, jq.
 Optional tools (reported, exit 0): gh, codex, agy, playwright.
 The script never installs anything; the sos:doctor skill shows the commands and runs them
 only after the user approves. `--json` is read by the stealth start check.
-SOS_DOCTOR_OS (darwin | linux-apt | linux-dnf | other) overrides OS detection for tests.
+SOS_DOCTOR_OS (darwin | linux-apt | linux-dnf | other) overrides OS detection, and SOS_DOCTOR_TIMEOUT
+(seconds, default 5) the version-probe timeout; both exist for tests.
 """
 
 from __future__ import annotations
@@ -89,14 +90,14 @@ TOOLS: tuple[Tool, ...] = (
         ("stealth debate", "independent review"),
         ("--version",),
         "https://github.com/openai/codex",
-        any_os="npm install -g @openai/codex",
+        any_os="npm install -g @openai/codex  # needs Node.js and npm",
     ),
     Tool(
         "agy",
         False,
         ("stealth debate",),
         ("--version",),
-        "the Antigravity CLI install guide",
+        "the Antigravity CLI install guide from its publisher",
     ),
     Tool(
         "playwright",
@@ -104,7 +105,7 @@ TOOLS: tuple[Tool, ...] = (
         ("design preview screenshots",),
         ("--version",),
         "https://playwright.dev/docs/intro",
-        any_os="npm install -g playwright && playwright install chromium",
+        any_os="npm install -g playwright && playwright install chromium  # needs Node.js and npm",
     ),
 )
 
@@ -132,18 +133,26 @@ def install_hint(tool: Tool, os_name: str) -> str:
 
 
 def version_of(path: str, args: tuple[str, ...]) -> str:
+    """First line of the tool's version output, or a short reason when the probe fails."""
+    timeout = float(os.environ.get("SOS_DOCTOR_TIMEOUT") or VERSION_TIMEOUT)
     try:
         done = subprocess.run(
             [path, *args],
             capture_output=True,
             text=True,
-            timeout=VERSION_TIMEOUT,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            timeout=timeout,
             check=False,
         )
+    except subprocess.TimeoutExpired:
+        return "(version unknown: no answer)"
     except (OSError, subprocess.SubprocessError) as exc:
         return f"(version unknown: {exc.__class__.__name__})"
+    if done.returncode != 0:
+        return f"(version unknown: exit {done.returncode})"
     lines = (done.stdout or done.stderr).strip().splitlines()
-    return lines[0] if lines else ""
+    return lines[0] if lines else "(version unknown)"
 
 
 @dataclass(frozen=True)
