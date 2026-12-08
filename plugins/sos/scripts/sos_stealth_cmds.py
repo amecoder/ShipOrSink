@@ -112,7 +112,52 @@ FORCE_LONG = (
     "--all",
     "--prune",
 )
-SUBCOMMANDS = {
+# Global options that take a value, per program: skipped to find the subcommand.
+VALUE_OPTS = {
+    "kubectl": {
+        "-n",
+        "--namespace",
+        "--context",
+        "--cluster",
+        "--user",
+        "-s",
+        "--server",
+        "--kubeconfig",
+        "--token",
+        "--as",
+        "--as-group",
+    },
+    "helm": {
+        "-n",
+        "--namespace",
+        "--kube-context",
+        "--kubeconfig",
+        "--kube-apiserver",
+        "--registry-config",
+        "--repository-config",
+        "--repository-cache",
+    },
+    "cargo": {"-Z", "--config", "-C", "--color"},
+    "npm": {"--prefix", "-w", "--workspace", "--userconfig", "--registry"},
+    "pnpm": {"--filter", "-F", "-C", "--dir"},
+    "yarn": {"--cwd"},
+    "bun": {"--cwd"},
+    "docker": {"--context", "-c", "-H", "--host", "--config", "--log-level", "-l"},
+    "podman": {
+        "--context",
+        "-c",
+        "-H",
+        "--host",
+        "--config",
+        "--log-level",
+        "-l",
+        "--connection",
+    },
+    "buildah": {"--root", "--runroot", "--storage-driver"},
+    "gh": {"-R", "--repo"},
+}
+# Deploying subcommands: the first positional, or the first two.
+FIRST = {
     "kubectl": {
         "apply",
         "rollout",
@@ -138,6 +183,28 @@ SUBCOMMANDS = {
     "podman": {"push"},
     "buildah": {"push"},
 }
+PAIRS = {
+    "yarn": {("npm", "publish")},
+    "docker": {("image", "push"), ("compose", "push"), ("manifest", "push")},
+    "podman": {("image", "push"), ("compose", "push"), ("manifest", "push")},
+}
+
+
+def positionals(name: str, args: list[str]) -> list[str]:
+    """Non-option words of `args` up to `--`, past options and their values."""
+    value_opts = VALUE_OPTS.get(name, set())
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        if a == "--":
+            break
+        if a in value_opts:
+            k += 2
+            continue
+        if not a.startswith("-") or a == "-":
+            out.append(a)
+        k += 1
+    return out
 
 
 def argvs(command: str, depth: int = 0) -> list[list[str]]:
@@ -190,9 +257,9 @@ def tag_writes(args: list[str]) -> bool:
     shorts = {
         c for a in args if a.startswith("-") and not a.startswith("--") for c in a[1:]
     }
-    if shorts & set("asufdmFe"):
+    if shorts & set("asufdmFe"):  # -n5 holds digits only, never these
         return True
-    listing = any(f in TAG_LIST or f.startswith("-n") for f in flags)
+    listing = bool(shorts & set("lnivh")) or any(f in TAG_LIST for f in flags)
     k, positional = 0, False
     while k < len(args):
         a = args[k]
@@ -241,21 +308,17 @@ def push_problem(args: list[str], at: Path, ctx: Any) -> str | None:
 
 
 def gh_problem(args: list[str], state: dict[str, Any]) -> str | None:
-    k = 0
-    while k < len(args) and args[k].startswith("-"):
-        k += 2 if args[k] in ("-R", "--repo") else 1
-    rest = args[k:]
-    sub = rest[:2]
+    pos = positionals("gh", args)
     if (
-        sub[:1] == ["release"]
-        and rest[1:2]
-        and rest[1] in ("create", "upload", "edit", "delete")
+        pos[:1] == ["release"]
+        and pos[1:2]
+        and pos[1] in ("create", "upload", "edit", "delete")
     ):
         return "gh release"
-    if sub == ["workflow", "run"]:
+    if pos[:2] == ["workflow", "run"]:
         return "gh workflow run"
-    if sub == ["pr", "merge"]:
-        return merge_problem(rest[2:], state)
+    if pos[:2] == ["pr", "merge"]:
+        return merge_problem(args, state)
     return None
 
 
@@ -280,7 +343,6 @@ def merge_problem(args: list[str], state: dict[str, Any]) -> str | None:
 def problem(argv: list[str], cwd: Path, state: dict[str, Any], ctx: Any) -> str | None:
     """Why this one command is a deploy the run must leave to a person, or None."""
     name, args = argv[0], argv[1:]
-    bare = [a for a in args if not a.startswith("-")]
     if name == "git":
         sub, rest, cdir = git_split(args)
         at = (cwd / cdir) if cdir else cwd
@@ -293,13 +355,12 @@ def problem(argv: list[str], cwd: Path, state: dict[str, Any], ctx: Any) -> str 
         return gh_problem(args, state)
     if name == "vercel" and any(a in ("--prod", "--production") for a in args):
         return "vercel --prod"
-    if (
-        name in ("docker", "podman")
-        and "buildx" in bare
-        and ("--push" in args or any("type=registry" in a for a in args))
-    ):
+    pos = positionals(name, args)
+    pushes = any(a in ("--push", "--push=true") or "type=registry" in a for a in args)
+    if name in ("docker", "podman") and pos[:1] == ["buildx"] and pushes:
         return "이미지 push"
-    words = SUBCOMMANDS.get(name)
-    if words and words & set(bare):
-        return f"{name} {sorted(words & set(bare))[0]}"
+    if pos and pos[0] in FIRST.get(name, set()):
+        return f"{name} {pos[0]}"
+    if tuple(pos[:2]) in PAIRS.get(name, set()):
+        return f"{name} {' '.join(pos[:2])}"
     return None

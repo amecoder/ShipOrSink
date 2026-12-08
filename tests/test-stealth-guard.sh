@@ -93,6 +93,18 @@ for c in "git tag --sort=-v:refname" "git tag -n5" "git tag --list=v*" "git tag 
   bash_guard "$R" "$c"
   expect "allowed: $c" 0 "$GRC"
 done
+# review round 2 of PR 4b: quoted words, paths, options between group and subcommand, subcommand position
+for c in "git push '--force'" "git 'push' origin 'main'" 'npm "publish"' "/usr/bin/git push -f" "./node_modules/.bin/vercel --prod" \
+         "gh release -R o/r create v1" "gh pr -R o/r merge 7" "gh workflow --repo=o/r run deploy.yml" "docker compose push" \
+         "docker buildx build --push=true -t img ." "yarn npm publish" "npm --prefix pkg publish"; do
+  bash_guard "$R" "$c"
+  expect "deploy blocked: $c" 2 "$GRC"
+done
+for c in "cargo test publish" "npm test -- publish" "pnpm test publish" "docker compose logs push" "docker logs push" \
+         "kubectl exec -it app -- redis-cli set k v" "kubectl get pods -n patch" "git tag -li 'v1*'" "git tag -ln5 'v1*'"; do
+  bash_guard "$R" "$c"
+  expect "allowed: $c" 0 "$GRC"
+done
 OUT="$(printf '{"session_id":"s1","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git status"}}' "$R" | CLAUDE_PLUGIN_OPTION_STEALTH_DENY='([bad' python3 "$GUARD" 2>&1)"; RC=$?
 expect "an invalid stealth_deny regex is skipped, not a wall" 0 "$RC"
 for c in "rm -rf docs/features" "rm -rf .git/sos" "mv $F /tmp/elsewhere"; do
