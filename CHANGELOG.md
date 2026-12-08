@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+- **#62** `4e8e7be` 수정: 스텔스 작업이 여럿일 때 작업별 AC 로 판정
+  - 기능 하나를 작업 여러 개로 나눠 머지할 때 마지막 작업 말고는 머지할 수 없던 결함(머지 관문·`sos:done` 루프·`sos:ship` 이 `done.sh` 전체 exit 0 을 요구, 두 번째 작업은 동결에서도 멈춤)을 고쳤다. PR 4 실제 세션 판정을 준비하다 찾았다
+  - `sos_stealth.py start --task T1:제목:AC-01,AC-02` 로 작업마다 AC 를 적는다(옮기는 법: 스텔스를 새로 시작할 때 AC 를 붙인다. 이미 돌고 있는 옛 상태는 예전처럼 `done.sh` 전체로 판정). 새 `done-check` 와 머지 관문은 머지한 작업 + 지금 작업의 AC 만 PASS 를 요구하고, ERROR·DONE 줄 없음·FAIL 없는 exit 1 은 고장으로 막는다. `freeze` 는 같은 사본이 있으면 통과한다
+  - agy 리뷰 [필수] 3건(같은 AC 덮어쓰기 우회, 빈 범위 통과, cycle 문구) 반영, 재리뷰 [필수] 0건. 새 시험 `tests/test-stealth-scope.sh` 54개, bats 439/439
 - **#61** `06c128b` 기능: 바뀐 파일과 관련된 테스트만 돌리는 test_changed.py
   - `references/implement-tdd.md`: RED·GREEN 은 새 테스트와 바꿀 코드에 닿는 테스트만 돌린다. `references/quick-mode.md`: 반복마다 전체를 돌리지 않고 Ship 검증 묶음이 한 번. 전체 테스트는 `sos:ship`·`sos:regress` 가 PR 직전에 돈다
   - 이 저장소: `scripts/test_changed.py`(바뀐 파일 이름을 언급하는 테스트, 직접·간접 importer 의 테스트, 표준 언어 bats, 바뀐 `.md` 의 markdownlint). CLAUDE.md 에 「고치는 동안 선택 실행, 머지 직전 전체 한 번」과 「리뷰는 PR 마다 한 번, [필수] 가 있을 때만 고친 부분 재리뷰」(2026-12-08 사용자 결정). 이 PR 기준 검사 시간 약 6분 → 52초
