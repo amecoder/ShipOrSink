@@ -62,6 +62,12 @@
       "title": "스텔스 머지 관문의 CI 기다리기",
       "description": "켜면 스텔스(/sos:cycle --stealth) 머지 관문이 PR 의 CI 검사가 끝날 때까지 기다리고(한 번에 기본 420초, done.sh 가 쓰고 남은 Bash 600초 안에서, 직접 정하려면 SOS_STEALTH_CI_TIMEOUT), 켜진 워크플로가 하나도 없어 검사가 없는 PR(CI 를 꺼 둔 저장소)도 머지를 허락한다. done.sh exit 0 과 리뷰 [필수] 0건은 그대로 본다. 기본 꺼짐: CI 가 지금 모두 통과해야 한다.",
       "default": false
+    },
+    "stealth_compact_pct": {
+      "type": "number",
+      "title": "스텔스 자동 압축 기준(%)",
+      "description": "sos-stealth.sh 로 연 스텔스 세션에서 자동 압축이 일어나는 컨텍스트 사용량. 1~95 의 정수, 기본 60. 그 세션에만 자동 압축을 켜고 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE 로 넘긴다(1M 모델은 1M 기준). 스텔스 중에는 컨텍스트 가드 알림을 내지 않는다.",
+      "default": 60
     }
   }
 }

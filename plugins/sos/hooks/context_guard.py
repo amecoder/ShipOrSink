@@ -7,6 +7,7 @@ option `context_guard_pct` the model gets `additionalContext`: on every UserProm
 per session on PostToolUse (a marker file, removed again when usage drops below the threshold).
 
 Off unless `context_guard_pct` is an integer 1..95 (context-guard.sh checks it before Python starts).
+Silent while this session drives an unpaused stealth run: auto-compaction (stealth_compact.py) takes over.
 Fails open: any error ends with exit 0 and no output.
 """
 
@@ -153,6 +154,24 @@ def should_notify(event: str, above: bool, marker: Path) -> bool:
     return True
 
 
+def stealth_drives(payload: dict[str, Any]) -> bool:
+    """True while this session drives an unpaused stealth run (sos_stealth state); False on any error."""
+    try:
+        here = Path(__file__).resolve().parent
+        for d in (here, here.parent / "scripts"):
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+        from sos_stealth import active, load  # pyright: ignore[reportMissingImports]
+        from stealth_loop import owns  # pyright: ignore[reportMissingImports]
+
+        cwd = Path(str(payload.get("cwd") or ".")).resolve()
+        found = load(cwd)
+        sid = str(payload.get("session_id") or "")
+        return found is not None and active(found[1]) and owns(cwd, found[1], sid)
+    except Exception:  # noqa: BLE001  # fail-open: the guard speaks as before
+        return False
+
+
 def guard(payload: dict[str, Any], threshold: int) -> str | None:
     """The message to show, or None."""
     event = payload.get("hook_event_name")
@@ -173,8 +192,11 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
         os.environ.get("CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW", "auto").strip().lower()
     )
     percent = tokens * 100 / window_size(option, tokens, chain)
+    above = percent >= threshold
+    if above and stealth_drives(payload):
+        return None  # checked only above the threshold: git runs on every tool call otherwise
     marker = marker_path(str(payload.get("session_id") or ""))
-    if not should_notify(event, percent >= threshold, marker):
+    if not should_notify(event, above, marker):
         return None
     text = MSG_COMPACT_ON if auto_compact_on(chain, global_config) else MSG_COMPACT_OFF
     return text.format(n=int(percent), m=threshold)

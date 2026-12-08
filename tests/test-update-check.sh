@@ -29,8 +29,8 @@ cleanup() { rm -rf "$W" "$R"; }
 echo "U0 hooks.json runs the check on SessionStart startup only"
 reg="$(jq -r '.hooks.SessionStart[]? | select(.matcher == "startup") | .hooks[].command' "$PLUGIN/hooks/hooks.json" 2>/dev/null)"
 case "$reg" in *'${CLAUDE_PLUGIN_ROOT}/scripts/update-check.py'*) ok "startup hook registered" ;; *) bad "startup hook missing: '$reg'" ;; esac
-other="$(jq -r '[.hooks.SessionStart[]? | select(.matcher != "startup")] | length' "$PLUGIN/hooks/hooks.json" 2>/dev/null)"
-[ "$other" = "0" ] && ok "no other SessionStart matcher" || bad "other SessionStart entries: $other"
+other="$(jq -r '[.hooks.SessionStart[]? | select(.matcher != "startup") | .hooks[].command | select(test("update-check"))] | length' "$PLUGIN/hooks/hooks.json" 2>/dev/null)"
+[ "$other" = "0" ] && ok "no other SessionStart matcher runs the check" || bad "update check on other SessionStart matchers: $other"
 
 echo "U1 newer stable tag on the remote is announced"
 setup 0.2.2 v0.2.1 v0.2.2 v0.3.0
