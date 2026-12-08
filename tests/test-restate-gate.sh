@@ -931,4 +931,94 @@ python3 -c 'import json'
 diff <(sort a) <(sort b)
 EOF
 
+echo "[G25] 0.5.1: 셸과 장치가 다르게 읽는 꼴(주석 속 따옴표, \$'…', 변수에 숨긴 옵션, \${…}·\$[…]·중괄호 확장)은 막는다"
+prompt g25 "새 일 해 줘" "$R/report.jsonl"; expect_state g25 locked "새 글은 잠금"
+for c in $'echo hi # \'\nrm x\n# \'' $'echo hi # "\nrm x\n# "' $'ls # \'\ntouch pwn'; do
+  bash_tool g25 "$c"; denied && ok "막힘: ${c//$'\n'/ \\n }" || bad "통과(막혀야 함): ${c//$'\n'/ \\n }" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g25 deny "$c"; done <<'EOF'
+echo $'\''; touch pwn # '
+echo $"x"
+x=-delete; find ./victim $x
+for o in -delete; do find ./victim $o; done
+find . -maxdepth 0 -{exec,x} touch pwn ;
+echo {a,b}
+x='$(touch f)'; echo "${x@P}"
+x='a[$(touch f)]'; echo $[x]
+echo "${x:-$(touch f)}"
+o=-o; sort $o out in.txt
+rg $x foo
+git -C $P status
+xargs $x < list.txt
+SOS_ROOT=-delete; find . $SOS_ROOT
+SOS_ROOT=/x; ls
+path=/tmp/x; ls
+for path in .; do ls; done
+for cdpath in /x; do cd a; done
+PWD=/x; mypy src
+RIPGREP_CONFIG_PATH=/x; rg foo
+PYTEST_ADDOPTS=-p; pytest
+XDG_CONFIG_HOME=/x; rg foo
+NODE_OPTIONS=--require=x; ls
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g25 pass "$c"; done <<'EOF'
+for f in a.txt b.txt; do wc -l $f; done
+P=/x/y; ls $P/hooks
+echo a#b
+echo "$HOME" "${HOME}"
+grep -n '#include' a.c
+rg -n 'foo{2}' src
+awk '{print $1}' a.txt
+python3 "$SOS_ROOT/scripts/claude-promote.py" status
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/claude-promote.py" unowned
+cat a.txt # 끝
+ls $PWD
+EOF
+
+echo "[G26] 0.5.1 2차 검토: 이스케이프·줄 잇기·CR 뒤의 #, 중첩·따옴표 든 중괄호, xargs 로 들어온 옵션, 옵션이 되는 글롭"
+prompt g26 "새 일 해 줘" "$R/report.jsonl"; expect_state g26 locked "새 글은 잠금"
+for c in 'echo a\ #b;rm x' $'echo a\\\n#b;rm x' $'echo a\r#b;rm x' $'x=\'$(touch f)\'; echo $\\\n{x@P}' \
+         $'echo "$\\\n(touch f)"' $'echo $\\\n\'\\\'\'; touch pwn # \''; do
+  bash_tool g26 "$c"; denied && ok "막힘: ${c//$'\n'/\\n}" || bad "통과(막혀야 함): ${c//$'\n'/\\n}" "rc=$RC out=$OUT"
+done
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g26 deny "$c"; done <<'EOF'
+find . -maxdepth 0 {-fprint,/tmp/x,-name,{}}
+find . -maxdepth 0 {-exec,sh,-c,'touch pwn',x,';'}
+sort {-o,/tmp/x,-t,' '} in.txt
+rg {--pre=sh,'a b'} foo
+echo -delete | xargs find .
+echo -o out | xargs sort in.txt
+find . *
+rg foo *
+git log ?
+FPATH=/x; ls
+MANPATH=/x; ls
+ZDOTDIR=/x; ls
+READNULLCMD=sh; ls
+SOS_PROMOTE_CACHE=/x python3 "$SOS_ROOT/scripts/claude-promote.py" status
+sort -S 1 --compress-program=sh big.txt
+date -s 2020-01-01
+date --set=2020-01-01
+test -v 'x[$(touch f)]'
+[ -v 'x[$(touch f)]' ]
+find . -name $PWD
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g26 pass "$c"; done <<'EOF'
+git stash show -p stash@{0}
+git log @{1}..HEAD
+fd -e md | xargs -I {} wc -l {}
+echo a b | xargs wc -l
+ls *.md
+find . -name '*.md'
+rg -n foo -g '*.md'
+find "$PWD" -name x
+python3 "$SOS_ROOT/scripts/claude-promote.py" status
+SOS_PROMOTE_REPO=o/r python3 "$SOS_ROOT/scripts/claude-promote.py" status
+date +%F
+sort -u a.txt
+echo a\ b
+EOF
+deep="$(printf 'xargs %.0s' $(seq 1 2000))ls"
+bash_tool g26 "$deep"; denied && ok "판정 중 오류(재귀 한도)는 잠긴 턴에서 막힘" || bad "판정 오류가 통과됨" "rc=$RC out=${OUT:0:200}"
+
 summary

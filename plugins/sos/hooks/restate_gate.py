@@ -44,6 +44,8 @@ from restate_runs import (  # noqa: E402
 )
 from restate_shell import (  # noqa: E402
     awk_reads,
+    expanded_vars,
+    glob_words,
     gh_api_reads,
     git_reads,
     loops_closed,
@@ -144,7 +146,6 @@ PLAIN_COMMANDS = frozenset(
         "diff",
         "cmp",
         "stat",
-        "date",
         "cd",
         "pwd",
         "echo",
@@ -196,7 +197,13 @@ ENV_FOR_COMMAND = re.compile(
 SHELL_ACTS_ON = re.compile(
     r"PATH|CDPATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|HIST\w*"
     r"|HOME|TMPDIR|LD_\w+|DYLD_\w+|GIT_\w+|GH_\w+|PYTHON\w*|\w*PAGER|EDITOR|VISUAL"
+    r"|PWD|OLDPWD|RIPGREP_CONFIG_PATH|PYTEST_\w+|XDG_\w+|NODE_OPTIONS"
+    r"|path|cdpath|fpath|module_path|manpath"  # zsh ties these to PATH, CDPATH, ...
+    r"|FPATH|MODULE_PATH|MANPATH|ZDOTDIR|READNULLCMD|NULLCMD|LESSOPEN|LESSCLOSE|GCONV_PATH"
 )
+# A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
+# plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
+ARG_VARS = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*|PWD")
 # "for NAME in WORDS; do COMMAND; done" is split into these segments. while/until run their condition as a
 # command and are not read here.
 LOOP_WORDS = frozenset({"for", "do", "done"})
@@ -450,11 +457,41 @@ def assignments_read(argv: list[str], moved: bool = False) -> bool:
     while rest and (match := ASSIGNMENT.fullmatch(rest[0])):
         names = [*names, match.group(1)]
         rest = rest[1:]
-    if not rest:
-        return not any(SHELL_ACTS_ON.fullmatch(name) for name in names)
-    plugin_env = any(PLUGIN_ENV.fullmatch(name) for name in names)
+    if not rest:  # a plugin folder set here would reach every later $SOS_ROOT
+        return not any(
+            SHELL_ACTS_ON.fullmatch(name) or PLUGIN_ENV.fullmatch(name)
+            for name in names
+        )
+    # SOS_PROMOTE_REPO only names which repo claude-promote.py reads; other plugin names move folders
+    plugin_env = any(
+        PLUGIN_ENV.fullmatch(name) and name != "SOS_PROMOTE_REPO" for name in names
+    )
     return all(ENV_FOR_COMMAND.fullmatch(name) for name in names) and reads_only(
         rest, moved, plugin_env
+    )
+
+
+def program_of(argv: list[str]) -> str:
+    """The program a segment runs: after NAME=value words and a loop's "do", without /usr/bin/."""
+    rest = list(argv)
+    while rest and (ASSIGNMENT.fullmatch(rest[0]) or rest[0] == "do"):
+        rest = rest[1:]
+    if not rest:
+        return ""
+    system = SYSTEM_BIN.fullmatch(rest[0])
+    return system.group(1) if system else rest[0]
+
+
+def vars_safe(segment: str, argv: list[str]) -> bool:
+    """Variables reach only plain commands, a loop's word list, or are plugin folders and $PWD."""
+    program = program_of(argv)
+    if not program or program in PLAIN_COMMANDS or program == "for":
+        return True
+    if glob_words(segment):
+        return False  # "find . *" gets a file named -delete as an option
+    # quoted, so a folder name with a blank stays one word
+    return all(
+        quoted and ARG_VARS.fullmatch(name) for name, quoted in expanded_vars(segment)
     )
 
 
@@ -485,6 +522,8 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return assignments_read(argv, moved)
     if cmd in LOOP_WORDS:
         return loop_part_reads(argv, moved, plugin_env)
+    if cmd in ("test", "[") and any(a in ("-v", "-R") for a in args):
+        return False  # bash evaluates an array subscript there: -v 'x[$(cmd)]' runs cmd
     if cmd in PLAIN_COMMANDS:
         return True
     if cmd in VERSION_COMMANDS and (
@@ -495,8 +534,12 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return not any(a.startswith(("--pre", "--hostname-bin")) for a in args)
     if cmd == "fd":
         return not any(a.startswith("--exec") or short_flag(a, "xX") for a in args)
-    if cmd == "sort":
-        return not any(a.startswith("--output") or short_flag(a, "o") for a in args)
+    if cmd == "sort":  # --compress-program runs a program
+        return not any(
+            a.startswith(("--output", "--compress")) or short_flag(a, "o") for a in args
+        )
+    if cmd == "date":  # -s / --set changes the clock
+        return not any(a.startswith("--set") or short_flag(a, "s") for a in args)
     if cmd == "uniq":
         return all(
             a.startswith("-") for a in args
@@ -524,11 +567,20 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return tuple(args[:2]) in GH_READ or (len(args) >= 2 and args[0] == "search")
     if cmd == "xargs":
         inner = xargs_command(args)
+        # no command means echo; otherwise only a plain command, since input lines become its arguments
         return inner is not None and (
-            not inner or reads_only(inner, moved, plugin_env)
-        )  # no command means echo
+            not inner
+            or (
+                program_of(inner) in PLAIN_COMMANDS
+                and reads_only(inner, moved, plugin_env)
+            )
+        )
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
-        return args[1:2] in (["status"], ["unowned"]) and args[2:] in ([], ["--strict"])
+        return (
+            not plugin_env
+            and args[1:2] in (["status"], ["unowned"])
+            and args[2:] in ([], ["--strict"])
+        )
     if cmd == "bash" and args[:1] and APPLY_SCRIPT.search(args[0]):
         return apply_reads(args[1:])
     if runs_only(argv, moved, plugin_env):
@@ -559,7 +611,7 @@ def blocked_part(command: str) -> str | None:
     if not loops_closed([argv for _, argv in parsed]):
         return "for 반복문 모양이 아닌 셸 명령(for … in …; do …; done)"
     for segment, argv in parsed:
-        if argv and not reads_only(argv, moved):
+        if argv and not (vars_safe(segment, argv) and reads_only(argv, moved)):
             return f"셸 명령 `{segment.strip()[:80]}`"
     return None
 
@@ -610,10 +662,14 @@ def run_tool(data: dict[str, Any]) -> None:
             cwd
         )  # relative paths in the command are resolved where the shell runs it
     tool_input = data.get("tool_input")
-    what = blocked(
-        str(data.get("tool_name") or ""),
-        tool_input if isinstance(tool_input, dict) else {},
-    )
+    try:
+        what = blocked(
+            str(data.get("tool_name") or ""),
+            tool_input if isinstance(tool_input, dict) else {},
+        )
+    except Exception as exc:  # locked and unjudgeable: deny (fail-closed), and leave the cause in the log
+        log_error("tool", exc)
+        what = "판정하다 오류가 난 도구 호출"
     if what is None:
         return
     print(

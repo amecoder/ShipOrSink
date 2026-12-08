@@ -61,14 +61,94 @@ SED_ADDR = r"(?:[0-9$]+|/[^/\n]*/)"
 SED_PRINT = re.compile(rf"{SED_ADDR}(?:,(?:{SED_ADDR}|[0-9$+]+))?p")
 SED_SUB = re.compile(r"s/[^/\n]*/[^/\n]*/[gpI0-9]*")
 SAFE_REDIRECT = re.compile(r"\s*(/dev/null|&[12])(?=[\s;|&]|$)")
+BRACED_NAME = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+# Braces the shell leaves as they are: "{}" (xargs -I {}) and git's "@{0}", "@{upstream}". Any other unquoted
+# brace may expand ({a,b}, nested or with quoted parts), so it is refused.
+GIT_AT_BRACE = re.compile(r"\{[\w.:/-]*\}")
+# A $NAME or ${NAME} the shell expands; the third group catches $1, $@, $* and a lone $.
+VAR_REF = re.compile(r"\$(?:\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*)|(.?))")
+BLANKS = " \t"  # the shell splits words on these only, not on \r or other characters Python calls space
+GLOB_START = "*?["
+
+
+def join_lines(command: str) -> str:
+    """Drop backslash-newline outside single quotes, as the shell does before it reads words."""
+    out: list[str] = []
+    quote = ""
+    i, n = 0, len(command)
+    while i < n:
+        c = command[i]
+        if quote == "'":
+            quote = "" if c == "'" else quote
+        elif c == "\\" and i + 1 < n:
+            if command[i + 1] == "\n":
+                i += 2
+                continue
+            out.append(c)
+            c = command[i + 1]
+            i += 1
+        elif c in "'\"" and not (quote == '"' and c == "'"):
+            quote = "" if quote == c else c
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def expanded_vars(segment: str) -> list[tuple[str, bool]]:
+    """(name, inside double quotes) of each variable the shell expands: outside single quotes. "" for $1, $@ ..."""
+    found: list[tuple[str, bool]] = []
+    quote = ""
+    i = 0
+    while i < len(segment):
+        c = segment[i]
+        if quote == "'":
+            quote = "" if c == "'" else quote
+        elif c == "\\":
+            i += 1
+        elif c == "$":
+            ref = VAR_REF.match(segment, i)
+            if ref:  # always matches; group 3 may be empty at the end
+                found = [*found, (ref.group(1) or ref.group(2) or "", quote == '"')]
+        elif c in "'\"" and not (quote == '"' and c == "'"):
+            quote = "" if quote == c else c
+        i += 1
+    return found
+
+
+def glob_words(segment: str) -> bool:
+    """True when a word starts with an unquoted * ? or [, which may expand to a file named like an option."""
+    quote, start = "", True
+    i = 0
+    while i < len(segment):
+        c = segment[i]
+        if quote:
+            quote = "" if c == quote else quote
+            start = False
+        elif c == "\\":
+            i += 1
+            start = False
+        elif c in "'\"":
+            quote, start = c, False
+        elif c in BLANKS:
+            start = True
+        else:
+            if start and c in GLOB_START:
+                return True
+            start = False
+        i += 1
+    return False
 
 
 def split_command(command: str) -> list[str] | None:
-    """Segments between unquoted ; & | and newlines. None when the command can write a file or run other code:
-    a redirect to anything but /dev/null or a file descriptor, $( ), backticks, a here-document, a subshell."""
+    """Segments between unquoted ; & | and newlines, comments dropped. None when the command can write a file
+    or run other code, or when the shell would split it differently: a redirect to anything but /dev/null or a
+    file descriptor, $( ), backticks, ${...} other than ${NAME}, $[...], $'...', $"...", a here-document,
+    a subshell, or a brace other than {} and git's @{...}. Backslash-newline is joined first, as the shell does."""
+    command = join_lines(command)
     segments: list[str] = []
     buf: list[str] = []
     quote = ""
+    boundary = True  # at the start of a word: a # here starts a comment
     i, n = 0, len(command)
     while i < n:
         c = command[i]
@@ -77,6 +157,15 @@ def split_command(command: str) -> list[str] | None:
             quote = "" if c == "'" else quote
         elif c == "`" or (c == "$" and command[i + 1 : i + 2] == "("):
             return None
+        elif c == "$" and command[i + 1 : i + 2] in ("{", "["):
+            # ${x@P}, ${x:-...} and $[...] can run code; only a plain ${NAME} is read
+            braced = BRACED_NAME.match(command, i)
+            if not braced:
+                return None
+            buf.extend(braced.group(0))
+            i = braced.end() - 1
+        elif c == "$" and not quote and command[i + 1 : i + 2] in ("'", '"'):
+            return None  # $'...' and $"..." end where the shell, not this reader, says
         elif c == "\\" and i + 1 < n:
             buf.extend((c, command[i + 1]))
             i += 1
@@ -92,21 +181,57 @@ def split_command(command: str) -> list[str] | None:
             target = SAFE_REDIRECT.match(command, i + 1)
             if not target:
                 return None
-            if buf and buf[-1].isdigit() and (len(buf) == 1 or buf[-2].isspace()):
+            if buf and buf[-1].isdigit() and (len(buf) == 1 or buf[-2] in BLANKS):
                 buf.pop()  # the file descriptor number glued to the redirect ("2>")
             buf.append(" ")
             i = target.end() - 1
+            boundary = True
+            i += 1
+            continue
         elif c == "<":
             if command[i + 1 : i + 2] in ("<", "("):
                 return None
             buf.append(" ")
+            boundary = True
+            i += 1
+            continue
         elif c in "()":
-            return None
+            return None  # subshell
+        elif c == "{":
+            if command[i : i + 2] == "{}":
+                brace = "{}"
+            elif (
+                buf
+                and buf[-1] == "@"
+                and (at := GIT_AT_BRACE.match(command, i))
+                and ".." not in at.group(0)
+            ):
+                brace = at.group(0)
+            else:
+                return (
+                    None  # {a,b}, {1..3}, a group, or anything the shell might expand
+                )
+            buf.extend(brace)
+            i += len(brace) - 1
+        elif c == "#" and boundary:
+            # a comment runs to the end of the line, quotes in it included; the next line is judged on its own
+            end = command.find("\n", i)
+            if end < 0:
+                break
+            i = end
+            continue
         elif c in ";|&\n":
             segments.append("".join(buf))
             buf = []
+            boundary = True
+            i += 1
+            continue
         else:
             buf.append(c)
+            boundary = c in BLANKS
+            i += 1
+            continue
+        boundary = False
         i += 1
     if quote:
         return None
