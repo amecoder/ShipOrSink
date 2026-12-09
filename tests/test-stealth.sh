@@ -152,6 +152,71 @@ python3 "$CLI" --cwd "$R" finish >/dev/null
 git -C "$R" checkout -qb feat/two; start "$R"; git -C "$R" checkout -q feat/demo
 [ "$(field "$R" "d['branch']")" = feat/two ] && ok "a finished branch does not hide the running run" || bad "saw: $(field "$R" "d['branch']")"
 
+echo "S3b a run left bound to a closed session: a person chooses to take it over"
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+O="$(prompt_hook "$R" s2 "안녕, 상태 좀 봐 줘")"
+printf '%s' "$O" | grep -q '끝나지 않은 스텔스가 있다' && ok "new session: offers the choice" || bad "no offer: $O"
+printf '%s' "$O" | grep -q '「이어서 진행」' && ok "offer names the resume words" || bad "offer lacks the words: $O"
+printf '%s' "$O" | grep -q '현재 작업 T1' && ok "offer names the task" || bad "offer lacks the task: $O"
+[ "$(field "$R" "d['session_id']")" = s1 ] && ok "offer does not take the run" || bad "run moved on an offer"
+[ "$(field "$R" "d['paused']")" = False ] && ok "offer does not pause the run" || bad "offer paused the run"
+[ -z "$(prompt_hook "$R" s2 "두 번째 글")" ] && ok "offer once per session" || bad "offered twice"
+O="$(prompt_hook "$R" s2 "이어서 진행")"
+[ "$(field "$R" "d['session_id']")" = s2 ] && ok "「이어서 진행」 takes over a run bound to another session" || bad "not taken: $(field "$R" "d['session_id']")"
+printf '%s' "$O" | grep -q '이어서 진행한다' && ok "takeover tells the model to go on" || bad "no go-on note: $O"
+[ -z "$(stop_hook "$R" s1)" ] && ok "the old session's Stop hook lets go" || bad "old session still driven"
+stop_hook "$R" s2 | grep -q decision && ok "the new session is driven" || bad "new session not driven"
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+prompt_hook "$R" s3 "/sos:cycle --stealth --resume" >/dev/null
+[ "$(field "$R" "d['session_id']")" = s3 ] && ok "the launcher's first prompt takes over too" || bad "launcher prompt did not take over"
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+W="$R-wt"; TMPS+=("$W"); git -C "$R" worktree add -q "$W" -b elsewhere 2>/dev/null
+[ -z "$(prompt_hook "$W" s4 "안녕")" ] && ok "another branch: no offer" || bad "offered on another branch"
+prompt_hook "$W" s4 "이어서 진행" >/dev/null
+[ "$(field "$R" "d['session_id']")" = s1 ] && ok "another branch: no takeover" || bad "taken from another branch"
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null; prompt_hook "$R" s1 "멈춰" >/dev/null
+O="$(prompt_hook "$R" s5 "뭐 하고 있었지")"
+printf '%s' "$O" | grep -q '멈춤(human)' && ok "paused run: the offer says paused" || bad "paused offer: $O"
+[ "$(field "$R" "d['paused']")" = True ] && ok "paused run stays paused after the offer" || bad "offer resumed the run"
+
+echo "S3c takeover edges"
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+[ -z "$(prompt_hook "$R" s2 "<task-notification>x</task-notification>")" ] && ok "a notification gets no offer" || bad "offered on a notification"
+printf '%s' "$(prompt_hook "$R" s2 "안녕")" | grep -q '끝나지 않은 스텔스' && ok "the next real prompt still gets the offer" || bad "offer lost after a notification"
+printf '%s' "$(prompt_hook "$R" s3 "안녕")" | grep -q '끝나지 않은 스텔스' && ok "each new session gets its own offer" || bad "s3 not offered"
+prompt_hook "$R" s2 "/sos:cycle --stealth" >/dev/null
+[ "$(field "$R" "d['session_id']")" = s2 ] && ok "/sos:cycle --stealth alone takes over" || bad "bare command did not take over"
+[ "$(field "$R" "'s2' in d.get('offered', [])")" = False ] && ok "the taker leaves the offered list" || bad "taker still offered"
+prompt_hook "$R" s3 "이어서 진행" >/dev/null
+printf '%s' "$(prompt_hook "$R" s2 "어디까지 했지")" | grep -q '끝나지 않은 스텔스' && ok "a session the run was taken from is offered again" || bad "s2 not offered after losing the run"
+D="$(mktemp -d "${TMPDIR:-/tmp}/sos-gate.XXXXXX")"; TMPS+=("$D"); mkdir -p "$D/restate-gate"
+for x in s2 s3; do echo '{"state":"locked"}' > "$D/restate-gate/$x.json"; done
+gate_as() { printf '{"session_id":"%s","cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/src.py","content":"x"}}' "$1" "$R" "$R" | CLAUDE_PLUGIN_DATA="$D" python3 "$GATE" tool; }
+[ -z "$(gate_as s3)" ] && ok "after takeover the new session passes the locked gate" || bad "taker denied: $(gate_as s3)"
+[ -n "$(gate_as s2)" ] && ok "the session it was taken from is locked again" || bad "old session still passes"
+python3 - "$(python3 "$CLI" --cwd "$R" path)" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["offered"] = None; json.dump(d, open(p, "w"))
+PY
+printf '%s' "$(prompt_hook "$R" s8 "안녕")" | grep -q '끝나지 않은 스텔스' && ok "a broken offered value still offers" || bad "offered: null broke the offer"
+
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+git -C "$R" checkout -qb feat/demo-T2
+printf '%s' "$(prompt_hook "$R" s6 "안녕")" | grep -q '끝나지 않은 스텔스' && ok "a later task's branch in the run's worktree gets the offer" || bad "no offer on the task branch"
+prompt_hook "$R" s6 "이어서 진행" >/dev/null
+[ "$(field "$R" "d['session_id']")" = s6 ] && ok "and can take the run over" || bad "no takeover on the task branch"
+
+R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
+python3 "$CLI" --cwd "$R" task T1 --status merged >/dev/null; python3 "$CLI" --cwd "$R" task T2 --status merged >/dev/null; python3 "$CLI" --cwd "$R" finish >/dev/null
+[ -z "$(prompt_hook "$R" s2 "안녕")" ] && ok "finished run: no offer" || bad "offered a finished run"
+prompt_hook "$R" s2 "이어서 진행" >/dev/null
+[ "$(field "$R" "d['status']")" = finished ] && ok "finished run: no takeover" || bad "finished run revived"
+
+R="$(approved_repo)"; start "$R"
+prompt_hook "$R" s2 "안녕" >/dev/null
+[ "$(field "$R" "d['pause_reason']")" = human ] && ok "never-bound run: a new session's words pause it (a person decides)" || bad "unbound run: $(state_of "$R")"
+stop_hook "$R" s2 | grep -q decision && bad "paused unbound run driven without resume words" || ok "never-bound run does not go on without resume words"
+
 echo "S4 restate gate steps aside while stealth runs"
 R="$(approved_repo)"; start "$R"; stop_hook "$R" s1 >/dev/null
 D="$(mktemp -d "${TMPDIR:-/tmp}/sos-gate.XXXXXX")"; TMPS+=("$D")

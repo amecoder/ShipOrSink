@@ -13,7 +13,11 @@ from __future__ import annotations
 #   prompt — UserPromptSubmit: a person's words in the bound session pause the
 #            run (D8); 「이어서 진행」 or `/sos:cycle --stealth [--resume]` from the
 #            run's branch resumes it, binds the current session and resets the
-#            stop count. This hook is the only way to resume.
+#            stop count. This hook is the only way to resume. A run bound to
+#            another session (its terminal closed, so nobody paused it) is taken
+#            over the same way: only a person's resume words on the run's branch
+#            move it, and the old session's Stop hook then lets go. Any other
+#            words in such a session only offer the choice, once per session.
 # Fail-open: any error lets the turn stop and is logged to stderr.
 
 import hashlib
@@ -30,6 +34,7 @@ NOTIFICATION = "<task-notification>"
 RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})
 RESUME_CMD = re.compile(r"/sos:cycle\s+--stealth(?:\s+--resume)?")
 STALL_LIMIT = 3
+OFFERED_MAX = 20
 CLI = Path(__file__).resolve().parent.parent / "scripts" / "sos_stealth.py"
 
 
@@ -83,6 +88,22 @@ def owns(cwd: Path, state: dict[str, Any], sid: str) -> bool:
     return bound == sid or (not bound and branch_of(cwd) == state.get("branch"))
 
 
+def at_run(cwd: Path, state: dict[str, Any]) -> bool:
+    """`cwd` is where the run lives: its start branch, or the worktree its last
+    Stop ran in (later tasks run on `<branch>-<ID>` branches of that worktree)."""
+    cur = branch_of(cwd)
+    if cur and cur == state.get("branch"):
+        return True
+    wt = state.get("worktree")
+    top = git(cwd, "rev-parse", "--show-toplevel")
+    return bool(wt and top and Path(top).resolve() == Path(str(wt)).resolve())
+
+
+def offered(state: dict[str, Any]) -> list[str]:
+    raw = state.get("offered")
+    return [str(x) for x in raw] if isinstance(raw, list) else []
+
+
 def run_stop(data: dict[str, Any]) -> dict[str, Any] | None:
     cwd = Path(str(data.get("cwd") or ".")).resolve()
     with locked(cwd):
@@ -100,6 +121,9 @@ def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
     if not owns(cwd, state, sid):
         return None
     state["session_id"] = sid
+    top = git(cwd, "rev-parse", "--show-toplevel")
+    if top:
+        state["worktree"] = str(Path(top).resolve())
     state["stops"] = int(state.get("stops", 0)) + 1
     fp = fingerprint(cwd, state)
     state["same_count"] = (
@@ -143,12 +167,11 @@ def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
     if state.get("status") != "running":
         return None
     owner = owns(cwd, state, sid)
-    # A paused run may also be taken over by a new session on the run's branch
-    # (a restarted Claude Code); a session elsewhere cannot take it.
-    takeover = (
-        bool(sid) and state.get("paused") and branch_of(cwd) == state.get("branch")
-    )
-    if resumes(prompt) and (owner or takeover):
+    # A person's resume words in a new session where the run lives take the run
+    # over, paused or not (a closed terminal leaves it running and bound to a
+    # dead session); a session elsewhere cannot take it.
+    on_branch = bool(sid) and at_run(cwd, state)
+    if resumes(prompt) and (owner or on_branch):
         state.update(
             paused=False,
             pause_reason="",
@@ -156,6 +179,8 @@ def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
             fingerprint="",
             same_count=0,
             stops=0,
+            # a session that drove the run gets the notice again if it is taken from it
+            offered=[x for x in offered(state) if x != sid],
         )
         save(path, state)
         note = f"[sos 스텔스] 이어서 진행한다. {task_line(state)}. 상태 파일 {path} 를 읽고 다음 단계를 진행해."
@@ -163,6 +188,20 @@ def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
         state.update(paused=True, pause_reason="human")
         save(path, state)
         note = "[sos 스텔스] 사람이 글을 써서 스텔스를 멈췄다. 평소처럼 답하고, 이어 가려면 사람이 「이어서 진행」이라고 쓴다."
+    elif not owner and on_branch and sid not in offered(state):
+        state["offered"] = [*offered(state), sid][-OFFERED_MAX:]
+        save(path, state)
+        how = (
+            f"멈춤({state.get('pause_reason')})"
+            if state.get("paused")
+            else "다른 세션에 묶인 채 서 있음(그 세션의 터미널이 닫혔을 수 있다. 아직 살아 있으면 "
+            "넘겨받아도 그 세션의 지금 턴은 끝까지 돈다)"
+        )
+        note = (
+            f"[sos 스텔스] 여기에 끝나지 않은 스텔스가 있다: {how}, {task_line(state)}. "
+            "스스로 이어 가지 말고 사람의 글에 평소처럼 답한 뒤, 답 끝에 이 사실을 알리고 "
+            "다시 돌리려면 「이어서 진행」이라고 쓰면 된다고 덧붙인다. 다시 돌릴지는 사람이 고른다."
+        )
     else:
         return None
     return note
