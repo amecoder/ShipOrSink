@@ -446,6 +446,45 @@ check "if … fi heredoc into cat"     pass "$(printf "if true; then cat; fi <<'
 check "case in \$( )"                pass 'echo $(case x in a) echo hi;; esac) && rm -rf dist'
 check "git -c remote push refspec"   pass 'git -c remote.origin.push=refs/heads/feat/x push origin'
 
+echo "D19 a large heredoc is judged in time (shlex grows a long word one char at a time)"
+# timed_check <name> <want> <command>: the plugin decision, and under 5 s.
+# The command goes in on stdin: 1.6 MB is too long for `jq --arg` (the argument list limit).
+timed_check() {
+  local start end got out
+  start=$(date +%s%N)
+  out="$(printf '%s' "$3" | jq -Rsc '{hook_event_name:"PreToolUse",tool_name:"Bash",
+          permission_mode:"bypassPermissions",cwd:"/tmp/work",tool_input:{command:.}}' \
+        | HOME="$FAKE_HOME" bash "$HOOK" 2>/dev/null)"
+  end=$(date +%s%N)
+  got="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "pass"' 2>/dev/null)"
+  got="${got:-pass}"
+  if [ "$got" = "$2" ] && [ $(( (end - start) / 1000000 )) -lt 5000 ]; then ok "$1"
+  else bad "$1 (want $2 under 5000 ms, got $got in $(( (end - start) / 1000000 )) ms)"; fi
+}
+BIG="$(head -c 1600000 /dev/zero | tr '\0' 'y' | fold -w 80)"
+timed_check "1.6 MB heredoc into a file"         pass "$(printf "cat <<'EOF' > big.txt\n%s\nEOF" "$BIG")"
+timed_check "1.6 MB heredoc, then a delete"      deny "$(printf "cat <<'EOF' > big.txt\n%s\nEOF\ngit branch -D main" "$BIG")"
+timed_check "1.6 MB heredoc into bash"           deny "$(printf "bash <<'EOF'\n%s\ngit branch -D main\nEOF" "$BIG")"
+timed_check "1.6 MB double-quoted argument"      deny "$(printf 'echo "%s" ; git branch -D main' "$BIG")"
+# tokens_of sets long quotes aside before shlex: on random input it must split exactly like shlex
+diffs="$(python3 - "$PLUGIN/standards/common/hooks" <<'PY'
+import random, shlex, sys
+sys.path.insert(0, sys.argv[1])
+import hooklib
+def ref(s):
+    try:
+        return shlex.split(s, posix=True)
+    except ValueError:
+        return ["__UNPARSEABLE__"]
+alpha = ["a", " ", "'", '"', "\\", "\n", "$", "x" * 600, "y" * 300, ";"]
+rng = random.Random(7)
+cases = ["".join(rng.choice(alpha) for _ in range(rng.randint(1, 12))) for _ in range(2000)]
+print(sum(hooklib.tokens_of(s) != ref(s) for s in cases))
+PY
+)"
+[ "$diffs" = 0 ] && ok "tokens_of splits like shlex on 2000 random inputs" \
+  || bad "tokens_of splits like shlex on 2000 random inputs ($diffs differ)"
+
 echo "D10 hook plumbing"
 if [ -f "$HOOK" ]; then
   out="$(printf 'not json' | HOME="$FAKE_HOME" bash "$HOOK" 2>/dev/null)"
