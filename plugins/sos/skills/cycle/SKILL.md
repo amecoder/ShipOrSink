@@ -45,7 +45,7 @@ description: >-
 4. 같은 실패가 진척 없이 3회면 멈춘다 — [debugging.md](../../references/debugging.md).
 5. 물어야 하면 번호 붙인 평문 질문으로 한 번에 묻고, 질문마다 추천 답을 붙인다.
 6. 프로젝트 저장소의 규칙(CLAUDE.md·.claude/rules)이 이 플러그인 설명과 다르면 프로젝트 쪽을 따른다.
-7. **시안 먼저**: 화면, 사용자가 읽는 문구, CLI 출력, 보고서 모양을 바꾸는 요청이면 모드와 상관없이 구현 파일을 고치기 전에 [design-preview.md](../../references/design-preview.md) 대로 `preview/` 에 as-is·to-be 와 `PREVIEW.md` 를 만들고, 시안 컨펌 질문으로 그 답을 끝낸다. 범위·위치·색 같은 다른 질문에 대한 승인은 시안 컨펌이 아니다. `PREVIEW.md` 에 `상태: 컨펌`(스텔스는 `상태: 결정`) 줄이 생긴 뒤에만 done.sh 와 구현으로 간다.
+7. **시안 먼저**: 화면, 사용자가 읽는 문구, CLI 출력, 보고서 모양처럼 사람이 눈으로 판단하는 결과물을 바꾸는 요청이면 모드와 상관없이 구현 파일을 고치기 전에 [design-preview.md](../../references/design-preview.md) 대로 기능 폴더 `docs/features/<YYYY-MM-DD>_<기능>/preview/`(없으면 오늘 날짜와 브랜치 끝 이름으로 `docs/features/<YYYY-MM-DD>_<브랜치 끝 이름>/preview/`. 커밋되지 않는 `.git/sos/done/` 에는 두지 않는다)에 as-is·to-be 와 `PREVIEW.md` 를 만든다. 테스트로 판정하는 출력(API 응답, `--json` 같은 기계용 출력)과 오타·철자만 고치는 변경은 대상이 아니다. 평소에는 시안 컨펌 질문으로 그 답을 끝내고, 범위·위치·색 같은 다른 질문에 대한 승인은 시안 컨펌이 아니다. 스텔스에서는 묻지 않고 결정자가 고른 뒤 `상태: 결정` 을 적고 이어 간다. `PREVIEW.md` 에 `상태: 컨펌`(스텔스는 `상태: 결정`) 줄이 생긴 뒤에만 done.sh 와 구현으로 간다.
 
 ## 상태
 

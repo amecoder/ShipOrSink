@@ -1,6 +1,6 @@
 # 시안 먼저 — as-is / to-be
 
-> [spec](../skills/spec/SKILL.md)·[build](../skills/build/SKILL.md)·[quick-mode](quick-mode.md)에서 링크됨. 사람이 눈으로 판단하는 결과물을 바꿀 때는 구현하기 전에 시안을 보여 주고 컨펌받는다. 다 만든 뒤에 「이 모양이 아니야」가 나오면 구현에 쓴 토큰을 버리게 되기 때문이다.
+> [cycle](../skills/cycle/SKILL.md)·[spec](../skills/spec/SKILL.md)·[build](../skills/build/SKILL.md)·[done](../skills/done/SKILL.md)·[quick-mode](quick-mode.md)에서 링크됨. 사람이 눈으로 판단하는 결과물을 바꿀 때는 구현하기 전에 시안을 보여 주고 컨펌받는다. 다 만든 뒤에 「이 모양이 아니야」가 나오면 구현에 쓴 토큰을 버리게 되기 때문이다.
 
 ## 대상
 
@@ -33,7 +33,7 @@ API 응답 형식처럼 테스트로 판정할 수 있는 것은 대상이 아�
 3. **차이 목록**: 무엇이 왜 바뀌는지 한 줄씩 쓴다. 예: 「로그인 버튼을 폼 아래에서 오른쪽 위로 옮긴다 — 첫 화면에서 보이게」
 4. **저장**: 모두 `<preview>/` 에 둔다. 차이 목록은 같은 폴더의 `PREVIEW.md` 에 as-is·to-be 경로와 함께 쓴다
 5. **컨펌**: as-is 와 to-be 를 나란히 보여 주고 아래 모양으로 묻는다. 컨펌받기 전에는 구현 코드를 고치지 않는다
-6. **기록**: 컨펌받으면 `PREVIEW.md` 맨 위에 `상태: 컨펌 YYYY-MM-DD (사용자)` 한 줄을 쓴다. 스텔스에서는 `상태: 결정 YYYY-MM-DD (스텔스 결정자)` 다. `sos:build` 는 이 줄이 있어야 구현을 시작한다
+6. **기록**: 컨펌받으면 `PREVIEW.md` 맨 위에 `상태: 컨펌 YYYY-MM-DD (사용자)` 한 줄을 쓴다. 스텔스에서는 `상태: 결정 YYYY-MM-DD (스텔스 결정자)` 다. `sos:build`·`sos:done`·quick 모드는 이 줄이 있어야 done.sh 와 구현을 시작한다
 
 ```
 <무엇을 바꾸려는지 한 문장. as-is·to-be 경로>
