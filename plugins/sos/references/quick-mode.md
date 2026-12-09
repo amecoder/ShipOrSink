@@ -24,7 +24,7 @@
 ## 실행 흐름
 
 ```
-Step 0: 사전 점검 + done.sh 작성 → 기준선(새 동작 AC 는 FAIL) → 동결
+Step 0: 사전 점검 → (보이는 결과물을 바꾸면) 시안 컨펌 → done.sh 작성 → 기준선(새 동작 AC 는 FAIL) → 동결
 Loop (완료 판정 루프 — 실패 집합이 비고 done.sh exit 0 까지, 진척 없이 3회·전체 10회·재시도 무의미에서 멈춤):
   Step 1: Build (구현)
     ↓ FAIL → 자동 수정 1번 → 이번 반복은 F={BUILD} 로 끝내고 멈춤 조건 검사 (Step 2·3·3b 건너뜀)
@@ -54,7 +54,7 @@ git status -sb && git branch --show-current
 
 spec.md, design doc, CLAUDE.md 등 프로젝트 맥락이 있으면 읽는다 (없어도 진행).
 
-**시안 (done.sh 작성 전)**: 화면, 사용자가 읽는 문구, CLI 출력, 보고서 모양을 바꾸는 요청이면 done.sh 를 쓰기 전에 [design-preview.md](design-preview.md) 대로 시안을 컨펌받고, 컨펌된 시안을 AC 에 반영한다. quick 에서 사람에게 묻는 유일한 예외다. 스텔스에서는 묻지 않고 결정자가 고른다. 컨펌 기록(`PREVIEW.md` 의 `상태:` 줄)이 없으면 Step 1 로 가지 않는다.
+**시안 (done.sh 작성 전)**: 화면, 사용자가 읽는 문구, CLI 출력, 보고서 모양을 바꾸는 요청이면 done.sh 를 쓰기 전에 [design-preview.md](design-preview.md) 대로 시안을 컨펌받고, 컨펌된 시안을 AC 에 반영한다. quick 에서 사람에게 묻는 유일한 예외다. 스텔스에서는 묻지 않고 결정자가 고른다. `PREVIEW.md` 에 `상태: 컨펌`(스텔스는 `상태: 결정`) 줄이 없으면 done.sh 를 쓰지 않고 Step 1 로도 가지 않는다. 다른 질문에 대한 승인은 시안 컨펌이 아니다.
 
 **done.sh 작성 (구현 전)**: `$ARGUMENTS` 에서 완료 조건을 AC-01.. 로 뽑아 하나에 `check` 한 줄씩 `done.sh` 로 쓴다. 위치는 커밋되지 않는 `$DONE_DIR/done.sh` 다 — `DONE_DIR` 계산(절대 git dir, 브랜치 이름 퍼센트 인코딩, detached HEAD 면 중단)은 [done-loop.md 계약](done-loop.md#donesh-계약)의 스니펫을 그대로 쓴다. 한 번 돌려 `baseline.txt` 에 남기고(새 동작 AC 는 FAIL 이어야 한다) `cp done.sh done.sh.frozen` 으로 동결한다. quick 은 시안 컨펌 말고는 승인 단계가 없으므로 **구현 시작 시점이 동결 시점**이고, 진행 메모에 AC 목록을 한 번 보여 준다. 명령으로 확인할 수 없는 AC 는 MANUAL 로 두지 않고 사용자에게 묻는다.
 
