@@ -18,6 +18,13 @@ analyze(command, cwd, home) returns [(kind, reason)]. decide(found, permission_m
 Limits, accepted: names built at run time (`${EMPTY}:main`, `$'\\072main'`), aliases saved in
 ~/.gitconfig, deletes done inside another program (`perl -e 'system(...)'`), `git update-ref -d`.
 Branch protection on the server is the real guarantee for branches.
+
+What it is for: the commands an agent types by mistake, not an attacker who hides one on purpose.
+A string reader cannot see every way a shell can spell the same thing, so new hidden spellings
+will keep turning up. A review finding is a must-fix when an agent could plausibly type it
+(bash +e -c …, python3 -m pkg.mod, `cat <<EOF |` then `sh`); a spelling made only to hide
+(`$(true case x) rm …`, GIT_CONFIG_* juggling) is added when cheap, or listed here as a limit.
+The sandbox and server branch protection are the guarantees; this hook is an early warning.
 """
 
 from __future__ import annotations
@@ -89,13 +96,14 @@ HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
 SUB_RE = re.compile(r"\$__SOS(\d+)__")
 # what may stand before a subshell's ( at the start of a segment: spaces, { ! and reserved words
 LEAD_RE = re.compile(
-    r"(?:\s+|[({!]|(?:then|do|else|elif|if|while|until|time)(?=[\s(]))*"
+    r"(?:\s+|[({!]|(?:then|do|else|elif|if|while|until|time(?:\s+-p)?)(?=[\s(]))*"
 )
 MAX_DEPTH = 8
 
 WHY_REMOTE = "runs code fetched from the network (curl/wget into a shell or interpreter) — save the file, read it, then run it"
 WHY_BRANCH = "deleting the protected branch %s — a person deletes it"
 WHY_HIDDEN = "cannot tell which branch '%s' names (variable, glob or substitution) — write the branch name out"
+WHY_ALIAS = "git alias '%s' takes its command from a variable the hook cannot read — write the command out"
 WHY_LABEL = "attaching the ai-ready label approves work for an autonomous run — only a person attaches it"
 
 
@@ -108,6 +116,7 @@ class _Ctx:
         self.depth = depth
         self.found = found
         self.git_vars: dict[str, str] = {}
+        self.git_env: dict[str, str] = {}  # GIT_CONFIG_* assignments seen so far
         self.fetched = False
         self.fetched_files: set[str] = set()
         self.all_tokens: list[str] = []
@@ -126,6 +135,7 @@ class _Ctx:
     def child(self) -> _Ctx:
         sub = _Ctx(self.cwd, self.home, self.depth + 1, self.found)
         sub.git_vars = dict(self.git_vars)
+        sub.git_env = dict(self.git_env)
         sub.fetched = self.fetched
         # shared: a download inside counts outside too
         sub.fetched_files = self.fetched_files
@@ -200,20 +210,33 @@ def _walk(text: str, ctx: _Ctx) -> None:
         piped_fetch = piped
         if op != "|":
             ctx.pipe = []
-        if toks:
-            head = basename_cmd(toks[0])
-            ctx.all_tokens.extend(raw)
-            redirs = ctx.redirs = _redirects(raw)
-            _check_remote(head, toks, seg, ctx, piped, redirs)
-            _note_fetch(head, toks, redirs, ctx, piped)
-            _note_copy(head, toks, ctx)
-            piped_fetch = piped or head in FETCHERS
-            _dispatch(head, toks, ctx)
-            # cat <<EOF | xargs rm: what a command reads in also flows down the pipe
-            fed = [] if head == "find" else _fed_words(redirs, ctx)
-            ctx.pipe.append(toks + fed)
+        ctx.all_tokens.extend(raw)
+        ctx.redirs = _redirects(raw)
+        # GIT_CONFIG_PARAMETERS=… git push, export GIT_CONFIG_KEY_0=…: git reads them like -c
+        for name, eq, value in (t.partition("=") for t in raw):
+            if name.startswith("GIT_CONFIG") and eq:
+                ctx.git_env[name] = value
+        while toks:
+            piped_fetch = _judge(toks, seg, ctx, piped) or piped_fetch
+            # `$(true) rm -rf ~`, `$EMPTY git branch -D main`: a substitution in command
+            # position may expand to nothing, so the words after it are judged as a command too
+            toks = plain(toks[1:]) if toks[0].startswith("$") else []
         for _ in range(min(closes, len(groups))):
             ctx.cwd = groups.pop()
+
+
+def _judge(toks: list[str], seg: str, ctx: _Ctx, piped: bool) -> bool:
+    """Check one command. Returns whether its output carries a download down the pipe."""
+    head = basename_cmd(toks[0])
+    redirs = ctx.redirs
+    _check_remote(head, toks, seg, ctx, piped, redirs)
+    _note_fetch(head, toks, redirs, ctx, piped)
+    _note_copy(head, toks, redirs, ctx)
+    _dispatch(head, toks, ctx)
+    # cat <<EOF | xargs rm: what a command reads in also flows down the pipe
+    fed = [] if head == "find" else _fed_words(redirs, ctx)
+    ctx.pipe.append(toks + fed)
+    return piped or head in FETCHERS
 
 
 def _parens(seg: str) -> tuple[int, int]:
@@ -268,13 +291,25 @@ def _note_fetch(
             }
 
 
-def _note_copy(head: str, toks: list[str], ctx: _Ctx) -> None:
-    """A downloaded file moved or copied (mv tmp run.sh) is still downloaded under its new name."""
-    if head not in ("mv", "cp", "ln", "install") or not ctx.fetched_files:
+def _note_copy(
+    head: str, toks: list[str], redirs: list[tuple[str, str]], ctx: _Ctx
+) -> None:
+    """A downloaded file moved or copied is still downloaded under its new name: mv tmp run.sh,
+    cat a > b, tee b < a, dd if=a of=b. Any command that reads one and writes files passes it on."""
+    if not ctx.fetched_files:
         return
     args = [t for t in toks[1:] if not t.startswith("-")]
-    if len(args) >= 2 and any(_is_fetched(a, ctx) for a in args[:-1]):
-        ctx.fetched_files.add(posixpath.basename(args[-1].rstrip("/")))
+    sources = args + [t for kind, t in redirs if kind == "<"]
+    sources += [a[3:] for a in args if a.startswith("if=")]
+    dests = [t for kind, t in redirs if kind == ">"] + [
+        a[3:] for a in args if a.startswith("of=")
+    ]
+    if head in ("mv", "cp", "ln", "install") and len(args) >= 2:
+        sources, dests = args[:-1], dests + args[-1:]
+    elif head == "tee":
+        dests += args
+    if any(_is_fetched(s, ctx) for s in sources):
+        ctx.fetched_files.update(posixpath.basename(d.rstrip("/")) for d in dests if d)
 
 
 def _walk_child(text: str, ctx: _Ctx) -> None:
@@ -380,10 +415,9 @@ def _fetches(body: str) -> bool:
 
 
 def _runs_fetched(head: str, toks: list[str], ctx: _Ctx) -> bool:
-    """After a download in the same command: a shell runs a script file, or the downloaded file runs."""
-    if not (
-        (head in SHELLS or head in SOURCE) and code_arg(head, toks) is None
-    ) and not LANG_RE.match(head):
+    """After a download in the same command: a shell or interpreter runs it (as its script, or
+    loaded by an option even next to -c: bash --rcfile x.sh -i -c :), or the downloaded file runs."""
+    if head not in SHELLS and head not in SOURCE and not LANG_RE.match(head):
         return "/" in toks[0] and _is_fetched(toks[0], ctx)
     return any(_is_fetched(f, ctx) for f in run_files(toks))
 
@@ -438,6 +472,7 @@ def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
         elif t.startswith("--config-env="):
             configs.append(_env_config(t.split("=", 1)[1]))
         k += 1
+    configs = _env_configs(ctx.git_env) + configs
     for value in configs:
         _note_alias(value, aliases)
     if k >= len(toks):
@@ -447,6 +482,9 @@ def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
         kind, words = aliases[sub.lower()]
         if kind == "!":  # a shell alias runs its text as a command line
             _walk_child(" ".join(words + rest), ctx)
+            return
+        if kind == "?":
+            ctx.add(BRANCH, WHY_ALIAS % sub)
             return
         sub, rest = kind, words + rest
     if sub == "branch":
@@ -462,15 +500,34 @@ def _env_config(value: str) -> str:
     return "%s=$%s" % (key, var)
 
 
+def _env_configs(env: dict[str, str]) -> list[str]:
+    """key=value pairs git reads from GIT_CONFIG_PARAMETERS ('k=v' 'k2'='v2') and from
+    GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n, as if given with -c."""
+    out: list[str] = []
+    params = env.get("GIT_CONFIG_PARAMETERS")
+    if params is not None:
+        words = tokens_of(params)
+        out += [params] if words == ["__UNPARSEABLE__"] else words
+    for name, key in env.items():
+        m = re.match(r"^GIT_CONFIG_KEY_(\d+)$", name)
+        if m:
+            value = env.get("GIT_CONFIG_VALUE_" + m.group(1))
+            out.append(key if value is None else "%s=%s" % (key, value))
+    return out
+
+
 def _push_config(configs: list[str], ctx: _Ctx) -> bool:
     """-c remote.X.push=:main deletes main on a plain push; remote.X.mirror=true deletes unnamed ones.
     (--config-env gives the env var holding the value: the value cannot be read, so it blocks.)"""
     for value in configs:
         m = re.match(
-            r"^remote\..+\.(push|mirror)=(.*)$", value, re.DOTALL | re.IGNORECASE
+            r"^remote\..+\.(push|mirror)(?:=(.*))?$", value, re.DOTALL | re.IGNORECASE
         )
         if not m:
             continue
+        if m.group(2) is None:  # git -c remote.X.mirror: a key alone means true
+            ctx.add(BRANCH, WHY_HIDDEN % value)
+            return True
         if m.group(1).lower() == "mirror":
             if m.group(2).strip().lower() not in ("false", "no", "off", "0"):
                 ctx.add(
@@ -492,7 +549,10 @@ def _note_alias(value: str, aliases: dict[str, tuple[str, list[str]]]) -> None:
         return
     body = m.group(2).strip()
     words = body.split()
-    if body.startswith("!"):
+    if HIDDEN_RE.search(body.split(" ", 1)[0]):
+        # --config-env alias.p=X: the body is in $X
+        aliases[m.group(1).lower()] = ("?", [])
+    elif body.startswith("!"):
         aliases[m.group(1).lower()] = ("!", [body[1:]])
     elif words and words[0] in ("push", "send-pack", "branch"):
         aliases[m.group(1).lower()] = (
@@ -571,7 +631,13 @@ def _git_push(rest: list[str], ctx: _Ctx, from_xargs: bool) -> None:
 def _xargs(toks: list[str], ctx: _Ctx) -> None:
     k = 1
     while k < len(toks) and toks[k].startswith("-"):
-        k += 2 if toks[k] in XARGS_ARG_OPTS else 1
+        t = toks[k]
+        # xargs -a FILE / --arg-file=FILE reads its arguments from FILE, like `< FILE`
+        if t in ("-a", "--arg-file") and k + 1 < len(toks):
+            ctx.redirs = ctx.redirs + [("<", toks[k + 1])]
+        elif t.startswith(("--arg-file=", "-a")) and t not in ("-a", "--arg-file="):
+            ctx.redirs = ctx.redirs + [("<", t.split("=", 1)[1] if "=" in t else t[2:])]
+        k += 2 if t in XARGS_ARG_OPTS else 1
     inner = plain(toks[k:])
     if not inner:
         return
@@ -610,9 +676,18 @@ def _fed_words(redirs: list[tuple[str, str]], ctx: _Ctx) -> list[str]:
             for num in nums:
                 if int(num) < len(ctx.subs):
                     body = ctx.subs[int(num)][1]
-                    cmds = [plain(tokens_of(seg)) for _, seg in split_shell(body)]
+                    cmds = [_with_input(seg) for _, seg in split_shell(body)]
                     out += pipe_paths([c for c in cmds if c], ctx.cwd, ctx.home)
     return out
+
+
+def _with_input(seg: str) -> list[str]:
+    """A command's words plus the words it reads from `<<< words` (cat <<< /etc prints /etc)."""
+    raw = tokens_of(seg)
+    toks = plain(raw)
+    if not toks or basename_cmd(toks[0]) == "find":
+        return toks
+    return toks + [w for kind, t in _redirects(raw) if kind == "<<<" for w in t.split()]
 
 
 # ─── gh: branch refs and labels ───────────────────────────────────────────

@@ -248,8 +248,10 @@ def _find_hits(path: str | None, written: str, f: _Find, home: str) -> list[str]
             continue
         # find prints the start as written
         printed = written.rstrip("/") + x[len(path.rstrip("/")) :]
+        # a -path pattern that takes what is inside (*/.ssh/*) empties the folder
+        inside = (x + "/x", printed + "/x")
         if any(_match(posixpath.basename(x), n) for n in f.names) or any(
-            _match(x, p) or _match(printed, p) for p in f.paths
+            _match(c, p) for p in f.paths for c in (x, printed) + inside
         ):
             out.append(x)
     return out

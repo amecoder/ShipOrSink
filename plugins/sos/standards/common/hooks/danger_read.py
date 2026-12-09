@@ -38,7 +38,8 @@ SOURCE = frozenset({"source", "."})
 
 
 # `case` and `esac` as words: inside $( ) a case pattern's `)` does not close the substitution
-CASE_RE = re.compile(r"case[ \t\n]")
+CASE_RE = re.compile(r"case[ \t\n]+\S+[ \t\n]+in(?=[ \t\n;]|$)")
+CMD_WORD_RE = re.compile(r"(^|[\s;|&(])(then|do|else|elif|\{|!|time)$")
 ESAC_RE = re.compile(r"esac(?=$|[ \t\n;|&)])")
 
 
@@ -170,6 +171,7 @@ def _ansi_c(text: str, i: int) -> tuple[str, int]:
 # A heredoc found on the current line: (strip tabs, end word, quoted word, operator text, index in out)
 Heredoc = tuple[bool, str, bool, str, int]
 MARK_RE = re.compile("\x00(\\d+)\x00")
+PIPE_END_RE = re.compile(r"(?<!\|)\|&?\s*$")  # a line that ends with | or |& (not ||)
 
 
 def _comment_end(text: str, i: int) -> int:
@@ -220,12 +222,10 @@ def _heredoc_bodies(
     """Read the bodies after this line. A body fed to a shell is kept as commands; any other body
     becomes a quoted here-string, so the command still sees it as data (gh api --input -) and an
     unquoted body still runs its $( )."""
-    runs = _heredoc_consumers(
-        "".join(out[line_start:]), len(pending), lambda: "".join(out[:line_start])
-    )
     lines = text[i:].split("\n")
     used = 0
-    for k, (strip_tabs, word, quoted, op_text, at) in enumerate(pending):
+    bodies: list[str] = []
+    for strip_tabs, word, *_ in pending:
         body: list[str] = []
         while True:
             if used >= len(lines):
@@ -235,7 +235,16 @@ def _heredoc_bodies(
             if (ln.lstrip("\t") if strip_tabs else ln) == word:
                 break
             body.append(ln)
-        joined = "\n".join(body)
+        bodies.append("\n".join(body))
+    line = "".join(out[line_start:])
+    # `cat <<EOF |` ends the line with a pipe: the command it feeds comes after the bodies
+    for nxt in lines[used:]:
+        if not PIPE_END_RE.search(MARK_RE.sub(" ", line)):
+            break
+        line = line.rstrip() + " " + nxt
+    runs = _heredoc_consumers(line, len(pending), lambda: "".join(out[:line_start]))
+    for k, (_, _, quoted, op_text, at) in enumerate(pending):
+        joined = bodies[k]
         data = "<<< '" + joined.replace("'", "'\\''") + "'"
         if runs[k] == "shell":
             out[at] = op_text
@@ -464,8 +473,19 @@ def _sub_end(text: str, start: int, kind: str) -> int:
         while j < n and text[j] != "`":
             j += 2 if text[j] == "\\" else 1
         return min(j, n)
+    end, saw_case = _paren_end(text, start, True)
+    if end == n and saw_case:
+        # a `case` read that never closes may be a misread (`$(true case x) rm …`): read without it
+        end = _paren_end(text, start, False)[0]
+    return end
+
+
+def _paren_end(text: str, start: int, case_aware: bool) -> tuple[int, bool]:
+    """(index of the ) closing $( at start, or len(text); whether a `case` was read)."""
+    n = len(text)
     level, quote, j = 1, "", start
     cases: list[int] = []  # paren level at each open `case`: a `)` there ends a pattern
+    saw_case = False
     while j < n:
         c = text[j]
         if quote in ('"', "$'") and c == "\\":
@@ -485,8 +505,8 @@ def _sub_end(text: str, start: int, kind: str) -> int:
             j += 1
         elif c in ("'", '"'):
             quote = c
-        elif word_start and _case_word(text, j, cases, level):
-            pass
+        elif case_aware and word_start and _case_word(text, start, j, cases, level):
+            saw_case = True
         elif c == "(":
             level += 1
         elif c == ")":
@@ -495,20 +515,28 @@ def _sub_end(text: str, start: int, kind: str) -> int:
                 continue
             level -= 1
             if not level:
-                return j
+                return j, saw_case
         j += 1
-    return n
+    return n, saw_case
 
 
-def _case_word(text: str, j: int, cases: list[int], level: int) -> bool:
-    """`case` opens a pattern list at this paren level and `esac` closes it. True when j starts one."""
-    if CASE_RE.match(text, j):
+def _case_word(text: str, start: int, j: int, cases: list[int], level: int) -> bool:
+    """`case W in` in command position opens a pattern list at this paren level; `esac` closes it.
+    True when j starts one. `echo case x` or `true case x) …` is an argument, not a case."""
+    if CASE_RE.match(text, j) and _command_position(text[start:j]):
         cases.append(level)
         return True
     if cases and ESAC_RE.match(text, j):
         cases.pop()
         return True
     return False
+
+
+def _command_position(before: str) -> bool:
+    """Whether a word after `before` starts a command: at the start, after ; | & ( or a newline,
+    or after a reserved word that a command follows (then, do, else …)."""
+    before = before.rstrip(" \t")
+    return not before or before[-1] in ";|&(\n" or bool(CMD_WORD_RE.search(before))
 
 
 # ─── what a command runs or writes ─────────────────────────────────────────
@@ -550,11 +578,13 @@ def code_arg(head: str, toks: list[str]) -> str | None:
             continue
         if t == "--eval" and letter == "e":
             return toks[k + 1] if k + 1 < len(toks) else None
+        if t.startswith("--eval=") and letter == "e":
+            return t.split("=", 1)[1]
         if t.startswith("--") and len(t) > 2:
             k += 1  # bash --norc -c CODE, node --no-warnings -e CODE
             continue
-        if re.match(r"^-[A-Za-z]+$", t):
-            if letter in t[1:]:
+        if re.match(r"^[-+][A-Za-z]+$", t):  # +e turns an option off: bash +e -c CODE
+            if t[0] == "-" and letter in t[1:]:
                 return toks[k + 1] if k + 1 < len(toks) else None
             k += 1
             continue
@@ -567,25 +597,36 @@ def run_files(toks: list[str]) -> list[str]:
     a module (python3 -m x reads x.py), then its first argument after options and their values
     (bash -o errexit i.sh, python3 -W ignore i.py)."""
     files: list[str] = []
-    # bash -m is job control, not a module
-    modules = basename_cmd(toks[0]) not in SHELLS
+    head = basename_cmd(toks[0])
+    # bash -m is job control and bash -r restricted mode, not values
+    shell = head in SHELLS
     k = 1
     while (
         k < len(toks) and toks[k].startswith(("-", "+")) and toks[k] not in ("-", "--")
     ):
         t = toks[k]
         nxt = toks[k + 1] if k + 1 < len(toks) else ""
-        if modules and t.startswith("-m") and not t.startswith("--"):
-            module = (t[2:] or nxt).split(".")[0]
-            return files + [module, module + ".py"] if module else files
-        if t in LOAD_OPTS:
+        if not shell and t.startswith("-m") and not t.startswith("--"):
+            return files + _module_files(t[2:] or nxt, ".py")
+        if head == "perl" and t.startswith("-M"):
+            files += _module_files((t[2:] or nxt).split("=")[0], ".pm")  # perl -Mx
+        elif t in LOAD_OPTS:
             files.append(nxt)
         elif "=" in t and t.split("=", 1)[0] in LOAD_OPTS:
             files.append(t.split("=", 1)[1])  # --require=./x.js
+        elif not shell and t.startswith("-r") and len(t) > 2:
+            files.append(t[2:])  # ruby -r./x.rb, node -r./x.js
         k += 2 if t in SCRIPT_ARG_OPTS else 1
     if k < len(toks) and toks[k] == "--":
         k += 1
     return files + toks[k : k + 1]
+
+
+def _module_files(name: str, ext: str) -> list[str]:
+    """Files a module name may load: python3 -m p.x reads p/x.py (a package needs no __init__),
+    perl -MA::B reads A/B.pm. Each part counts, since the downloaded file is known by its name."""
+    parts = [p for p in re.split(r"\.|::", name) if p]
+    return [f for p in parts for f in (p, p + ext)]
 
 
 def fetch_outputs(head: str, toks: list[str]) -> set[str]:
