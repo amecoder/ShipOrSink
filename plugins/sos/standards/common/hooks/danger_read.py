@@ -7,14 +7,18 @@ lift        takes $( ), backticks and <( ) out before splitting, leaving `$__SOS
 split_shell splits on ; | |& || && & and newlines outside quotes.
 plain       strips reserved words, wrappers (sudo -u x, timeout -s KILL 10, env X=1 …) and
             redirections from a token list.
+code_arg, run_files, reads_stdin, fetch_outputs
+            what one command runs (bash -c CODE, node -r x.js, python3 -m x) or downloads to.
 stdlib only.
 """
 
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import sys
+from collections.abc import Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hooklib import (  # noqa: E402
@@ -31,6 +35,11 @@ SHELLS = frozenset("sh bash zsh dash ksh fish".split())
 
 
 SOURCE = frozenset({"source", "."})
+
+
+# `case` and `esac` as words: inside $( ) a case pattern's `)` does not close the substitution
+CASE_RE = re.compile(r"case[ \t\n]")
+ESAC_RE = re.compile(r"esac(?=$|[ \t\n;|&)])")
 
 
 # options a stripped wrapper leaves in front of the command (nice -n 5)
@@ -211,7 +220,9 @@ def _heredoc_bodies(
     """Read the bodies after this line. A body fed to a shell is kept as commands; any other body
     becomes a quoted here-string, so the command still sees it as data (gh api --input -) and an
     unquoted body still runs its $( )."""
-    runs = _heredoc_consumers("".join(out[line_start:]), len(pending))
+    runs = _heredoc_consumers(
+        "".join(out[line_start:]), len(pending), lambda: "".join(out[:line_start])
+    )
     lines = text[i:].split("\n")
     used = 0
     for k, (strip_tabs, word, quoted, op_text, at) in enumerate(pending):
@@ -225,21 +236,26 @@ def _heredoc_bodies(
                 break
             body.append(ln)
         joined = "\n".join(body)
-        if runs[k]:
+        data = "<<< '" + joined.replace("'", "'\\''") + "'"
+        if runs[k] == "shell":
             out[at] = op_text
             extra.append(joined)
+        elif runs[k] == "xargs":
+            out[at] = data  # xargs rm <<EOF: the lines are its arguments
+            extra.append(joined)  # … and xargs may hand them to a shell
         else:
-            out[at] = "<<< '" + joined.replace("'", "'\\''") + "'"
+            out[at] = data
             if not quoted:
                 extra.extend(substitutions(joined))
     return i + sum(len(ln) + 1 for ln in lines[:used])
 
 
-def _heredoc_consumers(line: str, count: int) -> list[bool]:
-    """For each heredoc marker on the line: does its body reach a shell?
-    `bash <<EOF`, `<<EOF bash`, `cat <<EOF | bash` do; `cat <<EOF > f` does not."""
+def _heredoc_consumers(line: str, count: int, earlier: Callable[[], str]) -> list[str]:
+    """For each heredoc marker on the line: "shell" when its body reaches a shell
+    (`bash <<EOF`, `<<EOF bash`, `cat <<EOF | bash`), "xargs" when xargs reads it, else "".
+    earlier() gives the lines before, read only when the line closes a group."""
     segs = split_shell(line)
-    runs = [False] * count
+    runs = [""] * count
     for k, (_, seg) in enumerate(segs):
         for num in MARK_RE.findall(seg):
             heads = [MARK_RE.sub(" ", seg)]
@@ -247,30 +263,48 @@ def _heredoc_consumers(line: str, count: int) -> list[bool]:
                 if op != "|":
                     break
                 heads.append(MARK_RE.sub(" ", nxt))
+            kinds = {_consumer(h) for h in heads + _group_before(segs, k, earlier)}
             if int(num) < count:
-                runs[int(num)] = any(
-                    _runs_shell(h) for h in heads + _group_before(segs, k)
+                runs[int(num)] = (
+                    "shell"
+                    if "shell" in kinds
+                    else ("xargs" if "xargs" in kinds else "")
                 )
     return runs
 
 
-def _group_before(segs: list[tuple[str, str]], k: int) -> list[str]:
-    """When segment k closes a group (`{ bash; } <<EOF`, `( bash; true ) <<EOF`), the commands
-    of that group: the heredoc is the stdin of all of them."""
-    before = segs[k][1].split("\x00", 1)[0].strip()
-    if not re.search(r"(^|\s)[)}]$", before):
+CLOSE_WORDS = frozenset({"}", "fi", "done", "esac"})
+
+
+def _group_before(
+    segs: list[tuple[str, str]], k: int, earlier: Callable[[], str]
+) -> list[str]:
+    """When segment k closes a group or compound command (`{ bash; } >f <<EOF`, `(bash; true) <<EOF`,
+    `if …; then bash; fi <<EOF`, `while …; done <<EOF`), the heredoc is the stdin of the commands
+    inside it. Where the group opened is not worked out: every earlier segment counts (fail closed)."""
+    toks = strip_redirections(tokens_of(MARK_RE.sub(" ", segs[k][1])))
+    closes = bool(toks) and (
+        toks[0] in CLOSE_WORDS or any(t.endswith(")") and "(" not in t for t in toks)
+    )
+    if not closes:
         return []
-    group = [before.rstrip(")} ")]
-    for _, seg in reversed(segs[:k]):
-        group.append(seg.lstrip("{( "))
-        if seg.lstrip().startswith(("{", "(")):
-            break
-    return group
+    before = [seg for _, seg in split_shell(earlier()) + segs[:k]]
+    return before + [" ".join(toks).rstrip(")")]
 
 
-def _runs_shell(text: str) -> bool:
+def _consumer(text: str) -> str:
     toks = plain(tokens_of(text))
-    return bool(toks) and basename_cmd(toks[0]) in SHELLS | SOURCE | {"xargs", "eval"}
+    head = basename_cmd(toks[0]) if toks else ""
+    if head in SHELLS | SOURCE | {"eval"}:
+        return "shell"
+    if head != "xargs":
+        return ""
+    k = 1
+    while k < len(toks) and toks[k].startswith("-"):
+        k += 2 if toks[k] in ("-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a") else 1
+    inner = plain(toks[k:])
+    runs = bool(inner) and basename_cmd(inner[0]) in SHELLS | SOURCE | {"eval"}
+    return "shell" if runs else "xargs"
 
 
 def split_shell(text: str) -> list[tuple[str, str]]:
@@ -431,17 +465,19 @@ def _sub_end(text: str, start: int, kind: str) -> int:
             j += 2 if text[j] == "\\" else 1
         return min(j, n)
     level, quote, j = 1, "", start
+    cases: list[int] = []  # paren level at each open `case`: a `)` there ends a pattern
     while j < n:
         c = text[j]
         if quote in ('"', "$'") and c == "\\":
             j += 2  # \" inside "…" and \' inside $'…' do not close them
             continue
+        word_start = j == start or text[j - 1] in " \t\n;|&("
         if quote:
             quote = "" if c == quote[-1] else quote
         elif c == "$" and text.startswith("'", j + 1):
             quote = "$'"
             j += 1
-        elif c == "#" and (j == start or text[j - 1] in " \t\n;|&("):
+        elif c == "#" and word_start:
             nl = text.find("\n", j)
             j = n if nl == -1 else nl
             continue
@@ -449,11 +485,152 @@ def _sub_end(text: str, start: int, kind: str) -> int:
             j += 1
         elif c in ("'", '"'):
             quote = c
+        elif word_start and _case_word(text, j, cases, level):
+            pass
         elif c == "(":
             level += 1
         elif c == ")":
+            if cases and cases[-1] == level:
+                j += 1  # `a)` of a case pattern
+                continue
             level -= 1
             if not level:
                 return j
         j += 1
     return n
+
+
+def _case_word(text: str, j: int, cases: list[int], level: int) -> bool:
+    """`case` opens a pattern list at this paren level and `esac` closes it. True when j starts one."""
+    if CASE_RE.match(text, j):
+        cases.append(level)
+        return True
+    if cases and ESAC_RE.match(text, j):
+        cases.pop()
+        return True
+    return False
+
+
+# ─── what a command runs or writes ─────────────────────────────────────────
+
+URL_RE = re.compile(r"^(https?|ftp)://", re.IGNORECASE)
+# interpreter options that take a value before the script (bash -o x, python3 -W x, node -r x)
+SCRIPT_ARG_OPTS = frozenset(
+    (
+        "-o +o -O +O -W -X -r --require -I -M --import --loader --experimental-loader"
+        " --rcfile --init-file"
+    ).split()
+)
+# of those, the ones whose value is a file the interpreter runs first (node -r ./x.js, bash --rcfile x)
+LOAD_OPTS = frozenset(
+    "-r --require --import --loader --experimental-loader --rcfile --init-file".split()
+)
+
+
+def reads_stdin(toks: list[str]) -> bool:
+    """An interpreter with no script argument (or `-`) runs what comes in on stdin."""
+    for t in toks[1:]:
+        if t == "-":
+            return True
+        if t in ("-c", "-e", "-m", "-E", "--eval"):
+            return False
+        if not t.startswith("-"):
+            return False
+    return True
+
+
+def code_arg(head: str, toks: list[str]) -> str | None:
+    """The code string of `bash -c CODE`, `python3 -c CODE`, `node -e CODE`."""
+    letter = "c" if head in SHELLS or head.startswith("python") else "e"
+    k = 1
+    while k < len(toks):
+        t = toks[k]
+        if t in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+            k += 2
+            continue
+        if t == "--eval" and letter == "e":
+            return toks[k + 1] if k + 1 < len(toks) else None
+        if t.startswith("--") and len(t) > 2:
+            k += 1  # bash --norc -c CODE, node --no-warnings -e CODE
+            continue
+        if re.match(r"^-[A-Za-z]+$", t):
+            if letter in t[1:]:
+                return toks[k + 1] if k + 1 < len(toks) else None
+            k += 1
+            continue
+        return None
+    return None
+
+
+def run_files(toks: list[str]) -> list[str]:
+    """Files a shell or interpreter runs: files loaded by an option (node -r x, bash --rcfile x),
+    a module (python3 -m x reads x.py), then its first argument after options and their values
+    (bash -o errexit i.sh, python3 -W ignore i.py)."""
+    files: list[str] = []
+    # bash -m is job control, not a module
+    modules = basename_cmd(toks[0]) not in SHELLS
+    k = 1
+    while (
+        k < len(toks) and toks[k].startswith(("-", "+")) and toks[k] not in ("-", "--")
+    ):
+        t = toks[k]
+        nxt = toks[k + 1] if k + 1 < len(toks) else ""
+        if modules and t.startswith("-m") and not t.startswith("--"):
+            module = (t[2:] or nxt).split(".")[0]
+            return files + [module, module + ".py"] if module else files
+        if t in LOAD_OPTS:
+            files.append(nxt)
+        elif "=" in t and t.split("=", 1)[0] in LOAD_OPTS:
+            files.append(t.split("=", 1)[1])  # --require=./x.js
+        k += 2 if t in SCRIPT_ARG_OPTS else 1
+    if k < len(toks) and toks[k] == "--":
+        k += 1
+    return files + toks[k : k + 1]
+
+
+def fetch_outputs(head: str, toks: list[str]) -> set[str]:
+    """File names a curl/wget call writes: -o NAME, -O (the URL's name), wget's default name."""
+    url_names = {
+        posixpath.basename(re.split(r"[?#]", t)[0]) for t in toks[1:] if URL_RE.match(t)
+    }
+    names = (
+        _curl_outputs(toks, url_names)
+        if head == "curl"
+        else _wget_outputs(toks, url_names)
+    )
+    return {posixpath.basename(x) for x in names if x and x != "-"}
+
+
+def _curl_outputs(toks: list[str], url_names: set[str]) -> set[str]:
+    names: set[str] = set()
+    for k, t in enumerate(toks[1:], 1):
+        nxt = toks[k + 1] if k + 1 < len(toks) else ""
+        short = re.match(r"^-([A-Za-z]+)$", t)
+        glued = re.match(r"^-([A-Za-np-z]*)o(.+)$", t)  # -oNAME, -sLoNAME
+        if t.startswith("--output="):
+            names.add(t.split("=", 1)[1])
+        elif glued:
+            names.add(glued.group(2))
+        elif t == "--output" or (short and short.group(1).endswith("o")):
+            names.add(nxt)  # -o NAME, -fsSLo NAME
+        elif t in ("--remote-name", "--remote-name-all") or (
+            short and "O" in short.group(1)
+        ):
+            names |= url_names
+    return names
+
+
+def _wget_outputs(toks: list[str], url_names: set[str]) -> set[str]:
+    doc: str | None = None
+    for k, t in enumerate(toks[1:], 1):
+        nxt = toks[k + 1] if k + 1 < len(toks) else ""
+        short = re.match(r"^-([A-Za-z]*O)(.*)$", t)
+        if t.startswith("--output-document="):
+            doc = t.split("=", 1)[1]
+        elif t == "--output-document":
+            doc = nxt
+        elif short:
+            doc = short.group(2) or nxt  # -O NAME, -qO-, -ONAME
+    if doc is None:
+        return url_names
+    return set() if doc == "-" else {doc}

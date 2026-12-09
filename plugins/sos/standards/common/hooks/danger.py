@@ -32,8 +32,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from danger_read import (  # noqa: E402
     SHELLS,
     SOURCE,
+    code_arg,
+    fetch_outputs,
     lift,
     plain,
+    reads_stdin,
+    run_files,
     shell_text,
     split_shell,
 )
@@ -60,7 +64,6 @@ TOO_DEEP = "too_deep"
 
 LANG_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby|deno|bun|php)$")
 FETCHERS = frozenset({"curl", "wget"})
-URL_RE = re.compile(r"^(https?|ftp)://", re.IGNORECASE)
 
 PROTECTED_BRANCHES = frozenset("main master dev develop staging production".split())
 GUARDED_LABELS = frozenset({"ai-ready"})
@@ -80,12 +83,14 @@ GH_FIELD_FLAGS = frozenset("-f -F --field --raw-field --input".split())
 GH_FIELD_PREFIXES = ("--field=", "--raw-field=", "--input=", "-f", "-F")
 # gh api paths that change an issue's labels: the labels endpoint, or PATCH of the issue/PR itself
 LABEL_PATH_RE = re.compile(r"(^|/)(labels(/|$|\?)|(issues|pulls)/\d+/?($|\?))")
-# interpreter options that take a value before the script (bash -o x, python3 -W x, node -r x)
-SCRIPT_ARG_OPTS = frozenset("-o +o -O +O -W -X -r --require -I -M".split())
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
 SUB_RE = re.compile(r"\$__SOS(\d+)__")
+# what may stand before a subshell's ( at the start of a segment: spaces, { ! and reserved words
+LEAD_RE = re.compile(
+    r"(?:\s+|[({!]|(?:then|do|else|elif|if|while|until|time)(?=[\s(]))*"
+)
 MAX_DEPTH = 8
 
 WHY_REMOTE = "runs code fetched from the network (curl/wget into a shell or interpreter) — save the file, read it, then run it"
@@ -121,6 +126,9 @@ class _Ctx:
     def child(self) -> _Ctx:
         sub = _Ctx(self.cwd, self.home, self.depth + 1, self.found)
         sub.git_vars = dict(self.git_vars)
+        sub.fetched = self.fetched
+        # shared: a download inside counts outside too
+        sub.fetched_files = self.fetched_files
         return sub
 
 
@@ -198,9 +206,12 @@ def _walk(text: str, ctx: _Ctx) -> None:
             redirs = ctx.redirs = _redirects(raw)
             _check_remote(head, toks, seg, ctx, piped, redirs)
             _note_fetch(head, toks, redirs, ctx, piped)
+            _note_copy(head, toks, ctx)
             piped_fetch = piped or head in FETCHERS
             _dispatch(head, toks, ctx)
-            ctx.pipe.append(toks)
+            # cat <<EOF | xargs rm: what a command reads in also flows down the pipe
+            fed = [] if head == "find" else _fed_words(redirs, ctx)
+            ctx.pipe.append(toks + fed)
         for _ in range(min(closes, len(groups))):
             ctx.cwd = groups.pop()
 
@@ -208,8 +219,9 @@ def _walk(text: str, ctx: _Ctx) -> None:
 def _parens(seg: str) -> tuple[int, int]:
     """(subshell parens opened at the start, parens closed beyond those opened later) outside quotes.
     `( cd x ) >/dev/null` opens one and closes one; `f() {` opens and closes none."""
-    leading = len(seg) - len(seg.lstrip("( "))
-    leading = seg[:leading].count("(")
+    # `{ ( cd x )`, `if ( cd x )`, `! ( cd x )` open a subshell too
+    lead = LEAD_RE.match(seg)
+    leading = lead.group(0).count("(") if lead else 0
     opens = closes = 0
     quote = ""
     chars = iter(seg)
@@ -247,13 +259,22 @@ def _note_fetch(
     written = {posixpath.basename(t) for kind, t in redirs if kind == ">" and t}
     if head in FETCHERS:
         ctx.fetched = True
-        ctx.fetched_files |= _fetch_outputs(head, toks) | written
+        ctx.fetched_files |= fetch_outputs(head, toks) | written
     elif piped:
         ctx.fetched_files |= written
         if head == "tee":
             ctx.fetched_files |= {
                 posixpath.basename(t) for t in toks[1:] if not t.startswith("-")
             }
+
+
+def _note_copy(head: str, toks: list[str], ctx: _Ctx) -> None:
+    """A downloaded file moved or copied (mv tmp run.sh) is still downloaded under its new name."""
+    if head not in ("mv", "cp", "ln", "install") or not ctx.fetched_files:
+        return
+    args = [t for t in toks[1:] if not t.startswith("-")]
+    if len(args) >= 2 and any(_is_fetched(a, ctx) for a in args[:-1]):
+        ctx.fetched_files.add(posixpath.basename(args[-1].rstrip("/")))
 
 
 def _walk_child(text: str, ctx: _Ctx) -> None:
@@ -266,7 +287,9 @@ def _walk_child(text: str, ctx: _Ctx) -> None:
             % MAX_DEPTH,
         )
         return
-    _walk(text, ctx.child())
+    sub = ctx.child()
+    _walk(text, sub)
+    ctx.fetched = ctx.fetched or sub.fetched  # X=$(curl -o f …); bash f
 
 
 def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
@@ -288,7 +311,7 @@ def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
     elif head == "eval":
         _walk_child(" ".join(toks[1:]), ctx)
     elif head in SHELLS:
-        code = _code_arg(head, toks)
+        code = code_arg(head, toks)
         if code:
             _walk_child(code, ctx)
 
@@ -307,7 +330,7 @@ def _check_remote(
     runs_code = head in SHELLS or head in SOURCE or bool(LANG_RE.match(head))
     hits = [
         piped and (head in SHELLS or head == "xargs"),  # curl … | sh
-        piped and bool(LANG_RE.match(head)) and _reads_stdin(toks),  # curl … | python3
+        piped and bool(LANG_RE.match(head)) and reads_stdin(toks),  # curl … | python3
         runs_code and _any_fetch(_placeholders(seg, ctx, "<")),  # bash <(curl …)
         _any_fetch(_placeholders(toks[0], ctx, "$")),  # $(curl …) run as the command
         runs_code
@@ -323,7 +346,7 @@ def _check_remote(
     code = (
         " ".join(toks[1:])
         if head == "eval"
-        else (_code_arg(head, toks) if runs_code else None)
+        else (code_arg(head, toks) if runs_code else None)
     )
     hits.append(
         bool(code) and _any_fetch(_placeholders(code or "", ctx, "$"))
@@ -356,109 +379,13 @@ def _fetches(body: str) -> bool:
     return False
 
 
-def _reads_stdin(toks: list[str]) -> bool:
-    """An interpreter with no script argument (or `-`) runs what comes in on stdin."""
-    for t in toks[1:]:
-        if t == "-":
-            return True
-        if t in ("-c", "-e", "-m", "-E", "--eval"):
-            return False
-        if not t.startswith("-"):
-            return False
-    return True
-
-
-def _code_arg(head: str, toks: list[str]) -> str | None:
-    """The code string of `bash -c CODE`, `python3 -c CODE`, `node -e CODE`."""
-    letter = "c" if head in SHELLS or head.startswith("python") else "e"
-    k = 1
-    while k < len(toks):
-        t = toks[k]
-        if t in ("-o", "+o", "-O", "+O"):
-            k += 2
-            continue
-        if t == "--eval" and letter == "e":
-            return toks[k + 1] if k + 1 < len(toks) else None
-        if re.match(r"^-[A-Za-z]+$", t):
-            if letter in t[1:]:
-                return toks[k + 1] if k + 1 < len(toks) else None
-            k += 1
-            continue
-        return None
-    return None
-
-
 def _runs_fetched(head: str, toks: list[str], ctx: _Ctx) -> bool:
     """After a download in the same command: a shell runs a script file, or the downloaded file runs."""
     if not (
-        (head in SHELLS or head in SOURCE) and _code_arg(head, toks) is None
+        (head in SHELLS or head in SOURCE) and code_arg(head, toks) is None
     ) and not LANG_RE.match(head):
         return "/" in toks[0] and _is_fetched(toks[0], ctx)
-    script = _script_arg(toks)
-    return script is not None and _is_fetched(script, ctx)
-
-
-def _script_arg(toks: list[str]) -> str | None:
-    """The script a shell or interpreter runs: its first argument after options and their values
-    (bash -o errexit i.sh, python3 -W ignore i.py). None when it runs a module (-m)."""
-    k = 1
-    while (
-        k < len(toks) and toks[k].startswith(("-", "+")) and toks[k] not in ("-", "--")
-    ):
-        if toks[k] == "-m":
-            return None
-        k += 2 if toks[k] in SCRIPT_ARG_OPTS else 1
-    if k < len(toks) and toks[k] == "--":
-        k += 1
-    return toks[k] if k < len(toks) else None
-
-
-def _fetch_outputs(head: str, toks: list[str]) -> set[str]:
-    """File names a curl/wget call writes: -o NAME, -O (the URL's name), wget's default name."""
-    url_names = {
-        posixpath.basename(re.split(r"[?#]", t)[0]) for t in toks[1:] if URL_RE.match(t)
-    }
-    names = (
-        _curl_outputs(toks, url_names)
-        if head == "curl"
-        else _wget_outputs(toks, url_names)
-    )
-    return {posixpath.basename(x) for x in names if x and x != "-"}
-
-
-def _curl_outputs(toks: list[str], url_names: set[str]) -> set[str]:
-    names: set[str] = set()
-    for k, t in enumerate(toks[1:], 1):
-        nxt = toks[k + 1] if k + 1 < len(toks) else ""
-        short = re.match(r"^-([A-Za-z]+)$", t)
-        glued = re.match(r"^-([A-Za-np-z]*)o(.+)$", t)  # -oNAME, -sLoNAME
-        if t.startswith("--output="):
-            names.add(t.split("=", 1)[1])
-        elif glued:
-            names.add(glued.group(2))
-        elif t == "--output" or (short and short.group(1).endswith("o")):
-            names.add(nxt)  # -o NAME, -fsSLo NAME
-        elif t in ("--remote-name", "--remote-name-all") or (
-            short and "O" in short.group(1)
-        ):
-            names |= url_names
-    return names
-
-
-def _wget_outputs(toks: list[str], url_names: set[str]) -> set[str]:
-    doc: str | None = None
-    for k, t in enumerate(toks[1:], 1):
-        nxt = toks[k + 1] if k + 1 < len(toks) else ""
-        short = re.match(r"^-([A-Za-z]*O)(.*)$", t)
-        if t.startswith("--output-document="):
-            doc = t.split("=", 1)[1]
-        elif t == "--output-document":
-            doc = nxt
-        elif short:
-            doc = short.group(2) or nxt  # -O NAME, -qO-, -ONAME
-    if doc is None:
-        return url_names
-    return set() if doc == "-" else {doc}
+    return any(_is_fetched(f, ctx) for f in run_files(toks))
 
 
 # ─── protected branches ───────────────────────────────────────────────────
@@ -469,7 +396,7 @@ def _branch_reason(name: str) -> str:
     for prefix in ("refs/heads/", "heads/"):
         if n.startswith(prefix):
             n = n[len(prefix) :]
-    n = n.rstrip("/")
+    n = n.strip("/")  # refs/heads//main names main
     if not n:
         return ""
     hidden = HIDDEN_RE.search(n)
@@ -494,17 +421,25 @@ def _branch_hit(name: str, ctx: _Ctx) -> bool:
 
 def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
     aliases: dict[str, tuple[str, list[str]]] = {}
+    # -c key=value: aliases, and remote.X.push/mirror for git push
+    configs: list[str] = []
     k = 1
     while k < len(toks) and toks[k].startswith("-"):
         t = toks[k]
         if t in GIT_ARG_OPTS and k + 1 < len(toks):
             if t == "-c":
-                _note_alias(toks[k + 1], aliases)
+                configs.append(toks[k + 1])
+            elif t == "--config-env":
+                configs.append(_env_config(toks[k + 1]))
             k += 2
             continue
         if t.startswith("-c") and not t.startswith("--"):
-            _note_alias(t[2:], aliases)  # -calias.p=push
+            configs.append(t[2:])  # -calias.p=push
+        elif t.startswith("--config-env="):
+            configs.append(_env_config(t.split("=", 1)[1]))
         k += 1
+    for value in configs:
+        _note_alias(value, aliases)
     if k >= len(toks):
         return
     sub, rest = toks[k], toks[k + 1 :]
@@ -517,7 +452,37 @@ def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
     if sub == "branch":
         _git_branch(rest, ctx, from_xargs)
     elif sub in ("push", "send-pack"):
-        _git_push(rest, ctx, from_xargs)
+        if not _push_config(configs, ctx):
+            _git_push(rest, ctx, from_xargs)
+
+
+def _env_config(value: str) -> str:
+    """--config-env key=VAR takes the value from $VAR: written as key=$VAR, a value it cannot read."""
+    key, _, var = value.partition("=")
+    return "%s=$%s" % (key, var)
+
+
+def _push_config(configs: list[str], ctx: _Ctx) -> bool:
+    """-c remote.X.push=:main deletes main on a plain push; remote.X.mirror=true deletes unnamed ones.
+    (--config-env gives the env var holding the value: the value cannot be read, so it blocks.)"""
+    for value in configs:
+        m = re.match(
+            r"^remote\..+\.(push|mirror)=(.*)$", value, re.DOTALL | re.IGNORECASE
+        )
+        if not m:
+            continue
+        if m.group(1).lower() == "mirror":
+            if m.group(2).strip().lower() not in ("false", "no", "off", "0"):
+                ctx.add(
+                    BRANCH,
+                    "git -c %s pushes as a mirror and deletes branches the command does not name — delete by name"
+                    % value,
+                )
+                return True
+        elif m.group(2).lstrip("+").startswith(":") or HIDDEN_RE.search(m.group(2)):
+            if _branch_hit(m.group(2).lstrip("+"), ctx):
+                return True
+    return False
 
 
 def _note_alias(value: str, aliases: dict[str, tuple[str, list[str]]]) -> None:
@@ -619,7 +584,7 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
         )  # xargs gh issue edit {} --add-label …, xargs sh -c …
     elif head == "rm" and rm_flags(inner)[0]:
         # the targets arrive on stdin from earlier in the pipeline: judge the paths those commands name
-        fed = [w for kind, t in ctx.redirs if kind in ("<", "<<<") for w in t.split()]
+        fed = _fed_words(ctx.redirs, ctx)
         own = rm_reason(inner, ctx.cwd, ctx.home)
         if own:
             ctx.add(RM, own)
@@ -629,6 +594,25 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
             if why:
                 ctx.add(RM, why)
                 return
+
+
+def _fed_words(redirs: list[tuple[str, str]], ctx: _Ctx) -> list[str]:
+    """Words fed on stdin by `< file`, `<<< words`, `< <(cmd)` or `<<< "$(cmd)"`: for a
+    substitution, the paths its commands name (echo ~/.claude prints ~/.claude)."""
+    out: list[str] = []
+    for kind, t in redirs:
+        if kind not in ("<", "<<<"):
+            continue
+        for w in t.split():
+            nums = SUB_RE.findall(w)
+            if not nums:
+                out.append(w)
+            for num in nums:
+                if int(num) < len(ctx.subs):
+                    body = ctx.subs[int(num)][1]
+                    cmds = [plain(tokens_of(seg)) for _, seg in split_shell(body)]
+                    out += pipe_paths([c for c in cmds if c], ctx.cwd, ctx.home)
+    return out
 
 
 # ─── gh: branch refs and labels ───────────────────────────────────────────

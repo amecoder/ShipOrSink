@@ -42,6 +42,8 @@ SYSTEM_TREES = tuple(
     ).split()
 )
 NOT_TARGETS = frozenset("/dev/null /dev/stdout /dev/stderr /dev/tty".split())
+# scratch folders where `find /tmp -mtime +7 -delete` is routine cleanup
+TEMP_ROOTS = frozenset("/tmp /var/tmp /private/tmp".split())
 
 FIND_VALUE_FILTERS = frozenset(
     "-name -iname -path -ipath -wholename -iwholename -regex -iregex".split()
@@ -203,17 +205,59 @@ def find_reason(
     `plain` strips wrappers from an -exec command (sudo rm …); danger.py passes its own.
     """
     starts, expr = _find_split(toks)
-    deletes, narrow, wide, names, why = _find_expr(expr, cwd, home, plain)
-    if why or not deletes:
-        return why
+    f = _find_expr(expr, cwd, home, plain)
+    if f.why or not f.deletes:
+        return f.why
     for s in starts or ["."]:
         path = resolve(s, cwd, home)[0]
-        if path and any(_name_hits(path, n, home) for n in names):
-            return WHY_RM % ("%s (find -name)" % path)
+        hits = _find_hits(path, s, f, home)
+        if hits:
+            return WHY_RM % ("%s (find -name/-path)" % hits[0])
         why = target_reason(s, cwd, home)
-        if why and (wide or not narrow):
+        if why and not _narrows(f, path):
             return why
     return ""
+
+
+class _Find:
+    """What a find expression does: deletes, filters by name/path, widens (-o, -not, '*')."""
+
+    def __init__(self) -> None:
+        self.deletes = self.narrow = self.wide = self.aged = False
+        self.names: list[str] = []  # -name/-iname values
+        self.paths: list[str] = []  # -path/-wholename values
+        self.why = ""  # reason from an -exec rm target
+
+
+def _narrows(f: _Find, path: str | None) -> bool:
+    """Only a name or path filter keeps find away from the start folder. An age or size filter
+    (-mtime, -size …) can match any folder, so it narrows only in a scratch folder like /tmp."""
+    if f.wide:
+        return False
+    return f.narrow or (f.aged and path in TEMP_ROOTS)
+
+
+def _find_hits(path: str | None, written: str, f: _Find, home: str) -> list[str]:
+    """Protected folders at or below the start that a -name or -path filter picks out."""
+    if not path:
+        return []
+    below = path.rstrip("/") + "/"
+    out: list[str] = []
+    for x in sorted(protected_list(home)):
+        if x != path and not x.startswith(below):
+            continue
+        # find prints the start as written
+        printed = written.rstrip("/") + x[len(path.rstrip("/")) :]
+        if any(_match(posixpath.basename(x), n) for n in f.names) or any(
+            _match(x, p) or _match(printed, p) for p in f.paths
+        ):
+            out.append(x)
+    return out
+
+
+def _match(name: str, pattern: str) -> bool:
+    """fnmatch ignoring case: -iname/-ipath ignore it, and a wrong guess only blocks more."""
+    return fnmatch.fnmatchcase(name.lower(), pattern.lower())
 
 
 def _find_split(toks: list[str]) -> tuple[list[str], list[str]]:
@@ -237,15 +281,13 @@ def pipe_paths(pipe: list[list[str]], cwd: str | None, home: str) -> list[str]:
     for toks in pipe:
         if os.path.basename(toks[0]) == "find":
             starts, expr = _find_split(toks)
-            _, narrow, wide, names, _ = _find_expr(expr, None, "/", list)
-            if wide or not narrow:
-                out += starts or ["."]
-                continue
-            for s in starts or ["."]:  # find ~ -name .claude prints ~/.claude
+            f = _find_expr(expr, None, "/", list)
+            for s in starts or ["."]:
                 path = resolve(s, cwd, home)[0]
-                out += [
-                    path + "/" + n for n in names if path and _name_hits(path, n, home)
-                ]
+                if not _narrows(f, path):
+                    out.append(s)
+                # find ~ -name .claude prints ~/.claude
+                out += _find_hits(path, s, f, home)
         else:
             out += [t for t in toks[1:] if not t.startswith("-")]
     return out
@@ -256,57 +298,52 @@ def _find_expr(
     cwd: str | None,
     home: str,
     plain: Callable[[list[str]], list[str]],
-) -> tuple[bool, bool, bool, list[str], str]:
-    """(deletes, narrowed, widened, -name values, reason from -exec rm targets)."""
-    deletes = narrow = wide = False
-    names: list[str] = []
+) -> _Find:
+    f = _Find()
     j = 0
     while j < len(expr):
         t = expr[j]
         value = expr[j + 1] if j + 1 < len(expr) else ""
         if t == "-delete":
-            deletes = True
+            f.deletes = True
         elif t in FIND_EXEC:
             args, j = _exec_args(expr, j + 1)
-            args = plain(args)
-            head = os.path.basename(args[0]) if args else ""
-            deletes = (
-                deletes or head in EXEC_SHELLS
-            )  # a shell run by find may delete anything
-            if head == "rm":
-                deletes = True
-                for a in args[1:]:
-                    why = (
-                        ""
-                        if a.startswith("-") or a == "{}"
-                        else target_reason(a, cwd, home)
-                    )
-                    if why:
-                        return deletes, narrow, wide, names, why
+            _find_exec(plain(args), f, cwd, home)
+            if f.why:
+                return f
         elif t in FIND_VALUE_FILTERS:
-            wide, narrow = wide or value in FIND_WIDE, narrow or value not in FIND_WIDE
-            names += (
-                [value] if t in ("-name", "-iname") and value not in FIND_WIDE else []
-            )
             j += 1
+            if value in FIND_WIDE:
+                f.wide = True
+            elif t in ("-name", "-iname"):
+                f.narrow = True
+                f.names.append(value)
+            elif t in ("-path", "-ipath", "-wholename", "-iwholename"):
+                f.narrow = True
+                f.paths.append(value)
+            # -regex/-iregex: a pattern the hook does not evaluate, so it does not narrow
         elif t in FIND_OTHER_FILTERS or t in FIND_SKIP_VALUE:
-            narrow = narrow or t in FIND_OTHER_FILTERS
+            f.aged = f.aged or t in FIND_OTHER_FILTERS
             j += 1
         elif t in ("-o", "-or", ",", "-not", "!"):
-            wide = True
+            f.wide = True
         elif t == "-empty":
-            narrow = True
+            f.narrow = True
         j += 1
-    return deletes, narrow, wide, names, ""
+    return f
 
 
-def _name_hits(start: str, name: str, home: str) -> bool:
-    """`find START -name NAME` reaches a protected folder: one below START whose name matches."""
-    below = start.rstrip("/") + "/"
-    return any(
-        x.startswith(below) and fnmatch.fnmatchcase(posixpath.basename(x), name)
-        for x in protected_list(home)
-    )
+def _find_exec(args: list[str], f: _Find, cwd: str | None, home: str) -> None:
+    """-exec CMD: a shell may delete anything; rm deletes, and its own targets are judged too."""
+    head = os.path.basename(args[0]) if args else ""
+    f.deletes = f.deletes or head in EXEC_SHELLS or head == "rm"
+    if head != "rm":
+        return
+    for a in args[1:]:
+        why = "" if a.startswith("-") or a == "{}" else target_reason(a, cwd, home)
+        if why:
+            f.why = why
+            return
 
 
 def _exec_args(expr: list[str], j: int) -> tuple[list[str], int]:
