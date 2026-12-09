@@ -21,6 +21,30 @@
       "description": "Bash 명령 가운데 네 가지를 막는다. 받은 코드를 셸로 바로 실행(curl … | sh 등, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(main·master·dev·develop·staging·production) 삭제, 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, ai-ready 라벨 스스로 붙이기. sos:setup 을 하지 않은 저장소에서도 돈다. 기본 켜짐, 끄려면 false.",
       "default": true
     },
+    "confusion_watch": {
+      "type": "boolean",
+      "title": "어렵다는 말 감지",
+      "description": "사용자 글 앞부분이 직전 답이 어렵다고 하면(이해가 안 돼, 더 쉽게, 설명이 어려워, confusing 등) 어려운 곳을 짚고 처음 보는 사람 기준으로 다시 설명하라고 Claude 에게 알린다. 세상일에 대한 「모르겠어」는 잡지 않는다. 기록은 플러그인 데이터 폴더의 confusion-watch.jsonl. 기본 켜짐, 끄려면 false.",
+      "default": true
+    },
+    "confusion_words": {
+      "type": "string",
+      "title": "어렵다는 말 더하기",
+      "description": "어렵다는 말 감지에 더할 말. 쉼표로 나눈다. 예: 꼬였어, 너무 길어. 글자 그대로 찾고 대소문자는 가리지 않는다. 비우면 내장 목록만 쓴다.",
+      "default": ""
+    },
+    "cycle_suggest": {
+      "type": "boolean",
+      "title": "개발 사이클 제안",
+      "description": "구현하는 말(만들어 줘, 구현해 줘, implement 등)과 규모가 보이는 말(기능, API, 화면, 시스템 등)이 함께 있는 글에 /sos:cycle 을 권한다. 오타·질문·커밋·조사는 뺀다. 세션에 한 번만, 스텔스 중에는 내지 않는다. 기본 켜짐, 끄려면 false.",
+      "default": true
+    },
+    "merge_docs_reminder": {
+      "type": "boolean",
+      "title": "머지 뒤 기록 알림",
+      "description": "gh pr merge 가 끝난 직후, 저장소 루트에 HANDOFF.md 나 CHANGELOG.md 가 있으면 PR 번호와 squash 해시를 넣어 갱신하라고 Claude 에게 알린다. 기본 켜짐, 끄려면 false.",
+      "default": true
+    },
     "decision_shape": {
       "type": "boolean",
       "title": "정할 것 묶음 모양 검사",

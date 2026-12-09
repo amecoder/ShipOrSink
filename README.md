@@ -206,6 +206,10 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos
 | 설정 | 값 | 하는 일 |
 |---|---|---|
 | `decision_shape` | `true`/`false` (기본 `true`) | 정할 것 묶음 모양 검사 |
+| `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고 `python3 hooks/confusion_watch.py --report` 로 주별로 센다 |
+| `confusion_words` | 쉼표로 나눈 말 (기본 빈 값) | 어렵다는 말 감지에 더할 말 |
+| `cycle_suggest` | `true`/`false` (기본 `true`) | 구현하는 말과 규모가 보이는 말이 함께 있는 글에 `/sos:cycle` 을 권한다. 세션에 한 번, 스텔스 중에는 내지 않는다 |
+| `merge_docs_reminder` | `true`/`false` (기본 `true`) | `gh pr merge` 직후 저장소 루트에 `HANDOFF.md`·`CHANGELOG.md` 가 있으면 갱신하라고 알린다 |
 | `restate_gate` | `true`/`false` (기본 `true`) | 되짚기 장치 |
 | `approval_words` | 쉼표로 나눈 말 (기본 빈 값) | 승인하는 말을 바꾼다. 비우면 내장 목록(승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자)을 쓴다. 「이어서 진행해」「계속 진행하자」「이대로 진행해」처럼 이어서·계속·이대로 바로 뒤의 진행해·진행하자도 승인이다 |
 | `context_guard_pct` | 1~95 의 정수, `0` 은 끔 (기본 `40`) | 컨텍스트 가드. 사용량이 이 퍼센트 이상이면 새 글마다, 도구 실행 뒤에는 세션당 한 번 Claude 에게 알린다. 자동 compact 가 꺼져 있으면 작업을 마무리하고 `/clear` 를 요청하라고, 켜져 있으면 「열린 작업」 목록을 최신으로 두라고 알린다 |
