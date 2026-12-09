@@ -38,7 +38,7 @@ shape='^  [0-9]+\. [^ ].* — .* \((결정 대기|사용자|진행 중|미확인
 printf '%s\n' "$items" | grep -qvE "$shape" && bad "example item without 'when — task (status)'" || ok "example items are 'when — task (status)'"
 # rank: 지금 0 · date 1 · condition 2 · 날짜 없음 3 — must not decrease down the list
 printf '%s\n' "$items" | sed -E 's/^  [0-9]+\. //' \
-  | awk '{r=2} /^지금 — /{r=0} /^([0-9]{4}-)?[0-9]{2}-[0-9]{2}/{r=1} /^날짜 없음 — /{r=3} {print r}' \
+  | awk '{r=2} /^지금 — /{r=0} /^([0-9][0-9][0-9][0-9]-)?[0-9][0-9]-[0-9][0-9]/{r=1} /^날짜 없음 — /{r=3} {print r}' \
   | sort -c -n 2>/dev/null && ok "example ordered 지금 → date → condition → 날짜 없음" || bad "example out of date order"
 printf '%s\n' "$items" | grep -q '(진행 중) — `/clear` 뒤에 시작' && ok "example has a resume line after the status paren" || bad "example resume line missing"
 
