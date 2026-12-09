@@ -34,6 +34,12 @@ grep -q '^- \*\*정렬 — 날짜순\*\*' "$STYLE" && ok "date-order rule" || ba
 grep -q '같은 상태끼리 묶고' "$STYLE" && bad "old status-group rule still present" || ok "old status-group rule gone"
 items="$(awk '/^열린 작업 \(이 세션\)$/{f=1; next} f && /^```/{exit} f' "$STYLE")"
 [ -n "$items" ] && ok "example list under the unchanged title" || bad "example list title changed"
-printf '%s\n' "$items" | grep -qvE '^  [0-9]+\. [^ ].* — .* \([^()]+\)$' && bad "example item without 'when — task (status)'" || ok "example items are 'when — task (status)'"
+shape='^  [0-9]+\. [^ ].* — .* \((결정 대기|사용자|진행 중|미확인|예정|보류)\)( — .+)?$'
+printf '%s\n' "$items" | grep -qvE "$shape" && bad "example item without 'when — task (status)'" || ok "example items are 'when — task (status)'"
+# rank: 지금 0 · date 1 · condition 2 · 날짜 없음 3 — must not decrease down the list
+printf '%s\n' "$items" | sed -E 's/^  [0-9]+\. //' \
+  | awk '{r=2} /^지금 — /{r=0} /^([0-9]{4}-)?[0-9]{2}-[0-9]{2}/{r=1} /^날짜 없음 — /{r=3} {print r}' \
+  | sort -c -n 2>/dev/null && ok "example ordered 지금 → date → condition → 날짜 없음" || bad "example out of date order"
+printf '%s\n' "$items" | grep -q '(진행 중) — `/clear` 뒤에 시작' && ok "example has a resume line after the status paren" || bad "example resume line missing"
 
 summary
