@@ -1276,6 +1276,29 @@ def executed_text(command: str) -> str:
         return command
 
 
+def add_danger(
+    data: dict[str, Any],
+    command: str,
+    cwd: str,
+    flags: set[str],
+    values: dict[str, list[str]],
+) -> None:
+    """danger.py's four kinds (remote exec, protected branch, protected rm, ai-ready label).
+
+    DANGER_DENY blocks; DANGER_ASK (remote exec while a person watches) asks. The reason goes to DANGER=.
+    """
+    from danger import (
+        analyze,
+        decide,
+    )  # danger.py imports this module, so import it here
+
+    found = analyze(command, cwd, os.environ.get("HOME", ""))
+    decision, reason = decide(found, str(data.get("permission_mode") or "default"))
+    if decision:
+        flags.add("DANGER_ASK" if decision == "ask" else "DANGER_DENY")
+        values.setdefault("DANGER", []).append(reason)
+
+
 def analyze_guard(
     data: dict[str, Any],
     depth: int = 0,
@@ -1301,6 +1324,8 @@ def analyze_guard(
 
     if is_compound(joined):
         flags.add("COMPOUND")
+    if depth == 0:
+        add_danger(data, command, cwd, flags, values)
     base_dir = cwd or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     # 'pre-push' · 'pushed' 같은 파일명·단어는 제외 — push 가 독립 단어로 나올 때만 (하이픈도 경계로 보지 않는다)
     # 맨 위 명령은 실행되지 않는 글(주석 · cat/tee 로 가는 여기 문서 본문)을 빼고 찾는다

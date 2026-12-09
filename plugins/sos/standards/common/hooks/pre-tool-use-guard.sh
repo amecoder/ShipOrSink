@@ -25,6 +25,11 @@
 #     실행 중에 조립되는 문자열은 보지 못한다 — 최종 근거는 서버 기록(autopilot 우회 점검 · signals)
 #   - ap:* 라벨(사람만 단다): gh pr/issue create --label · edit 달기·떼기 · gh label create/edit/delete · gh api 쓰기
 #     (이름 · %3a 인코딩 · --input/-F @파일 내용 · 목록 교체 PUT · 전부 삭제 · 이슈 PATCH labels · GraphQL 라벨 변경)
+#   - danger.py(플러그인 훅 danger-guard 와 같은 판정): 보호 브랜치(main·master·dev·develop·staging·production)
+#     삭제와 이름을 알 수 없는 삭제(변수·글로브·xargs·--prune·--mirror), 시스템·홈·자격증명·Claude 설정 폴더
+#     재귀 삭제(cd 추적·find -delete·xargs rm 포함), ai-ready 라벨 붙이기는 차단. 받은 코드를 셸로 실행
+#     (내려받기를 셸에 파이프 · 프로세스 치환 · sh -c 에 치환 · 받은 뒤 실행)은 permission_mode 가
+#     default·plan 이면 묻고(ask) 그 밖이면 차단
 #   - 테스트 영수증 게이트: git push / gh pr create 가 보내는 커밋의 트리가 영수증에 없으면 차단.
 #     삭제·태그 전용 push, --help, --dry-run 은 면제. TEST_RECEIPT_REQUIRED=0 (settings env, 사람이 결정) 이면 게이트 생략.
 #
@@ -67,6 +72,7 @@ CWD=$(printf '%s\n' "$PARSED" | sed -n '3p')
 FLAGS=" $(printf '%s\n' "$PARSED" | sed -n '4p') "
 VALUES=$(printf '%s\n' "$PARSED" | sed -n '5,$p')
 
+ASK_REASON=""
 has_flag() { [[ "$FLAGS" == *" $1 "* ]]; }
 values_of() { printf '%s\n' "$VALUES" | sed -n "s/^$1=//p"; }
 block() { receipt_log_block "$1" "${COMMAND:-$FILE_PATH}" "$CWD"; echo "Blocked: $1" >&2; exit 2; }
@@ -77,8 +83,13 @@ if [[ -n "$COMMAND" ]]; then
   has_flag SENSITIVE_PATH && block "modifying Claude Code hooks/settings/receipts from a tool call is not allowed (edit them outside the session)"
   has_flag ENVFILE && block ".env files may not be read or written by tool calls (use .env.example)"
 
+  # danger.py — 보호 브랜치 삭제 · 보호 폴더 재귀 삭제 · ai-ready 라벨은 늘 차단,
+  # 받은 코드 셸 실행은 사람이 보는 대화(default·plan)면 묻고(맨 끝에서) 그 밖이면 차단
+  has_flag DANGER_DENY && block "$(values_of DANGER | head -1)"
+  has_flag DANGER_ASK && ASK_REASON="$(values_of DANGER | head -1)"
+
   # 연산자 없는 단순 읽기 전용 명령은 여기서 끝
-  has_flag SIMPLE_READ_ONLY && exit 0
+  has_flag SIMPLE_READ_ONLY && [[ -z "$ASK_REASON" ]] && exit 0
 
   COMMAND_UPPER=$(printf '%s' "$COMMAND" | tr '[:lower:]' '[:upper:]')
 
@@ -145,4 +156,8 @@ if [[ -n "$FILE_PATH" ]]; then
   esac
 fi
 
+# 다른 규칙이 막지 않은 받은 코드 셸 실행 — 사람에게 묻는다 (exit 0 + permissionDecision ask)
+if [[ -n "$ASK_REASON" ]]; then
+  python3 -c 'import json, sys; print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": sys.argv[1]}}))' "$ASK_REASON"
+fi
 exit 0

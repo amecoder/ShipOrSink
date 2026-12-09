@@ -15,6 +15,12 @@
     "dev-standards"
   ],
   "userConfig": {
+    "danger_guard": {
+      "type": "boolean",
+      "title": "위험 명령 가드",
+      "description": "Bash 명령 가운데 네 가지를 막는다. 받은 코드를 셸로 바로 실행(curl … | sh 등, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(main·master·dev·develop·staging·production) 삭제, 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, ai-ready 라벨 스스로 붙이기. sos:setup 을 하지 않은 저장소에서도 돈다. 기본 켜짐, 끄려면 false.",
+      "default": true
+    },
     "decision_shape": {
       "type": "boolean",
       "title": "정할 것 묶음 모양 검사",
