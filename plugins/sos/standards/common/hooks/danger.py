@@ -80,6 +80,8 @@ GH_FIELD_FLAGS = frozenset("-f -F --field --raw-field --input".split())
 GH_FIELD_PREFIXES = ("--field=", "--raw-field=", "--input=", "-f", "-F")
 # gh api paths that change an issue's labels: the labels endpoint, or PATCH of the issue/PR itself
 LABEL_PATH_RE = re.compile(r"(^|/)(labels(/|$|\?)|(issues|pulls)/\d+/?($|\?))")
+# interpreter options that take a value before the script (bash -o x, python3 -W x, node -r x)
+SCRIPT_ARG_OPTS = frozenset("-o +o -O +O -W -X -r --require -I -M".split())
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
@@ -105,6 +107,8 @@ class _Ctx:
         self.fetched_files: set[str] = set()
         self.all_tokens: list[str] = []
         self.pipe: list[list[str]] = []  # commands earlier in the current pipeline
+        # redirections of the current segment
+        self.redirs: list[tuple[str, str]] = []
         self.subs: list[
             tuple[str, str]
         ] = []  # bodies lifted out by lift, by placeholder number
@@ -191,7 +195,7 @@ def _walk(text: str, ctx: _Ctx) -> None:
         if toks:
             head = basename_cmd(toks[0])
             ctx.all_tokens.extend(raw)
-            redirs = _redirects(raw)
+            redirs = ctx.redirs = _redirects(raw)
             _check_remote(head, toks, seg, ctx, piped, redirs)
             _note_fetch(head, toks, redirs, ctx, piped)
             piped_fetch = piped or head in FETCHERS
@@ -208,8 +212,11 @@ def _parens(seg: str) -> tuple[int, int]:
     leading = seg[:leading].count("(")
     opens = closes = 0
     quote = ""
-    for c in seg:
-        if quote:
+    chars = iter(seg)
+    for c in chars:
+        if c == "\\" and quote != "'":
+            next(chars, "")  # \( and \" are plain characters
+        elif quote:
             quote = "" if c == quote else quote
         elif c in ("'", '"'):
             quote = c
@@ -383,14 +390,27 @@ def _code_arg(head: str, toks: list[str]) -> str | None:
 
 def _runs_fetched(head: str, toks: list[str], ctx: _Ctx) -> bool:
     """After a download in the same command: a shell runs a script file, or the downloaded file runs."""
-    args = [t for t in toks[1:] if not t.startswith("-")]
     if not (
         (head in SHELLS or head in SOURCE) and _code_arg(head, toks) is None
     ) and not LANG_RE.match(head):
         return "/" in toks[0] and _is_fetched(toks[0], ctx)
-    # any argument that is a downloaded file (bash -o errexit i.sh), or a first one it cannot read ($F)
-    hidden = bool(args) and bool(re.search(r"[$`*?\[]", args[0]))
-    return hidden or any(posixpath.basename(a) in ctx.fetched_files for a in args)
+    script = _script_arg(toks)
+    return script is not None and _is_fetched(script, ctx)
+
+
+def _script_arg(toks: list[str]) -> str | None:
+    """The script a shell or interpreter runs: its first argument after options and their values
+    (bash -o errexit i.sh, python3 -W ignore i.py). None when it runs a module (-m)."""
+    k = 1
+    while (
+        k < len(toks) and toks[k].startswith(("-", "+")) and toks[k] not in ("-", "--")
+    ):
+        if toks[k] == "-m":
+            return None
+        k += 2 if toks[k] in SCRIPT_ARG_OPTS else 1
+    if k < len(toks) and toks[k] == "--":
+        k += 1
+    return toks[k] if k < len(toks) else None
 
 
 def _fetch_outputs(head: str, toks: list[str]) -> set[str]:
@@ -599,7 +619,12 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
         )  # xargs gh issue edit {} --add-label …, xargs sh -c …
     elif head == "rm" and rm_flags(inner)[0]:
         # the targets arrive on stdin from earlier in the pipeline: judge the paths those commands name
-        for t in pipe_paths(ctx.pipe):
+        fed = [w for kind, t in ctx.redirs if kind in ("<", "<<<") for w in t.split()]
+        own = rm_reason(inner, ctx.cwd, ctx.home)
+        if own:
+            ctx.add(RM, own)
+            return
+        for t in pipe_paths(ctx.pipe, ctx.cwd, ctx.home) + fed:
             why = target_reason(t, ctx.cwd, ctx.home)
             if why:
                 ctx.add(RM, why)

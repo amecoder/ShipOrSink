@@ -228,7 +228,7 @@ def _find_split(toks: list[str]) -> tuple[list[str], list[str]]:
     return starts, toks[k:]
 
 
-def pipe_paths(pipe: list[list[str]]) -> list[str]:
+def pipe_paths(pipe: list[list[str]], cwd: str | None, home: str) -> list[str]:
     """Paths the earlier commands of a pipeline name: what a later `xargs` delete may receive.
 
     A find that narrows (-name '*.pyc') prints matches below its start, not the start itself.
@@ -237,8 +237,15 @@ def pipe_paths(pipe: list[list[str]]) -> list[str]:
     for toks in pipe:
         if os.path.basename(toks[0]) == "find":
             starts, expr = _find_split(toks)
-            _, narrow, wide, _, _ = _find_expr(expr, None, "/", list)
-            out += [] if narrow and not wide else starts or ["."]
+            _, narrow, wide, names, _ = _find_expr(expr, None, "/", list)
+            if wide or not narrow:
+                out += starts or ["."]
+                continue
+            for s in starts or ["."]:  # find ~ -name .claude prints ~/.claude
+                path = resolve(s, cwd, home)[0]
+                out += [
+                    path + "/" + n for n in names if path and _name_hits(path, n, home)
+                ]
         else:
             out += [t for t in toks[1:] if not t.startswith("-")]
     return out

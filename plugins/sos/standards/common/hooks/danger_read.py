@@ -74,7 +74,7 @@ def shell_text(command: str) -> str:
     A heredoc body fed to a shell stays as commands. Any other body is data, but an unquoted one still
     runs its $( ) — those bodies stay. When the scan is unsure, the whole command is read instead.
     """
-    text = command.replace("\r", "")
+    text = command.replace("\r", "").replace("\x00", "")
     try:
         return _scan(text)
     except Unsure:
@@ -111,8 +111,7 @@ def _scan(text: str) -> str:
             out.append(plain_text)
             continue
         elif c == "#" and (i == 0 or text[i - 1] in " \t\n;|&()<>"):
-            j = text.find("\n", i)
-            i = n if j == -1 else j
+            i = _comment_end(text, i)
             continue
         elif text.startswith("<<", i):
             i = _heredoc_op(text, i, out, pending)
@@ -155,12 +154,23 @@ def _ansi_c(text: str, i: int) -> tuple[str, int]:
         i += 1
     if i >= n:
         raise Unsure  # never closed
-    return "'" + "".join(chars).replace("'", "'\\''") + "'", i + 1
+    decoded = "".join(chars).replace("\x00", "")  # bash ends the word at NUL
+    return "'" + decoded.replace("'", "'\\''") + "'", i + 1
 
 
 # A heredoc found on the current line: (strip tabs, end word, quoted word, operator text, index in out)
 Heredoc = tuple[bool, str, bool, str, int]
 MARK_RE = re.compile("\x00(\\d+)\x00")
+
+
+def _comment_end(text: str, i: int) -> int:
+    """Index of the newline that ends the comment at i. A quote inside the comment may mean the
+    quoting before it was misread, so then the scan gives up and the whole command is read."""
+    j = text.find("\n", i)
+    j = len(text) if j == -1 else j
+    if "'" in text[i:j] or '"' in text[i:j]:
+        raise Unsure
+    return j
 
 
 def _copy_sub(text: str, i: int, out: list[str]) -> int:
@@ -237,8 +247,25 @@ def _heredoc_consumers(line: str, count: int) -> list[bool]:
                 if op != "|":
                     break
                 heads.append(MARK_RE.sub(" ", nxt))
-            runs[int(num)] = any(_runs_shell(h) for h in heads)
+            if int(num) < count:
+                runs[int(num)] = any(
+                    _runs_shell(h) for h in heads + _group_before(segs, k)
+                )
     return runs
+
+
+def _group_before(segs: list[tuple[str, str]], k: int) -> list[str]:
+    """When segment k closes a group (`{ bash; } <<EOF`, `( bash; true ) <<EOF`), the commands
+    of that group: the heredoc is the stdin of all of them."""
+    before = segs[k][1].split("\x00", 1)[0].strip()
+    if not re.search(r"(^|\s)[)}]$", before):
+        return []
+    group = [before.rstrip(")} ")]
+    for _, seg in reversed(segs[:k]):
+        group.append(seg.lstrip("{( "))
+        if seg.lstrip().startswith(("{", "(")):
+            break
+    return group
 
 
 def _runs_shell(text: str) -> bool:
@@ -406,11 +433,18 @@ def _sub_end(text: str, start: int, kind: str) -> int:
     level, quote, j = 1, "", start
     while j < n:
         c = text[j]
-        if quote == '"' and c == "\\":
-            j += 2  # \" inside double quotes does not close them
+        if quote in ('"', "$'") and c == "\\":
+            j += 2  # \" inside "…" and \' inside $'…' do not close them
             continue
         if quote:
-            quote = "" if c == quote else quote
+            quote = "" if c == quote[-1] else quote
+        elif c == "$" and text.startswith("'", j + 1):
+            quote = "$'"
+            j += 1
+        elif c == "#" and (j == start or text[j - 1] in " \t\n;|&("):
+            nl = text.find("\n", j)
+            j = n if nl == -1 else nl
+            continue
         elif c == "\\":
             j += 1
         elif c in ("'", '"'):

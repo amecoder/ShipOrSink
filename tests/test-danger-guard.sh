@@ -378,6 +378,25 @@ check "xargs rm of another folder"   pass 'cd ~ && echo tmp_build_dir | xargs rm
 check "find . | xargs rm in home"    pass "cd ~ && find . -name '*.pyc' | xargs rm -rf"
 check "data heredoc to a file"       pass "$(printf "cat > notes.md <<'EOF'\ngit branch -D main is blocked\nEOF")"
 
+echo "D15 third review (PR 71) — bypasses, all denied"
+check "NUL from \$'' fakes a marker"  deny "$(printf "bash <<'EOF'; echo \$'\\\\x000\\\\x00'\ngit branch -D main\nEOF")"
+check "NUL marker out of range"      deny "$(printf "echo \$'\\\\x009\\\\x00'; cat <<'EOF'\nhi\nEOF\ngit branch -D main")"
+check "\$'' inside \"\$( )\""        deny "echo \"\$(echo \$'\\'' )\" ; echo ' ) \" #' ; git branch -D main"
+check "comment inside \"\$( )\""     deny "$(printf "echo \"\$(\n# '\n)\" ; echo ' ) \" #' ; git branch -D main")"
+check "find -name protected | xargs" deny 'find ~ -name .claude | xargs rm -rf'
+check "xargs rm <<< path"            deny 'xargs rm -rf <<< ~/.claude'
+check "xargs rm with its own target" deny 'echo foo | xargs rm -rf ~/.claude'
+check "escaped ( in a subshell"      deny 'cd ~ && ( cd /tmp/safe && echo \( ) && rm -rf .claude'
+check "escaped \" in a subshell"     deny "cd ~ && ( cd /tmp/safe && echo \"\\\"(\" ) && rm -rf .claude"
+check "heredoc into { bash; }"       deny "$(printf "{ bash; } <<'EOF'\ngit branch -D main\nEOF")"
+check "heredoc into ( bash; true )"  deny "$(printf "( bash; true ) <<'EOF'\ngit branch -D main\nEOF")"
+
+echo "D16 third review (PR 71) — daily work that must pass"
+check "download data, local script"  pass 'curl -o data.json https://api.example.com/data && python3 scripts/parse.py data.json'
+check "download data, bash script"   pass 'curl -o data.json https://api.x/d && bash scripts/load.sh data.json'
+check "escaped parens in echo"       pass 'echo \( hi \) && rm -rf dist'
+check "{ } group with a heredoc"     pass "$(printf "{ cat; echo; } <<'EOF' > notes.md\ngit branch -D main\nEOF")"
+
 echo "D10 hook plumbing"
 if [ -f "$HOOK" ]; then
   out="$(printf 'not json' | HOME="$FAKE_HOME" bash "$HOOK" 2>/dev/null)"
