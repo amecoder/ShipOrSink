@@ -29,4 +29,11 @@ grep -q '이해한 대로' "$STYLE" && grep -q '진행할까' "$STYLE" && ok "re
 echo "O6 work to resume after /clear is marked (진행 중) and 「/clear 뒤에 시작」 on the same line"
 grep -E '\(진행 중\)' "$STYLE" | grep -q '/clear` 뒤에 시작」' && ok "resume line names both marks" || bad "resume rule missing"
 
+echo "O7 open tasks are sorted by date: each item starts with when, the title and status parens stay as hooks read them"
+grep -q '^- \*\*정렬 — 날짜순\*\*' "$STYLE" && ok "date-order rule" || bad "date-order rule missing"
+grep -q '같은 상태끼리 묶고' "$STYLE" && bad "old status-group rule still present" || ok "old status-group rule gone"
+items="$(awk '/^열린 작업 \(이 세션\)$/{f=1; next} f && /^```/{exit} f' "$STYLE")"
+[ -n "$items" ] && ok "example list under the unchanged title" || bad "example list title changed"
+printf '%s\n' "$items" | grep -qvE '^  [0-9]+\. [^ ].* — .* \([^()]+\)$' && bad "example item without 'when — task (status)'" || ok "example items are 'when — task (status)'"
+
 summary
