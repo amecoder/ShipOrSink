@@ -1327,11 +1327,12 @@ jq -e '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("restate-gate
 
 echo "[G31] 「이어서」·「계속」 뒤의 「진행해」·「진행하자」도 승인으로 푼다. 다른 말이 섞이면 잠근다"
 i=0
-for w in "이어서 진행해" "계속 진행해" "이어서 진행하자" "계속 진행해줘" "이어서 진행해 줘"; do
+for w in "이어서 진행해" "계속 진행해" "이어서 진행하자" "계속 진행해줘" "이어서 진행해 줘" "이대로 진행해" "이대로 진행하자"; do
   i=$((i+1)); prompt "g31w$i" "$w" "$R/bundle.jsonl"; expect_state "g31w$i" unlocked "승인하는 말: $w"
 done
 i=0
-for w in "이어서 진행해 그리고 README 도 고쳐" "계속 진행해 근데 테스트는 빼" "이어서 진행해 말고 멈춰" "이어서"; do
+for w in "이어서 진행해 그리고 README 도 고쳐" "계속 진행해 근데 테스트는 빼" "이어서 진행해 말고 멈춰" "이어서" \
+         "계속 진행안하자" "이어서 진행중단하자" "계속 진행스킵하자" "계속 진행해중단하자" "이대로"; do
   i=$((i+1)); prompt "g31n$i" "$w" "$R/bundle.jsonl"; expect_state "g31n$i" locked "잠김: $w"
 done
 

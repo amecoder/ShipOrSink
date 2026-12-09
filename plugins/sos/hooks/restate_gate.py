@@ -128,7 +128,9 @@ OPTION_NAME = re.compile(
 OPTION_LABELS = frozenset({"확인", "질문", "정할", "것"})
 SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both ways
 GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word or a GO_LEADS word
-GO_LEADS = frozenset({"이어서", "계속"})
+GO_LEADS = frozenset({"이어서", "계속", "이대로"})
+# The only words a GO_LEADS word joins: "\S*하자" in APPROVAL would also let "진행중단하자" through
+GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자")
 BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자"
 
 READ_TOOLS = frozenset(
@@ -371,7 +373,7 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
         ]
     spans = [
         # "이어서 진행해", "계속 진행하자": the lead word belongs to the approval
-        (i - 1 if i and token.startswith(GO) and tokens[i - 1] in GO_LEADS else i, i + 1)
+        (i - 1 if i and GO_APPROVAL.fullmatch(token) and tokens[i - 1] in GO_LEADS else i, i + 1)
         for i, token in enumerate(tokens)
         if APPROVAL.fullmatch(token)
     ]
