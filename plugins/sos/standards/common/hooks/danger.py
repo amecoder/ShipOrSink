@@ -26,8 +26,17 @@ import os
 import posixpath
 import re
 import sys
+from urllib.parse import unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from danger_read import (  # noqa: E402
+    SHELLS,
+    SOURCE,
+    lift,
+    plain,
+    shell_text,
+    split_shell,
+)
 from danger_paths import (  # noqa: E402
     braces,
     cd_target,
@@ -37,12 +46,8 @@ from danger_paths import (  # noqa: E402
     target_reason,
 )
 from hooklib import (  # noqa: E402
-    HEREDOC_RE,
     basename_cmd,
-    split_segments,
-    strip_prefixes,
-    strip_redirections,
-    substitutions,
+    input_files_text,
     tokens_of,
 )
 
@@ -50,9 +55,8 @@ REMOTE = "remote_exec"
 BRANCH = "protected_branch"
 RM = "protected_rm"
 LABEL = "self_approve_label"
+TOO_DEEP = "too_deep"
 
-SHELLS = frozenset("sh bash zsh dash ksh fish".split())
-SOURCE = frozenset({"source", "."})
 LANG_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby|deno|bun|php)$")
 FETCHERS = frozenset({"curl", "wget"})
 URL_RE = re.compile(r"^(https?|ftp)://", re.IGNORECASE)
@@ -71,23 +75,20 @@ XARGS_ARG_OPTS = frozenset(
         " --max-chars --replace --eof"
     ).split()
 )
-# options a stripped wrapper leaves in front of the command (sudo -u root, nice -n 5)
-LEFTOVER_ARG_OPTS = frozenset("-u -g -C -D -h -p -r -t -U -T -n".split())
 GH_FIELD_FLAGS = frozenset("-f -F --field --raw-field --input".split())
+GH_FIELD_PREFIXES = ("--field=", "--raw-field=", "--input=", "-f", "-F")
+# gh api paths that change an issue's labels: the labels endpoint, or PATCH of the issue/PR itself
+LABEL_PATH_RE = re.compile(r"(^|/)(labels|issues/\d+|pulls/\d+)(/|$|\?)")
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
 SUB_RE = re.compile(r"\$__SOS(\d+)__")
-MAX_DEPTH = 4
+MAX_DEPTH = 8
 
 WHY_REMOTE = "runs code fetched from the network (curl/wget into a shell or interpreter) — save the file, read it, then run it"
 WHY_BRANCH = "deleting the protected branch %s — a person deletes it"
 WHY_HIDDEN = "cannot tell which branch '%s' names (variable, glob or substitution) — write the branch name out"
 WHY_LABEL = "attaching the ai-ready label approves work for an autonomous run — only a person attaches it"
-
-
-class _Unsure(Exception):
-    """The comment/heredoc scan is not sure what runs: read the whole command instead."""
 
 
 class _Ctx:
@@ -104,7 +105,7 @@ class _Ctx:
         self.all_tokens: list[str] = []
         self.subs: list[
             tuple[str, str]
-        ] = []  # bodies lifted out by _lift, by placeholder number
+        ] = []  # bodies lifted out by lift, by placeholder number
 
     def add(self, kind: str, reason: str) -> None:
         item = (kind, reason.replace("\n", " "))
@@ -117,135 +118,6 @@ class _Ctx:
         return sub
 
 
-# ─── reading the command ──────────────────────────────────────────────────
-
-
-def _shell_text(command: str) -> str:
-    """The command as the shell runs it: comments dropped, line joins joined, $'..' read as '..'.
-
-    A heredoc body fed to a shell stays as commands. Any other body is data, but an unquoted one still
-    runs its $( ) — those bodies stay. When the scan is unsure, the whole command is read instead.
-    """
-    text = command.replace("\r", "")
-    try:
-        return _scan(text)
-    except _Unsure:
-        return text.replace("\\\n", "")
-
-
-def _scan(text: str) -> str:
-    out: list[str] = []
-    extra: list[str] = []
-    pending: list[tuple[bool, str, bool]] = []
-    quote = ""
-    line_start = 0
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if quote == "'":
-            quote = "" if c == "'" else quote
-        elif c == "\\" and i + 1 < n:
-            if text[i + 1] != "\n":
-                out.append(text[i : i + 2])
-            i += 2
-            continue
-        elif quote == '"':
-            quote = "" if c == '"' else quote
-        elif c in ("'", '"'):
-            quote = c
-        elif c == "$" and text.startswith("'", i + 1):
-            i += 1  # $'..' — read the quoted text as plain '..'
-            continue
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;|&()<>"):
-            j = text.find("\n", i)
-            i = n if j == -1 else j
-            continue
-        elif text.startswith("<<<", i):
-            out.append("<<<")
-            i += 3
-            continue
-        elif text.startswith("<<", i):
-            i = _heredoc_op(text, i, out, pending)
-            continue
-        elif c == "\n" and pending:
-            out.append(c)
-            line = "".join(out[line_start:])
-            i = _heredoc_bodies(text, i + 1, pending, line, extra)
-            pending = []
-            line_start = len(out)
-            continue
-        out.append(c)
-        i += 1
-    if quote or pending:
-        raise _Unsure
-    return "".join(out) + "".join("\n" + e for e in extra)
-
-
-def _heredoc_op(
-    text: str, i: int, out: list[str], pending: list[tuple[bool, str, bool]]
-) -> int:
-    m = HEREDOC_RE.match(text, i)
-    if not m:
-        raise _Unsure
-    word = m.group(2) if m.group(2) is not None else m.group(3)
-    quoted = word is not None or bool(m.group(4))
-    word = word if word is not None else m.group(5)
-    if not word:
-        raise _Unsure  # <<'' ends at the first empty line
-    pending.append((m.group(1) == "-", word, quoted))
-    out.append(m.group(0))
-    return m.end()
-
-
-def _heredoc_bodies(
-    text: str,
-    i: int,
-    pending: list[tuple[bool, str, bool]],
-    line: str,
-    extra: list[str],
-) -> int:
-    lines = text[i:].split("\n")
-    used = 0
-    runs = _feeds_shell(line)
-    for strip_tabs, word, quoted in pending:
-        body: list[str] = []
-        while True:
-            if used >= len(lines):
-                raise _Unsure  # never closed
-            ln = lines[used]
-            used += 1
-            if (ln.lstrip("\t") if strip_tabs else ln) == word:
-                break
-            body.append(ln)
-        joined = "\n".join(body)
-        if runs:
-            extra.append(joined)
-        elif not quoted:
-            extra.extend(substitutions(joined))
-    consumed = sum(len(ln) + 1 for ln in lines[:used])
-    return i + consumed
-
-
-def _feeds_shell(line: str) -> bool:
-    for _, seg in split_segments(line.replace("\n", " ")):
-        if "<<" in seg.replace("<<<", ""):
-            toks = _plain(tokens_of(seg.split("<<", 1)[0]))
-            return bool(toks) and (basename_cmd(toks[0]) in SHELLS | SOURCE)
-    return False
-
-
-def _plain(raw: list[str]) -> list[str]:
-    """Strip reserved words, wrappers (sudo -E, env X=1, nice -n 5 …) and redirections."""
-    if not raw or raw == ["__UNPARSEABLE__"]:
-        return []
-    toks = strip_prefixes(raw)
-    while toks and toks[0].startswith("-") and toks[0] != "-":
-        opt = toks[0]
-        toks = toks[2:] if opt in LEFTOVER_ARG_OPTS else toks[1:]
-        toks = strip_prefixes(toks)
-    return strip_redirections(toks)
-
-
 def _command(raw: list[str], ctx: _Ctx) -> list[str]:
     """The command tokens of one segment. NAME=git alone is remembered so `$NAME push` reads as git."""
     if raw and raw != ["__UNPARSEABLE__"] and all(ASSIGN_RE.match(t) for t in raw):
@@ -254,92 +126,12 @@ def _command(raw: list[str], ctx: _Ctx) -> list[str]:
             if basename_cmd(value) == "git":
                 ctx.git_vars[name] = value
         return []
-    toks = _plain(raw)
+    toks = plain(raw)
     if toks:
         m = VAR_RE.match(toks[0])
         if m and (m.group(1) or m.group(2)) in ctx.git_vars:
             toks = ["git"] + toks[1:]
     return toks
-
-
-def _lift(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Take $( ), backticks and <( ) >( ) out of the text before it is split on | ; &&.
-
-    Each becomes a placeholder `$__SOS<n>__` (a `$` word, so a branch name made of it counts as
-    hidden) and its body is kept with its kind: "$" for command substitution, "<" for process
-    substitution. Single-quoted text is left alone: the shell does not run it there.
-    """
-    out: list[str] = []
-    subs: list[tuple[str, str]] = []
-    quote = ""
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if quote == "'":
-            quote = "" if c == "'" else quote
-            out.append(c)
-            i += 1
-            continue
-        if c == "\\" and i + 1 < n:
-            out.append(text[i : i + 2])
-            i += 2
-            continue
-        kind, start = _sub_start(text, i, quote)
-        if kind:
-            end = _sub_end(text, start, kind)
-            subs.append(("<" if kind == "<" else "$", text[start:end]))
-            out.append("$__SOS%d__" % (len(subs) - 1))
-            i = end + 1
-            continue
-        if quote == '"':
-            quote = "" if c == '"' else quote
-        elif c in ("'", '"'):
-            quote = c
-        out.append(c)
-        i += 1
-    return "".join(out), subs
-
-
-def _sub_start(text: str, i: int, quote: str) -> tuple[str, int]:
-    if text.startswith("$(", i) and not text.startswith("$((", i):
-        return "$", i + 2
-    if text[i] == "`":
-        return "`", i + 1
-    if (
-        not quote
-        and text[i] in "<>"
-        and text.startswith("(", i + 1)
-        and (i == 0 or text[i - 1] not in "<>")
-    ):
-        return "<", i + 2
-    return "", i
-
-
-def _sub_end(text: str, start: int, kind: str) -> int:
-    """Index of the closing ) or `, or len(text) when it never closes."""
-    n = len(text)
-    if kind == "`":
-        j = start
-        while j < n and text[j] != "`":
-            j += 2 if text[j] == "\\" else 1
-        return min(j, n)
-    level, quote, j = 1, "", start
-    while j < n:
-        c = text[j]
-        if quote:
-            quote = "" if c == quote else quote
-        elif c == "\\":
-            j += 1
-        elif c in ("'", '"'):
-            quote = c
-        elif c == "(":
-            level += 1
-        elif c == ")":
-            level -= 1
-            if not level:
-                return j
-        j += 1
-    return n
 
 
 def _placeholders(text: str, ctx: _Ctx, kind: str) -> list[str]:
@@ -374,29 +166,77 @@ def decide(found: list[tuple[str, str]], permission_mode: str) -> tuple[str, str
 
 
 def _walk(text: str, ctx: _Ctx) -> None:
-    masked, ctx.subs = _lift(_shell_text(text))
+    masked, ctx.subs = lift(shell_text(text))
     for _, body in ctx.subs:
         _walk_child(body, ctx)
     piped_fetch = False
-    for op, seg in split_segments(masked.replace("\n", " ; ")):
-        toks = _command(tokens_of(seg), ctx)
+    groups: list[
+        str | None
+    ] = []  # cwd saved at each ( — a cd inside a subshell stays there
+    for op, seg in split_shell(masked):
+        for _ in range(len(seg) - len(seg.lstrip("("))):
+            groups.append(ctx.cwd)
+        raw = tokens_of(seg)
+        if raw == ["__UNPARSEABLE__"]:
+            # the shell may read it differently: judge it again with quotes ignored
+            _walk_child(seg.replace('"', " ").replace("'", " "), ctx)
+            raw = []
+        toks = _command(raw, ctx)
         piped = piped_fetch if op == "|" else False
-        if not toks:
-            piped_fetch = piped
+        piped_fetch = piped
+        if toks:
+            head = basename_cmd(toks[0])
+            ctx.all_tokens.extend(raw)
+            redirs = _redirects(raw)
+            _check_remote(head, toks, seg, ctx, piped, redirs)
+            _note_fetch(head, toks, redirs, ctx, piped)
+            piped_fetch = piped or head in FETCHERS
+            _dispatch(head, toks, ctx)
+        for _ in range(len(seg) - len(seg.rstrip(")"))):
+            if groups:
+                ctx.cwd = groups.pop()
+
+
+def _redirects(raw: list[str]) -> list[tuple[str, str]]:
+    """(operator, target) of each redirection: '>' writes a file, '<' reads one, '<<<' feeds a word."""
+    out: list[tuple[str, str]] = []
+    for k, t in enumerate(raw):
+        nxt = raw[k + 1] if k + 1 < len(raw) else ""
+        m = re.match(r"^\d*(<<<|>>|>\||&>>|&>|>|<)(.*)$", t)
+        if not m or m.group(2).startswith(("&", "(")):
             continue
-        head = basename_cmd(toks[0])
-        ctx.all_tokens.extend(toks)
-        _check_remote(head, toks, seg, ctx, piped)
-        if head in FETCHERS:
-            ctx.fetched = True
-            ctx.fetched_files |= _fetch_outputs(head, toks)
-        piped_fetch = piped or head in FETCHERS
-        _dispatch(head, toks, ctx)
+        kind = "<<<" if m.group(1) == "<<<" else ("<" if m.group(1) == "<" else ">")
+        out.append((kind, m.group(2) or nxt))
+    return out
+
+
+def _note_fetch(
+    head: str, toks: list[str], redirs: list[tuple[str, str]], ctx: _Ctx, piped: bool
+) -> None:
+    """Remember the files a download writes: -o/-O, `> file`, or `| tee file` after it."""
+    written = {posixpath.basename(t) for kind, t in redirs if kind == ">" and t}
+    if head in FETCHERS:
+        ctx.fetched = True
+        ctx.fetched_files |= _fetch_outputs(head, toks) | written
+    elif piped:
+        ctx.fetched_files |= written
+        if head == "tee":
+            ctx.fetched_files |= {
+                posixpath.basename(t) for t in toks[1:] if not t.startswith("-")
+            }
 
 
 def _walk_child(text: str, ctx: _Ctx) -> None:
-    if ctx.depth < MAX_DEPTH and text.strip():
-        _walk(text, ctx.child())
+    if not text.strip():
+        return
+    if ctx.depth >= MAX_DEPTH:  # fail closed: what cannot be read is not let through
+        ctx.add(
+            TOO_DEEP,
+            "nested more than %d levels deep, so it cannot be checked — write it flatter"
+            % MAX_DEPTH,
+        )
+        return
+    _walk(text, ctx.child())
 
 
 def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
@@ -407,7 +247,10 @@ def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
     elif head == "gh":
         _gh(toks, ctx)
     elif head in ("rm", "find"):
-        why = (rm_reason if head == "rm" else find_reason)(toks, ctx.cwd, ctx.home)
+        if head == "rm":
+            why = rm_reason(toks, ctx.cwd, ctx.home)
+        else:
+            why = find_reason(toks, ctx.cwd, ctx.home, plain)
         if why:
             ctx.add(RM, why)
     elif head == "xargs":
@@ -423,30 +266,61 @@ def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
 # ─── remote exec ──────────────────────────────────────────────────────────
 
 
-def _check_remote(head: str, toks: list[str], seg: str, ctx: _Ctx, piped: bool) -> None:
+def _check_remote(
+    head: str,
+    toks: list[str],
+    seg: str,
+    ctx: _Ctx,
+    piped: bool,
+    redirs: list[tuple[str, str]],
+) -> None:
     runs_code = head in SHELLS or head in SOURCE or bool(LANG_RE.match(head))
-    if piped and (head in SHELLS or head == "xargs"):
-        ctx.add(REMOTE, WHY_REMOTE)
-    elif piped and LANG_RE.match(head) and _reads_stdin(toks):
-        ctx.add(REMOTE, WHY_REMOTE)
-    if runs_code and any(_fetches(b) for b in _placeholders(seg, ctx, "<")):
-        ctx.add(REMOTE, WHY_REMOTE)  # bash <(curl …)
-    if any(_fetches(b) for b in _placeholders(toks[0], ctx, "$")):
-        ctx.add(REMOTE, WHY_REMOTE)  # $(curl …) run as the command itself
+    hits = [
+        piped and (head in SHELLS or head == "xargs"),  # curl … | sh
+        piped and bool(LANG_RE.match(head)) and _reads_stdin(toks),  # curl … | python3
+        runs_code and _any_fetch(_placeholders(seg, ctx, "<")),  # bash <(curl …)
+        _any_fetch(_placeholders(toks[0], ctx, "$")),  # $(curl …) run as the command
+        runs_code
+        and _any_fetch(  # bash <<< "$(curl …)"
+            [
+                b
+                for kind, t in redirs
+                if kind == "<<<"
+                for b in _placeholders(t, ctx, "$")
+            ]
+        ),
+    ]
     code = (
         " ".join(toks[1:])
         if head == "eval"
         else (_code_arg(head, toks) if runs_code else None)
     )
-    if code and any(_fetches(b) for b in _placeholders(code, ctx, "$")):
-        ctx.add(REMOTE, WHY_REMOTE)  # sh -c "$(curl …)" · eval "$(curl …)"
-    if ctx.fetched and _runs_fetched(head, toks, ctx):
-        ctx.add(REMOTE, WHY_REMOTE)  # curl -O …/i.sh && bash i.sh
+    hits.append(
+        bool(code) and _any_fetch(_placeholders(code or "", ctx, "$"))
+    )  # sh -c "$(curl …)"
+    if ctx.fetched:  # curl -o i.sh … && bash i.sh · bash < i.sh · ./i.sh
+        hits.append(_runs_fetched(head, toks, ctx))
+        hits.append(
+            runs_code and any(_is_fetched(t, ctx) for kind, t in redirs if kind == "<")
+        )
+    if any(hits):
+        ctx.add(REMOTE, WHY_REMOTE)
+
+
+def _any_fetch(bodies: list[str]) -> bool:
+    return any(_fetches(b) for b in bodies)
+
+
+def _is_fetched(name: str, ctx: _Ctx) -> bool:
+    """A file the command downloaded, or a name the hook cannot read ($F, a glob)."""
+    return posixpath.basename(name) in ctx.fetched_files or bool(
+        re.search(r"[$`*?\[]", name)
+    )
 
 
 def _fetches(body: str) -> bool:
-    for _, seg in split_segments(body):
-        toks = _plain(tokens_of(seg))
+    for _, seg in split_shell(body):
+        toks = plain(tokens_of(seg))
         if toks and basename_cmd(toks[0]) in FETCHERS:
             return True
     return False
@@ -488,10 +362,12 @@ def _runs_fetched(head: str, toks: list[str], ctx: _Ctx) -> bool:
     """After a download in the same command: a shell runs a script file, or the downloaded file runs."""
     args = [t for t in toks[1:] if not t.startswith("-")]
     if head in SHELLS or head in SOURCE:
-        return bool(args) and _code_arg(head, toks) is None
+        return (
+            bool(args) and _code_arg(head, toks) is None and _is_fetched(args[0], ctx)
+        )
     if LANG_RE.match(head):
-        return any(posixpath.basename(a) in ctx.fetched_files for a in args)
-    return "/" in toks[0] and posixpath.basename(toks[0]) in ctx.fetched_files
+        return bool(args) and _is_fetched(args[0], ctx)
+    return "/" in toks[0] and _is_fetched(toks[0], ctx)
 
 
 def _fetch_outputs(head: str, toks: list[str]) -> set[str]:
@@ -512,8 +388,11 @@ def _curl_outputs(toks: list[str], url_names: set[str]) -> set[str]:
     for k, t in enumerate(toks[1:], 1):
         nxt = toks[k + 1] if k + 1 < len(toks) else ""
         short = re.match(r"^-([A-Za-z]+)$", t)
+        glued = re.match(r"^-([A-Za-z]*o)(.+)$", t)
         if t.startswith("--output="):
             names.add(t.split("=", 1)[1])
+        elif glued and not short:
+            names.add(glued.group(2))  # -oNAME, -sSoNAME
         elif t == "--output" or (short and short.group(1).endswith("o")):
             names.add(nxt)  # -o NAME, -fsSLo NAME
         elif t in ("--remote-name", "--remote-name-all") or (
@@ -557,7 +436,12 @@ def _branch_reason(name: str) -> str:
 
 
 def _branch_hit(name: str, ctx: _Ctx) -> bool:
-    for n in braces(name):
+    try:
+        names = braces(name)
+    except ValueError:
+        ctx.add(BRANCH, WHY_HIDDEN % name[:80])
+        return True
+    for n in names:
         why = _branch_reason(n)
         if why:
             ctx.add(BRANCH, why)
@@ -566,31 +450,44 @@ def _branch_hit(name: str, ctx: _Ctx) -> bool:
 
 
 def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
-    aliases: dict[str, list[str]] = {}
+    aliases: dict[str, tuple[str, list[str]]] = {}
     k = 1
     while k < len(toks) and toks[k].startswith("-"):
-        if toks[k] in GIT_ARG_OPTS and k + 1 < len(toks):
-            if toks[k] == "-c":
+        t = toks[k]
+        if t in GIT_ARG_OPTS and k + 1 < len(toks):
+            if t == "-c":
                 _note_alias(toks[k + 1], aliases)
             k += 2
             continue
+        if t.startswith("-c") and not t.startswith("--"):
+            _note_alias(t[2:], aliases)  # -calias.p=push
         k += 1
     if k >= len(toks):
         return
     sub, rest = toks[k], toks[k + 1 :]
     if sub in aliases:
-        sub, rest = "push", aliases[sub] + rest
+        kind, words = aliases[sub]
+        if kind == "!":  # a shell alias runs its text as a command line
+            _walk_child(" ".join(words + rest), ctx)
+            return
+        sub, rest = kind, words + rest
     if sub == "branch":
         _git_branch(rest, ctx, from_xargs)
     elif sub in ("push", "send-pack"):
         _git_push(rest, ctx, from_xargs)
 
 
-def _note_alias(value: str, aliases: dict[str, list[str]]) -> None:
+def _note_alias(value: str, aliases: dict[str, tuple[str, list[str]]]) -> None:
+    """Aliases set on the command line with -c: to push, to branch, or to a shell command (!)."""
     m = re.match(r"^alias\.([^=]+)=(.*)$", value, re.DOTALL)
-    words = m.group(2).split() if m else []
-    if words and words[0] in ("push", "send-pack"):
-        aliases[m.group(1)] = words[1:]  # type: ignore[union-attr]
+    if not m:
+        return
+    body = m.group(2).strip()
+    words = body.split()
+    if body.startswith("!"):
+        aliases[m.group(1)] = ("!", [body[1:]])
+    elif words and words[0] in ("push", "send-pack", "branch"):
+        aliases[m.group(1)] = (words[0], words[1:])
 
 
 def _git_branch(rest: list[str], ctx: _Ctx, from_xargs: bool) -> None:
@@ -624,15 +521,17 @@ def _git_push(rest: list[str], ctx: _Ctx, from_xargs: bool) -> None:
             BRANCH, "xargs hands git push refspecs the hook cannot see — write them out"
         )
         return
-    delete = False
+    delete = named_repo = False
     args: list[str] = []
     k = 0
     while k < len(rest):
         t = rest[k]
         if t in PUSH_ARG_OPTS:
+            named_repo = named_repo or t == "--repo"
             k += 2
             continue
         if t.startswith("--"):
+            named_repo = named_repo or t.startswith("--repo=")
             delete = delete or t.startswith("--de")
             if t.startswith(("--pru", "--mi")):
                 ctx.add(
@@ -650,10 +549,8 @@ def _git_push(rest: list[str], ctx: _Ctx, from_xargs: bool) -> None:
         bare = spec.lstrip("+")
         if bare.startswith(":"):
             name = bare[1:]
-        elif delete and n > 0:
-            name = (
-                spec  # the first argument is the remote, which may be named production
-            )
+        elif delete and (n > 0 or named_repo):
+            name = spec  # without --repo the first argument is the remote (may be named production)
         else:
             continue
         if _branch_hit(name, ctx):
@@ -664,12 +561,16 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
     k = 1
     while k < len(toks) and toks[k].startswith("-"):
         k += 2 if toks[k] in XARGS_ARG_OPTS else 1
-    inner = _plain(toks[k:])
+    inner = plain(toks[k:])
     if not inner:
         return
     head = basename_cmd(inner[0])
     if head == "git":
         _git(inner, ctx, True)
+    elif head in ("gh", "eval") or head in SHELLS:
+        _dispatch(
+            head, inner, ctx
+        )  # xargs gh issue edit {} --add-label …, xargs sh -c …
     elif head == "rm" and rm_flags(inner)[0]:
         # the targets arrive on stdin: any protected path written in the command counts
         for t in ctx.all_tokens:
@@ -707,6 +608,8 @@ def _gh_labels(rest: list[str], ctx: _Ctx) -> None:
         for key in keys:
             if t.startswith(key + "="):
                 value = t.split("=", 1)[1]
+            elif key == "-l" and t.startswith("-l") and len(t) > 2:
+                value = t[2:].lstrip("=")  # -lai-ready
         if value and any(x.strip().lower() in GUARDED_LABELS for x in value.split(",")):
             ctx.add(LABEL, WHY_LABEL)
             return
@@ -725,30 +628,35 @@ def _gh_api(rest: list[str], ctx: _Ctx) -> None:
             method = t.split("=", 1)[1]
         elif t.startswith("-X") and len(t) > 2:
             method = t[2:].lstrip("=")
-        elif t in GH_FIELD_FLAGS or t.startswith(("--field=", "--raw-field=")):
-            fields = True
+        elif t in GH_FIELD_FLAGS or t.startswith(GH_FIELD_PREFIXES):
+            fields = True  # -f k=v, -fk=v, --field=k=v, --input file
         elif not t.startswith("-"):
             paths.append(t)
         k += 1
     method = (method or ("POST" if fields else "GET")).upper()
-    if method == "DELETE" and _gh_ref_delete(paths, ctx):
+    if method == "DELETE":
+        _gh_ref_delete(paths, ctx)
+        return  # deleting a label from an issue is not attaching it
+    if method == "GET" or not any(LABEL_PATH_RE.search(p) for p in paths):
         return
-    if (
-        method != "GET"
-        and any("labels" in p for p in paths)
-        and any(GUARDED_LABEL_RE.search(t) for t in rest)
-    ):
+    texts = rest + input_files_text(rest, ctx.cwd or os.getcwd())
+    if any(t in ("-", "--input=-") for t in rest):
+        texts += (
+            ctx.all_tokens
+        )  # --input - : the body comes from earlier in the pipeline
+    if any(GUARDED_LABEL_RE.search(t) for t in texts):
         ctx.add(LABEL, WHY_LABEL)
 
 
 def _gh_ref_delete(paths: list[str], ctx: _Ctx) -> bool:
     for p in paths:
-        if "refs/heads%2f" in p.lower():
-            ctx.add(BRANCH, WHY_HIDDEN % p)  # an encoded path: the name cannot be read
-            return True
-        if "refs/heads/" in p and _branch_hit(
-            p.split("refs/heads/", 1)[1].split("?", 1)[0], ctx
-        ):
+        decoded = p
+        for _ in range(3):  # refs%2Fheads/main, he%61ds, double encoding
+            decoded = unquote(decoded)
+        if "refs/heads/" not in decoded:
+            continue
+        name = decoded.split("refs/heads/", 1)[1].split("?", 1)[0]
+        if _branch_hit(name, ctx):
             return True
     return False
 

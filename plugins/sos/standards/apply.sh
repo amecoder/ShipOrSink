@@ -172,13 +172,13 @@ ${BOLD}═══ 컴포넌트 설명 (--only 옵션) ═══${NC}
              paths 패턴으로 언어/파일별 자동 활성화
              예: python.md는 *.py 편집 시에만 로드
 
-  ${BOLD}hooks${NC}      Claude Code의 자동화 스크립트 (7개 — python3 필요)
+  ${BOLD}hooks${NC}      Claude Code의 자동화 스크립트 (8개 — python3 필요)
              auto-format.sh: 파일 저장 시 린터/포매터 자동 실행
              pre-tool-use-guard.sh: rm -rf, force push 등 위험 명령 차단
                                     + 테스트 영수증 없는 git push / gh pr create 차단
              test-receipt.sh: 테스트 명령이 exit 0 이면 작업 트리 해시를 영수증으로 기록
              receipt-lib.sh: 위 두 훅의 공용 함수 · hooklib.py: 명령 토큰 분석 (정규식 우회 방지)
-             danger.py · danger_paths.py: 원격 코드 실행·보호 브랜치 삭제·보호 폴더 삭제·ai-ready 라벨 판정
+             danger.py · danger_read.py · danger_paths.py: 원격 코드 실행·보호 브랜치 삭제·보호 폴더 삭제·ai-ready 라벨 판정
              .githooks/pre-push: git 자체의 2차 영수증 대조 (pre-commit 의 pre-push 단계로 활성화)
 
   ${BOLD}skills${NC}     워크플로우 스킬 5종 (.claude/skills/<name>/SKILL.md)
@@ -732,7 +732,7 @@ apply_hooks() {
     info "test-receipt.sh    — 테스트 명령 exit 0 → 작업 트리 해시 영수증 기록 (PostToolUse)"
     info "receipt-lib.sh     — 영수증 공용 함수 (두 훅이 source)"
     info "hooklib.py         — 명령 토큰 분석·영수증 저장소 (python3 stdlib, 두 훅이 호출)"
-    info "danger.py          — 위험 명령 네 갈래 판정 (danger_paths.py 와 함께, guard 가 호출)"
+    info "danger.py          — 위험 명령 네 갈래 판정 (danger_read.py·danger_paths.py 와 함께, guard 가 호출)"
 
     safe_copy "$SCRIPT_DIR/common/hooks/auto-format.sh" "$dst/auto-format.sh"
     safe_copy "$SCRIPT_DIR/common/hooks/pre-tool-use-guard.sh" "$dst/pre-tool-use-guard.sh"
@@ -740,6 +740,7 @@ apply_hooks() {
     safe_copy "$SCRIPT_DIR/common/hooks/receipt-lib.sh" "$dst/receipt-lib.sh"
     safe_copy "$SCRIPT_DIR/common/hooks/hooklib.py" "$dst/hooklib.py"
     safe_copy "$SCRIPT_DIR/common/hooks/danger.py" "$dst/danger.py"
+    safe_copy "$SCRIPT_DIR/common/hooks/danger_read.py" "$dst/danger_read.py"
     safe_copy "$SCRIPT_DIR/common/hooks/danger_paths.py" "$dst/danger_paths.py"
 
     # git 자체가 검사하는 2차 방어 — Claude Code 훅을 우회한 push 도 영수증을 대조한다 (활성화는 사람이)
@@ -750,7 +751,7 @@ apply_hooks() {
         chmod +x "$dst/"*.sh "$dst/"*.py "$TARGET_DIR/.githooks/pre-push" 2>/dev/null
     fi
 
-    success "Hooks 7개 + git pre-push 적용 완료 → .claude/hooks/, .githooks/"
+    success "Hooks 8개 + git pre-push 적용 완료 → .claude/hooks/, .githooks/"
     info "git 2차 방어(pre-push)는 pre-commit 으로 켠다 (core.hooksPath 는 pre-commit·husky 와 서로 꺼 버려 쓰지 않는다):"
     info "  .pre-commit-config.yaml → - repo: local"
     info "                             hooks: [{id: test-receipt-pre-push, name: test receipt, entry: .githooks/pre-push,"
@@ -1612,7 +1613,7 @@ show_level_summary() {
             echo -e "  ${GREEN}[Slim]${NC} 1~3명 소규모 팀 — 자동화만, 오버헤드 0"
             echo ""
             echo "  .claude/rules/         PRD/SPEC/TDD/Refactoring + Foundation + 언어별 규칙"
-            echo "  .claude/hooks/         Hooks 7개 (auto-format + guard + test-receipt + receipt-lib + hooklib.py + danger.py + danger_paths.py)"
+            echo "  .claude/hooks/         Hooks 8개 (auto-format + guard + test-receipt + receipt-lib + hooklib.py + danger*.py 3개)"
             echo "  .claude/skills/        Skills 5개 (refactoring, vibe-to-production, ai-review-loop, ai-task-spec, plan-mode-workflow)"
             echo "  .claude/settings.json  팀 공유 설정"
             echo "  .gitignore             공통 무시 패턴"

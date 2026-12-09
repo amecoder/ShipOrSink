@@ -15,6 +15,7 @@ import fnmatch
 import os
 import posixpath
 import re
+from collections.abc import Callable
 
 HOME_PROTECTED = tuple(
     (
@@ -51,12 +52,19 @@ FIND_OTHER_FILTERS = frozenset(
 FIND_SKIP_VALUE = frozenset("-maxdepth -mindepth -type -xtype -fstype".split())
 FIND_WIDE = frozenset("* .* *.* ?* ** /* */*".split())
 FIND_EXEC = frozenset("-exec -execdir -ok -okdir".split())
+FIND_OPTS = frozenset("-H -L -P -D".split())
+EXEC_SHELLS = frozenset("sh bash zsh dash ksh fish".split())
 
 WHY_RM = "recursive delete of %s — a system, home, credential or Claude config folder; a person deletes it"
 
 
-def braces(s: str, limit: int = 64) -> list[str]:
-    """Bash brace expansion of {a,b} — what `main{,}` or `~/{.ssh,tmp}` really names."""
+def braces(s: str, limit: int = 4096) -> list[str]:
+    """Bash brace expansion of {a,b} — what `main{,}` or `~/{.ssh,tmp}` really names.
+
+    Raises ValueError when the expansion is too large to check (callers then block).
+    """
+    if s.count("{") > 64:
+        raise ValueError("too many brace groups")
     m = re.search(r"\{([^{}]*,[^{}]*)\}", s)
     if not m:
         return [s]
@@ -64,7 +72,7 @@ def braces(s: str, limit: int = 64) -> list[str]:
     for alt in m.group(1).split(","):
         out.extend(braces(s[: m.start()] + alt + s[m.end() :], limit))
         if len(out) > limit:
-            break
+            raise ValueError("brace expansion too large")
     return out
 
 
@@ -78,6 +86,8 @@ def resolve(t: str, cwd: str | None, home: str) -> tuple[str | None, bool]:
         p = home + p[1:]
     elif p in ("$HOME", "${HOME}") or p.startswith(("$HOME/", "${HOME}/")):
         p = home + (p[p.index("}") + 1 :] if p.startswith("${") else p[5:])
+    if len(p) > 1:
+        p = p.rstrip("/") or "/"  # ~/.claude/ and /etc/*/ name the same folders
     if p == "*":
         p = "."
     elif p.endswith("/*"):
@@ -109,7 +119,7 @@ def protected(p: str, rel: bool, home: str) -> bool:
     if p in NOT_TARGETS or p.startswith("/dev/fd/"):
         return False
     if any(ch in p for ch in "*?["):
-        return any(fnmatch.fnmatchcase(x, p) for x in protected_list(home))
+        return _glob_protected(p, rel, home)
     if not p.startswith(home.rstrip("/") + "/"):
         for root in SYSTEM_TREES:
             if p.startswith(root + "/"):
@@ -117,9 +127,25 @@ def protected(p: str, rel: bool, home: str) -> bool:
     return p in protected_list(home)
 
 
+def _glob_protected(p: str, rel: bool, home: str) -> bool:
+    """A glob is blocked when it can name a protected folder (~/.c*) or empties one (/etc/?*)."""
+    if any(fnmatch.fnmatchcase(x, p) for x in protected_list(home)):
+        return True
+    first = min(p.index(ch) for ch in "*?[" if ch in p)
+    folder = p[:first].rsplit("/", 1)[0] or "/"
+    if folder in protected_list(home):
+        return True
+    in_tree = any(folder == r or folder.startswith(r + "/") for r in SYSTEM_TREES)
+    return in_tree and not rel and not folder.startswith(home.rstrip("/") + "/")
+
+
 def target_reason(tok: str, cwd: str | None, home: str, use_cwd: bool = True) -> str:
     """Why deleting `tok` recursively is blocked, or ''. use_cwd=False: only absolute and ~ paths."""
-    for t in braces(tok):
+    try:
+        names = braces(tok)
+    except ValueError:
+        return WHY_RM % ("'%s' (a brace expansion too large to check)" % tok[:80])
+    for t in names:
         if t.rstrip("/") in ("..", "../*") or t == "../":
             return WHY_RM % ".. (the parent folder)"
         path, rel = resolve(t, cwd if use_cwd else None, home)
@@ -164,21 +190,29 @@ def rm_reason(toks: list[str], cwd: str | None, home: str) -> str:
     return ""
 
 
-def find_reason(toks: list[str], cwd: str | None, home: str) -> str:
-    """find … -delete / -exec rm: blocked when it starts at a protected folder without narrowing."""
+def find_reason(
+    toks: list[str],
+    cwd: str | None,
+    home: str,
+    plain: Callable[[list[str]], list[str]] = list,
+) -> str:
+    """find … -delete / -exec rm: blocked when it starts at a protected folder without narrowing.
+
+    `plain` strips wrappers from an -exec command (sudo rm …); danger.py passes its own.
+    """
     k = 1
-    while k < len(toks) and toks[k] in ("-H", "-L", "-P"):
-        k += 1
+    while k < len(toks) and (toks[k] in FIND_OPTS or re.match(r"^-O\d*$", toks[k])):
+        k += 2 if toks[k] == "-D" else 1  # -D debugopts takes a value; -O3 does not
     starts: list[str] = []
     while k < len(toks) and not toks[k].startswith(("-", "(", "!")):
         starts.append(toks[k])
         k += 1
-    deletes, narrow, wide, names, why = _find_expr(toks[k:], cwd, home)
+    deletes, narrow, wide, names, why = _find_expr(toks[k:], cwd, home, plain)
     if why or not deletes:
         return why
     for s in starts or ["."]:
         path = resolve(s, cwd, home)[0]
-        if path and any(protected(posixpath.join(path, n), False, home) for n in names):
+        if path and any(_name_hits(path, n, home) for n in names):
             return WHY_RM % ("%s (find -name)" % path)
         why = target_reason(s, cwd, home)
         if why and (wide or not narrow):
@@ -187,7 +221,10 @@ def find_reason(toks: list[str], cwd: str | None, home: str) -> str:
 
 
 def _find_expr(
-    expr: list[str], cwd: str | None, home: str
+    expr: list[str],
+    cwd: str | None,
+    home: str,
+    plain: Callable[[list[str]], list[str]],
 ) -> tuple[bool, bool, bool, list[str], str]:
     """(deletes, narrowed, widened, -name values, reason from -exec rm targets)."""
     deletes = narrow = wide = False
@@ -200,7 +237,12 @@ def _find_expr(
             deletes = True
         elif t in FIND_EXEC:
             args, j = _exec_args(expr, j + 1)
-            if args and os.path.basename(args[0]) == "rm":
+            args = plain(args)
+            head = os.path.basename(args[0]) if args else ""
+            deletes = (
+                deletes or head in EXEC_SHELLS
+            )  # a shell run by find may delete anything
+            if head == "rm":
                 deletes = True
                 for a in args[1:]:
                     why = (
@@ -225,6 +267,15 @@ def _find_expr(
             narrow = True
         j += 1
     return deletes, narrow, wide, names, ""
+
+
+def _name_hits(start: str, name: str, home: str) -> bool:
+    """`find START -name NAME` reaches a protected folder: one below START whose name matches."""
+    below = start.rstrip("/") + "/"
+    return any(
+        x.startswith(below) and fnmatch.fnmatchcase(posixpath.basename(x), name)
+        for x in protected_list(home)
+    )
 
 
 def _exec_args(expr: list[str], j: int) -> tuple[list[str], int]:
