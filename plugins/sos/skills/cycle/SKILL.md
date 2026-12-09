@@ -30,7 +30,7 @@ description: >-
 | 모드 | 부르는 순서 | 멈추는 곳 |
 |---|---|---|
 | `tdd` (기본) | 0 → 1 → 2 → 3 → 4 → 5 → 6 | 문서 승인(SPEC·TC·DESIGN)과 PR 생성 직전만 |
-| `quick` | 0(점검만) → `sos:done` 이 요청에서 AC 를 뽑아 done.sh 작성 → 구현(TDD 강제 없음, 테스트 잠금 없음 — quick-mode.md Step 1) → 4 → 5 → 6 | PR 생성 직전만. 문서를 쓰지 않는다 — [quick-mode.md](../../references/quick-mode.md) |
+| `quick` | 0(점검만) → 화면·문구·CLI 출력·보고서 모양을 바꾸면 시안 컨펌([design-preview.md](../../references/design-preview.md)) → `sos:done` 이 요청에서 AC 를 뽑아 done.sh 작성 → 구현(TDD 강제 없음, 테스트 잠금 없음 — quick-mode.md Step 1) → 4 → 5 → 6 | 시안 컨펌과 PR 생성 직전만. 시안 말고는 문서를 쓰지 않는다 — [quick-mode.md](../../references/quick-mode.md) |
 | `full` | `tdd` 와 같다 | 단계 안의 모든 스텝마다 번호 붙인 평문 질문으로 확인 |
 
 모드를 말하지 않았으면 추정해서 제안한다. 1~2개 파일, 요구가 자명하면 `quick`. 새 기능이나 요구가 흐리면 `tdd`. "천천히", "하나씩", "위험하니"가 있으면 `full`.
@@ -45,6 +45,7 @@ description: >-
 4. 같은 실패가 진척 없이 3회면 멈춘다 — [debugging.md](../../references/debugging.md).
 5. 물어야 하면 번호 붙인 평문 질문으로 한 번에 묻고, 질문마다 추천 답을 붙인다.
 6. 프로젝트 저장소의 규칙(CLAUDE.md·.claude/rules)이 이 플러그인 설명과 다르면 프로젝트 쪽을 따른다.
+7. **시안 먼저**: 화면, 사용자가 읽는 문구, CLI 출력, 보고서 모양을 바꾸는 요청이면 모드와 상관없이 구현 파일을 고치기 전에 [design-preview.md](../../references/design-preview.md) 대로 `preview/` 에 as-is·to-be 와 `PREVIEW.md` 를 만들고, 시안 컨펌 질문으로 그 답을 끝낸다. 범위·위치·색 같은 다른 질문에 대한 승인은 시안 컨펌이 아니다. `PREVIEW.md` 에 `상태: 컨펌`(스텔스는 `상태: 결정`) 줄이 생긴 뒤에만 done.sh 와 구현으로 간다.
 
 ## 상태
 

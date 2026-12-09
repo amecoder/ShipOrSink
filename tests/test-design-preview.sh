@@ -40,6 +40,17 @@ grep -q '상태: 컨펌' "$REF" && grep -q '상태: 결정' "$REF" && ok "approv
 grep -q '상태: 컨펌' "$PLUGIN/skills/build/SKILL.md" && grep -q '상태: 결정' "$PLUGIN/skills/build/SKILL.md" && ok "build checks the approval line" || bad "build does not check the approval line"
 awk '/\*\*시안\*\*/{p=NR} /\*\*RED\*\*/{r=NR} END{exit !(p && r && p < r)}' "$PLUGIN/skills/build/SKILL.md" && ok "build checks the preview before writing tests" || bad "preview gate comes after RED"
 
+echo "P8 the skills the quick path loads state the preview gate themselves (the model may not open quick-mode.md)"
+QROW="$(grep '^| `quick` |' "$PLUGIN/skills/cycle/SKILL.md")"
+printf '%s' "$QROW" | grep -q '시안' && printf '%s' "$QROW" | grep -q 'design-preview.md' && ok "cycle's quick row names the preview gate" || bad "cycle quick row skips the preview: $QROW"
+DONE_SKILL="$PLUGIN/skills/done/SKILL.md"
+grep -q '](../../references/design-preview.md)' "$DONE_SKILL" && ok "sos:done links the reference" || bad "sos:done does not link design-preview.md"
+grep -q '상태: 컨펌' "$DONE_SKILL" && grep -q '상태: 결정' "$DONE_SKILL" && ok "sos:done checks the approval line" || bad "sos:done does not check the approval line"
+awk '/\*\*시안\*\*/{p=NR} /\*\*quick\*\*/{q=NR} END{exit !(p && q && p < q)}' "$DONE_SKILL" && ok "sos:done puts the preview before writing the quick done.sh" || bad "preview not before the quick done.sh rule"
+
+grep -q '^7\. \*\*시안 먼저\*\*' "$PLUGIN/skills/cycle/SKILL.md" && ok "cycle's common rules carry the preview gate" || bad "no preview gate in cycle's common rules"
+grep -q '다른 질문에 대한 승인은 시안 컨펌이 아니다' "$PLUGIN/skills/cycle/SKILL.md" && ok "another question's approval is not the preview approval" || bad "approval of another question may skip the preview"
+
 echo "P7 the approval question uses the decision-block shape the hooks read"
 for lead in '고를 수 있는 건' '내 추천은' '다른 걸 고르면'; do
   grep -q "$lead" "$REF" && ok "has '$lead'" || bad "missing '$lead'"
