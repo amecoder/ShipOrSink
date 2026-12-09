@@ -360,7 +360,8 @@ def custom_words() -> list[list[str]]:
 
 def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int, int]]:
     """(start, end) token spans that are approval words. With custom words only those count. Built-in:
-    an approval word, or a bare "진행" that ends the line alone or after a "~대로" word ("이대로 진행")."""
+    an approval word, or a bare "진행" that ends the line alone or after a "~대로" word ("이대로 진행").
+    A GO_LEADS word right before "진행해"/"진행하자" is part of that approval."""
     if custom:
         return [
             (i, i + len(words))
@@ -368,7 +369,12 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
             for i in range(len(tokens) - len(words) + 1)
             if tokens[i : i + len(words)] == words
         ]
-    spans = [(i, i + 1) for i, token in enumerate(tokens) if APPROVAL.fullmatch(token)]
+    spans = [
+        # "이어서 진행해", "계속 진행하자": the lead word belongs to the approval
+        (i - 1 if i and token.startswith(GO) and tokens[i - 1] in GO_LEADS else i, i + 1)
+        for i, token in enumerate(tokens)
+        if APPROVAL.fullmatch(token)
+    ]
     if tokens and tokens[-1] == GO:
         if len(tokens) == 1:
             spans = [*spans, (0, 1)]
