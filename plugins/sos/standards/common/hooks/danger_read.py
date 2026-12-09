@@ -84,7 +84,7 @@ def shell_text(command: str) -> str:
 def _scan(text: str) -> str:
     out: list[str] = []
     extra: list[str] = []
-    pending: list[tuple[bool, str, bool]] = []
+    pending: list[Heredoc] = []
     quote = ""
     line_start = 0
     i, n = 0, len(text)
@@ -97,21 +97,22 @@ def _scan(text: str) -> str:
                 out.append(text[i : i + 2])
             i += 2
             continue
+        elif quote == '"' and (text.startswith("$(", i) or c == "`"):
+            i = _copy_sub(text, i, out)
+            continue
         elif quote == '"':
             quote = "" if c == '"' else quote
         elif c in ("'", '"'):
             quote = c
         elif c == "$" and text.startswith("'", i + 1):
-            plain, i = _ansi_c(text, i + 2)  # $'..' — decoded, written as plain '..'
-            out.append(plain)
+            plain_text, i = _ansi_c(
+                text, i + 2
+            )  # $'..' — decoded, written as plain '..'
+            out.append(plain_text)
             continue
         elif c == "#" and (i == 0 or text[i - 1] in " \t\n;|&()<>"):
             j = text.find("\n", i)
             i = n if j == -1 else j
-            continue
-        elif text.startswith("<<<", i):
-            out.append("<<<")
-            i += 3
             continue
         elif text.startswith("<<", i):
             i = _heredoc_op(text, i, out, pending)
@@ -120,8 +121,7 @@ def _scan(text: str) -> str:
             out.append(c)
             i += 1
             if pending:
-                line = "".join(out[line_start:])
-                i = _heredoc_bodies(text, i, pending, line, extra)
+                i = _heredoc_bodies(text, i, pending, out, line_start, extra)
                 pending = []
             line_start = len(out)
             continue
@@ -158,9 +158,23 @@ def _ansi_c(text: str, i: int) -> tuple[str, int]:
     return "'" + "".join(chars).replace("'", "'\\''") + "'", i + 1
 
 
-def _heredoc_op(
-    text: str, i: int, out: list[str], pending: list[tuple[bool, str, bool]]
-) -> int:
+# A heredoc found on the current line: (strip tabs, end word, quoted word, operator text, index in out)
+Heredoc = tuple[bool, str, bool, str, int]
+MARK_RE = re.compile("\x00(\\d+)\x00")
+
+
+def _copy_sub(text: str, i: int, out: list[str]) -> int:
+    """A substitution inside double quotes has its own quoting: copy it whole, return the index after it."""
+    kind, start = ("`", i + 1) if text[i] == "`" else ("$", i + 2)
+    end = _sub_end(text, start, kind)
+    out.append(text[i : end + 1])
+    return end + 1
+
+
+def _heredoc_op(text: str, i: int, out: list[str], pending: list[Heredoc]) -> int:
+    if text.startswith("<<<", i):  # a here-string, not a heredoc
+        out.append("<<<")
+        return i + 3
     m = HEREDOC_RE.match(text, i)
     if not m:
         raise Unsure
@@ -169,22 +183,28 @@ def _heredoc_op(
     word = word if word is not None else m.group(5)
     if not word:
         raise Unsure  # <<'' ends at the first empty line
-    pending.append((m.group(1) == "-", word, quoted))
-    out.append(m.group(0))
+    pending.append((m.group(1) == "-", word, quoted, m.group(0), len(out)))
+    out.append(
+        "\x00%d\x00" % (len(pending) - 1)
+    )  # marker: replaced once the body is read
     return m.end()
 
 
 def _heredoc_bodies(
     text: str,
     i: int,
-    pending: list[tuple[bool, str, bool]],
-    line: str,
+    pending: list[Heredoc],
+    out: list[str],
+    line_start: int,
     extra: list[str],
 ) -> int:
+    """Read the bodies after this line. A body fed to a shell is kept as commands; any other body
+    becomes a quoted here-string, so the command still sees it as data (gh api --input -) and an
+    unquoted body still runs its $( )."""
+    runs = _heredoc_consumers("".join(out[line_start:]), len(pending))
     lines = text[i:].split("\n")
     used = 0
-    runs = _feeds_shell(line)
-    for strip_tabs, word, quoted in pending:
+    for k, (strip_tabs, word, quoted, op_text, at) in enumerate(pending):
         body: list[str] = []
         while True:
             if used >= len(lines):
@@ -195,31 +215,35 @@ def _heredoc_bodies(
                 break
             body.append(ln)
         joined = "\n".join(body)
-        if runs:
+        if runs[k]:
+            out[at] = op_text
             extra.append(joined)
-        elif not quoted:
-            extra.extend(substitutions(joined))
-    consumed = sum(len(ln) + 1 for ln in lines[:used])
-    return i + consumed
+        else:
+            out[at] = "<<< '" + joined.replace("'", "'\\''") + "'"
+            if not quoted:
+                extra.extend(substitutions(joined))
+    return i + sum(len(ln) + 1 for ln in lines[:used])
 
 
-def _feeds_shell(line: str) -> bool:
-    """Whether the heredoc on this line ends up in a shell: `bash <<EOF` or `cat <<EOF | bash`."""
-    segs = split_shell(line.replace("\n", " "))
+def _heredoc_consumers(line: str, count: int) -> list[bool]:
+    """For each heredoc marker on the line: does its body reach a shell?
+    `bash <<EOF`, `<<EOF bash`, `cat <<EOF | bash` do; `cat <<EOF > f` does not."""
+    segs = split_shell(line)
+    runs = [False] * count
     for k, (_, seg) in enumerate(segs):
-        if "<<" not in seg.replace("<<<", ""):
-            continue
-        heads = [seg.split("<<", 1)[0]]
-        for op, nxt in segs[k + 1 :]:
-            if op != "|":
-                break
-            heads.append(nxt)
-        for h in heads:
-            toks = plain(tokens_of(h))
-            if toks and basename_cmd(toks[0]) in SHELLS | SOURCE | {"xargs", "eval"}:
-                return True
-        return False
-    return False
+        for num in MARK_RE.findall(seg):
+            heads = [MARK_RE.sub(" ", seg)]
+            for op, nxt in segs[k + 1 :]:
+                if op != "|":
+                    break
+                heads.append(MARK_RE.sub(" ", nxt))
+            runs[int(num)] = any(_runs_shell(h) for h in heads)
+    return runs
+
+
+def _runs_shell(text: str) -> bool:
+    toks = plain(tokens_of(text))
+    return bool(toks) and basename_cmd(toks[0]) in SHELLS | SOURCE | {"xargs", "eval"}
 
 
 def split_shell(text: str) -> list[tuple[str, str]]:
@@ -284,7 +308,9 @@ def plain(raw: list[str]) -> list[str]:
     """Strip reserved words, wrappers (sudo -E, env X=1, nice -n 5 …) and redirections."""
     if not raw or raw == ["__UNPARSEABLE__"]:
         return []
-    toks = list(raw)
+    toks = strip_redirections(
+        list(raw)
+    )  # `>/dev/null sudo rm …`: a redirection may come first
     while toks:
         # timeout/sudo/doas take options with values that strip_prefixes does not know: unwrap them here
         j = next(

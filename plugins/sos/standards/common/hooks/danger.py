@@ -41,6 +41,7 @@ from danger_paths import (  # noqa: E402
     braces,
     cd_target,
     find_reason,
+    pipe_paths,
     rm_flags,
     rm_reason,
     target_reason,
@@ -78,7 +79,7 @@ XARGS_ARG_OPTS = frozenset(
 GH_FIELD_FLAGS = frozenset("-f -F --field --raw-field --input".split())
 GH_FIELD_PREFIXES = ("--field=", "--raw-field=", "--input=", "-f", "-F")
 # gh api paths that change an issue's labels: the labels endpoint, or PATCH of the issue/PR itself
-LABEL_PATH_RE = re.compile(r"(^|/)(labels|issues/\d+|pulls/\d+)(/|$|\?)")
+LABEL_PATH_RE = re.compile(r"(^|/)(labels(/|$|\?)|(issues|pulls)/\d+/?($|\?))")
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
@@ -103,6 +104,7 @@ class _Ctx:
         self.fetched = False
         self.fetched_files: set[str] = set()
         self.all_tokens: list[str] = []
+        self.pipe: list[list[str]] = []  # commands earlier in the current pipeline
         self.subs: list[
             tuple[str, str]
         ] = []  # bodies lifted out by lift, by placeholder number
@@ -174,8 +176,8 @@ def _walk(text: str, ctx: _Ctx) -> None:
         str | None
     ] = []  # cwd saved at each ( — a cd inside a subshell stays there
     for op, seg in split_shell(masked):
-        for _ in range(len(seg) - len(seg.lstrip("("))):
-            groups.append(ctx.cwd)
+        opens, closes = _parens(seg)
+        groups.extend([ctx.cwd] * opens)
         raw = tokens_of(seg)
         if raw == ["__UNPARSEABLE__"]:
             # the shell may read it differently: judge it again with quotes ignored
@@ -184,6 +186,8 @@ def _walk(text: str, ctx: _Ctx) -> None:
         toks = _command(raw, ctx)
         piped = piped_fetch if op == "|" else False
         piped_fetch = piped
+        if op != "|":
+            ctx.pipe = []
         if toks:
             head = basename_cmd(toks[0])
             ctx.all_tokens.extend(raw)
@@ -192,9 +196,28 @@ def _walk(text: str, ctx: _Ctx) -> None:
             _note_fetch(head, toks, redirs, ctx, piped)
             piped_fetch = piped or head in FETCHERS
             _dispatch(head, toks, ctx)
-        for _ in range(len(seg) - len(seg.rstrip(")"))):
-            if groups:
-                ctx.cwd = groups.pop()
+            ctx.pipe.append(toks)
+        for _ in range(min(closes, len(groups))):
+            ctx.cwd = groups.pop()
+
+
+def _parens(seg: str) -> tuple[int, int]:
+    """(subshell parens opened at the start, parens closed beyond those opened later) outside quotes.
+    `( cd x ) >/dev/null` opens one and closes one; `f() {` opens and closes none."""
+    leading = len(seg) - len(seg.lstrip("( "))
+    leading = seg[:leading].count("(")
+    opens = closes = 0
+    quote = ""
+    for c in seg:
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in ("'", '"'):
+            quote = c
+        elif c == "(":
+            opens += 1
+        elif c == ")":
+            closes += 1
+    return leading, max(0, closes - (opens - leading))
 
 
 def _redirects(raw: list[str]) -> list[tuple[str, str]]:
@@ -361,13 +384,13 @@ def _code_arg(head: str, toks: list[str]) -> str | None:
 def _runs_fetched(head: str, toks: list[str], ctx: _Ctx) -> bool:
     """After a download in the same command: a shell runs a script file, or the downloaded file runs."""
     args = [t for t in toks[1:] if not t.startswith("-")]
-    if head in SHELLS or head in SOURCE:
-        return (
-            bool(args) and _code_arg(head, toks) is None and _is_fetched(args[0], ctx)
-        )
-    if LANG_RE.match(head):
-        return bool(args) and _is_fetched(args[0], ctx)
-    return "/" in toks[0] and _is_fetched(toks[0], ctx)
+    if not (
+        (head in SHELLS or head in SOURCE) and _code_arg(head, toks) is None
+    ) and not LANG_RE.match(head):
+        return "/" in toks[0] and _is_fetched(toks[0], ctx)
+    # any argument that is a downloaded file (bash -o errexit i.sh), or a first one it cannot read ($F)
+    hidden = bool(args) and bool(re.search(r"[$`*?\[]", args[0]))
+    return hidden or any(posixpath.basename(a) in ctx.fetched_files for a in args)
 
 
 def _fetch_outputs(head: str, toks: list[str]) -> set[str]:
@@ -388,11 +411,11 @@ def _curl_outputs(toks: list[str], url_names: set[str]) -> set[str]:
     for k, t in enumerate(toks[1:], 1):
         nxt = toks[k + 1] if k + 1 < len(toks) else ""
         short = re.match(r"^-([A-Za-z]+)$", t)
-        glued = re.match(r"^-([A-Za-z]*o)(.+)$", t)
+        glued = re.match(r"^-([A-Za-np-z]*)o(.+)$", t)  # -oNAME, -sLoNAME
         if t.startswith("--output="):
             names.add(t.split("=", 1)[1])
-        elif glued and not short:
-            names.add(glued.group(2))  # -oNAME, -sSoNAME
+        elif glued:
+            names.add(glued.group(2))
         elif t == "--output" or (short and short.group(1).endswith("o")):
             names.add(nxt)  # -o NAME, -fsSLo NAME
         elif t in ("--remote-name", "--remote-name-all") or (
@@ -465,8 +488,8 @@ def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
     if k >= len(toks):
         return
     sub, rest = toks[k], toks[k + 1 :]
-    if sub in aliases:
-        kind, words = aliases[sub]
+    if sub.lower() in aliases:
+        kind, words = aliases[sub.lower()]
         if kind == "!":  # a shell alias runs its text as a command line
             _walk_child(" ".join(words + rest), ctx)
             return
@@ -479,15 +502,18 @@ def _git(toks: list[str], ctx: _Ctx, from_xargs: bool) -> None:
 
 def _note_alias(value: str, aliases: dict[str, tuple[str, list[str]]]) -> None:
     """Aliases set on the command line with -c: to push, to branch, or to a shell command (!)."""
-    m = re.match(r"^alias\.([^=]+)=(.*)$", value, re.DOTALL)
+    m = re.match(r"^alias\.([^=]+)=(.*)$", value, re.DOTALL | re.IGNORECASE)
     if not m:
         return
     body = m.group(2).strip()
     words = body.split()
     if body.startswith("!"):
-        aliases[m.group(1)] = ("!", [body[1:]])
+        aliases[m.group(1).lower()] = ("!", [body[1:]])
     elif words and words[0] in ("push", "send-pack", "branch"):
-        aliases[m.group(1)] = (words[0], words[1:])
+        aliases[m.group(1).lower()] = (
+            words[0],
+            words[1:],
+        )  # git config keys ignore case
 
 
 def _git_branch(rest: list[str], ctx: _Ctx, from_xargs: bool) -> None:
@@ -572,9 +598,9 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
             head, inner, ctx
         )  # xargs gh issue edit {} --add-label …, xargs sh -c …
     elif head == "rm" and rm_flags(inner)[0]:
-        # the targets arrive on stdin: any protected path written in the command counts
-        for t in ctx.all_tokens:
-            why = target_reason(t, None, ctx.home, use_cwd=False)
+        # the targets arrive on stdin from earlier in the pipeline: judge the paths those commands name
+        for t in pipe_paths(ctx.pipe):
+            why = target_reason(t, ctx.cwd, ctx.home)
             if why:
                 ctx.add(RM, why)
                 return

@@ -132,8 +132,10 @@ def _glob_protected(p: str, rel: bool, home: str) -> bool:
     if any(fnmatch.fnmatchcase(x, p) for x in protected_list(home)):
         return True
     first = min(p.index(ch) for ch in "*?[" if ch in p)
-    folder = p[:first].rsplit("/", 1)[0] or "/"
-    if folder in protected_list(home):
+    folder, prefix = p[:first].rsplit("/", 1)
+    folder = folder or "/"
+    # /etc/?* or ~/.ssh/* empties a protected folder; /tmp/build-* names only some of its entries
+    if not prefix and folder in protected_list(home):
         return True
     in_tree = any(folder == r or folder.startswith(r + "/") for r in SYSTEM_TREES)
     return in_tree and not rel and not folder.startswith(home.rstrip("/") + "/")
@@ -200,14 +202,8 @@ def find_reason(
 
     `plain` strips wrappers from an -exec command (sudo rm …); danger.py passes its own.
     """
-    k = 1
-    while k < len(toks) and (toks[k] in FIND_OPTS or re.match(r"^-O\d*$", toks[k])):
-        k += 2 if toks[k] == "-D" else 1  # -D debugopts takes a value; -O3 does not
-    starts: list[str] = []
-    while k < len(toks) and not toks[k].startswith(("-", "(", "!")):
-        starts.append(toks[k])
-        k += 1
-    deletes, narrow, wide, names, why = _find_expr(toks[k:], cwd, home, plain)
+    starts, expr = _find_split(toks)
+    deletes, narrow, wide, names, why = _find_expr(expr, cwd, home, plain)
     if why or not deletes:
         return why
     for s in starts or ["."]:
@@ -218,6 +214,34 @@ def find_reason(
         if why and (wide or not narrow):
             return why
     return ""
+
+
+def _find_split(toks: list[str]) -> tuple[list[str], list[str]]:
+    """(start folders, expression) of a find command."""
+    k = 1
+    while k < len(toks) and (toks[k] in FIND_OPTS or re.match(r"^-O\d*$", toks[k])):
+        k += 2 if toks[k] == "-D" else 1  # -D debugopts takes a value; -O3 does not
+    starts: list[str] = []
+    while k < len(toks) and not toks[k].startswith(("-", "(", "!")):
+        starts.append(toks[k])
+        k += 1
+    return starts, toks[k:]
+
+
+def pipe_paths(pipe: list[list[str]]) -> list[str]:
+    """Paths the earlier commands of a pipeline name: what a later `xargs` delete may receive.
+
+    A find that narrows (-name '*.pyc') prints matches below its start, not the start itself.
+    """
+    out: list[str] = []
+    for toks in pipe:
+        if os.path.basename(toks[0]) == "find":
+            starts, expr = _find_split(toks)
+            _, narrow, wide, _, _ = _find_expr(expr, None, "/", list)
+            out += [] if narrow and not wide else starts or ["."]
+        else:
+            out += [t for t in toks[1:] if not t.startswith("-")]
+    return out
 
 
 def _find_expr(
