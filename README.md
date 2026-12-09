@@ -153,8 +153,10 @@ TC는 AC를 검증하기 위한 테스트 케이스다.
 - 오래 도는 스텔스는 터미널에서 시작 명령으로 연다. 그 세션에만 자동 압축이 켜지고, 컨텍스트가 `stealth_compact_pct`(기본 60%, 1M 모델은 1M 기준)에 닿으면 대화를 압축한다. 압축 직후 훅이 지금 작업·단계·남은 AC 를 다시 넣어 같은 일을 이어 간다. 사용자 설정 파일은 바꾸지 않는다
 
 ```bash
-bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos-stealth.sh   # --pct 50 처럼 기준을 바꿀 수 있다
+bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos-stealth.sh
 ```
+
+기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.6.0` 은 설치한 판으로 바꾼다.
 
 - 터미널이 닫히면 스텔스는 끊긴 세션에 묶인 채 선다. 같은 자리에서 새 세션을 열면 첫 답에서 알려 주고, 사람이 「이어서 진행」이라고 쓰면 새 세션이 넘겨받는다. `claude --resume` 으로 같은 대화를 다시 열어도 된다
 
