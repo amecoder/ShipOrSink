@@ -38,14 +38,14 @@ teardown() { rm -rf "$T"; }
     [ ! -d "$T/.github/ISSUE_TEMPLATE" ]
 }
 
-@test "apply: --only hooks 가 5개 파일을 복사한다 (auto-format · guard · test-receipt · receipt-lib · hooklib.py)" {
+@test "apply: --only hooks 가 8개 파일을 복사한다 (auto-format · guard · test-receipt · receipt-lib · hooklib.py · danger.py · danger_read.py · danger_paths.py)" {
     run bash "$REPO_ROOT/apply.sh" --only hooks --target "$T"
     [ "$status" -eq 0 ]
-    for f in auto-format.sh pre-tool-use-guard.sh test-receipt.sh receipt-lib.sh hooklib.py; do
+    for f in auto-format.sh pre-tool-use-guard.sh test-receipt.sh receipt-lib.sh hooklib.py danger.py danger_read.py danger_paths.py; do
         [ -f "$T/.claude/hooks/$f" ] || { echo "missing: $f"; return 1; }
     done
     [ -x "$T/.githooks/pre-push" ]
-    [[ "$output" == *"5개"* ]]
+    [[ "$output" == *"8개"* ]]
     [[ "$output" == *"core.hooksPath"* ]]
 }
 

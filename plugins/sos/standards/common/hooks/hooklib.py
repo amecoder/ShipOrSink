@@ -220,11 +220,66 @@ def is_compound(command: str) -> bool:
 
 
 def tokens_of(segment: str) -> list[str]:
+    held: list[str] = []
+    text = _hold_long_quotes(segment, held)
     try:
-        return shlex.split(segment, posix=True)
+        toks = shlex.split(text, posix=True)
     except ValueError:
         # 닫히지 않은 따옴표 등 — 분석 불가는 보수적으로 "위임 실행" 취급
         return ["__UNPARSEABLE__"]
+    if not held:
+        return toks
+    return [HELD_RE.sub(lambda m: held[int(m.group(1))], t) for t in toks]
+
+
+# shlex 는 단어를 self.token += c 로 한 글자씩 키워 긴 따옴표 하나가 길이의 제곱만큼 걸린다
+# (1.6 MB 여기 문서 → 40초). 긴 따옴표 안 글자는 자리표로 빼 두었다가 나눈 뒤 되돌린다.
+LONG_QUOTE = 512
+HELD_RE = re.compile("\x02(\\d+)\x03")
+
+
+def _hold_long_quotes(text: str, held: list[str]) -> str:
+    """'…' 와 \\ 없는 "…" 가운데 LONG_QUOTE 글자 이상인 것의 안쪽을 \\x02n\\x03 으로 바꾼다.
+    두 경우 모두 shlex 가 안쪽 글자를 그대로 두므로 되돌린 결과가 shlex.split 과 같다."""
+    if len(text) < LONG_QUOTE or "\x02" in text or "\x03" in text:
+        return text
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            out.append(text[i : i + 2])
+            i += 2
+            continue
+        if c not in ("'", '"'):
+            out.append(c)
+            i += 1
+            continue
+        j = _quote_end(text, i)
+        if j < 0:  # 닫히지 않음: shlex 가 판정하게 그대로 둔다
+            out.append(text[i:])
+            break
+        inner = text[i + 1 : j]
+        if len(inner) >= LONG_QUOTE and (c == "'" or "\\" not in inner):
+            held.append(inner)
+            inner = "\x02%d\x03" % (len(held) - 1)
+        out.append(c + inner + c)
+        i = j + 1
+    return "".join(out)
+
+
+def _quote_end(text: str, i: int) -> int:
+    """i 의 따옴표를 닫는 위치, 없으면 -1. "…" 안에서는 \\ 가 다음 글자를 감싼다."""
+    q = text[i]
+    j = i + 1
+    while j < len(text):
+        if q == '"' and text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == q:
+            return j
+        j += 1
+    return -1
 
 
 def strip_wrappers(tokens: list[str]) -> list[str]:
@@ -1276,6 +1331,29 @@ def executed_text(command: str) -> str:
         return command
 
 
+def add_danger(
+    data: dict[str, Any],
+    command: str,
+    cwd: str,
+    flags: set[str],
+    values: dict[str, list[str]],
+) -> None:
+    """danger.py's four kinds (remote exec, protected branch, protected rm, ai-ready label).
+
+    DANGER_DENY blocks; DANGER_ASK (remote exec while a person watches) asks. The reason goes to DANGER=.
+    """
+    from danger import (
+        analyze,
+        decide,
+    )  # danger.py imports this module, so import it here
+
+    found = analyze(command, cwd, os.environ.get("HOME", ""))
+    decision, reason = decide(found, str(data.get("permission_mode") or "default"))
+    if decision:
+        flags.add("DANGER_ASK" if decision == "ask" else "DANGER_DENY")
+        values.setdefault("DANGER", []).append(reason)
+
+
 def analyze_guard(
     data: dict[str, Any],
     depth: int = 0,
@@ -1301,6 +1379,8 @@ def analyze_guard(
 
     if is_compound(joined):
         flags.add("COMPOUND")
+    if depth == 0:
+        add_danger(data, command, cwd, flags, values)
     base_dir = cwd or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     # 'pre-push' · 'pushed' 같은 파일명·단어는 제외 — push 가 독립 단어로 나올 때만 (하이픈도 경계로 보지 않는다)
     # 맨 위 명령은 실행되지 않는 글(주석 · cat/tee 로 가는 여기 문서 본문)을 빼고 찾는다

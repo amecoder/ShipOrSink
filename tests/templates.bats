@@ -134,7 +134,7 @@ ALWAYS_ON="security coding-convention git-workflow tdd definition-of-done projec
     for v in RUFF_VERSION MYPY_VERSION; do
         V="$v" yq -r '.["env"][strenv(V)]' "$PROJECT_ROOT/.github/workflows/ci.yml" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "$v is not an exact x.y.z pin"; return 1; }
     done
-    printf '%s\n' "$runs" | grep -Fxq 'targets=(plugins/sos/standards/common/hooks/hooklib.py plugins/sos/hooks/*.py plugins/sos/scripts/*.py)' ||
+    printf '%s\n' "$runs" | grep -Fxq 'targets=(plugins/sos/standards/common/hooks/*.py plugins/sos/hooks/*.py plugins/sos/scripts/*.py)' ||
         { echo "대상 목록이 다름"; return 1; }
     # 주석이 아닌 줄에서 대상 전체("${targets[@]}")를 받고, 뒤에 || true 같은 것이 붙지 않는다(줄 끝 주석만 허용)
     for cmd in 'ruff check' 'ruff format --check' 'mypy --strict --python-version 3\.12'; do
