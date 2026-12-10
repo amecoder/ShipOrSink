@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+## 0.7.1 (2026-12-10)
+
+고치기 셋: 위험 명령 가드가 놓친 꼴 27가지(PR 머지와 함께 지우는 보호 브랜치를 조회해 막음, `busybox`·`$SHELL`·`<<<`·붙은 리다이렉트 등), 되짚기 장치가 「~하자」로 끝나는 다른 지시를 승인으로 받던 결함, 잠긴 턴의 읽기 목록(git tag 목록·merge-base·base64). 표준을 깐 프로젝트는 `sos:setup` 을 다시 돌리면 새 판정 파일 `danger_gh.py` 가 깔린다.
+
 - **#80** `953a7fd` 수정: 위험 명령 가드가 놓친 꼴 27가지를 막음
   - `gh pr merge/close --delete-branch` 는 지울 head 브랜치를 `gh pr view` 로 5초 안에 조회해, 보호 브랜치이거나 조회할 수 없으면(실패, 시간 초과, 변수 선택자·repo, `GH_REPO`·`GH_HOST`, `xargs`) 막는다. 새 판정 파일 `danger_gh.py` 를 `sos:setup` 이 함께 깐다(훅 9개)
   - `busybox`·`toybox`, `$SHELL -c`, 셸이 받는 `<<<` 글, 붙은 리다이렉트(`sh>/tmp/log`, `bash<<<…`), 받은 파일을 `cat` 으로 `| sh`, `bash -euo pipefail` 의 값, `~/.claude` 의 references·_references·scripts 폴더, `gh issue edit -l ai-ready` 를 막는다. ssh heredoc, 스크립트를 쓰고 실행, `(( ))` 뒤 `<<` 는 한계로 적었다. `cd ~/.claude && find . -mtime +30 -delete` 는 계속 막는다
