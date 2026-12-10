@@ -158,10 +158,10 @@ TC는 AC를 검증하기 위한 테스트 케이스다.
 - 오래 도는 스텔스는 터미널에서 시작 명령으로 연다. 그 세션에만 자동 압축이 켜지고, 컨텍스트가 `stealth_compact_pct`(기본 60%, 1M 모델은 1M 기준)에 닿으면 대화를 압축한다. 압축 직후 훅이 지금 작업·단계·남은 AC 를 다시 넣어 같은 일을 이어 간다. 사용자 설정 파일은 바꾸지 않는다
 
 ```bash
-bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos-stealth.sh
+bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.7.0/scripts/sos-stealth.sh
 ```
 
-기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.6.0` 은 설치한 판으로 바꾼다.
+기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.7.0` 은 설치한 판으로 바꾼다.
 
 - 터미널이 닫히면 스텔스는 끊긴 세션에 묶인 채 선다. 같은 자리에서 새 세션을 열면 첫 답에서 알려 주고, 사람이 「이어서 진행」이라고 쓰면 새 세션이 넘겨받는다. `claude --resume` 으로 같은 대화를 다시 열어도 된다
 
@@ -212,7 +212,7 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos
 |---|---|---|
 | `danger_guard` | `true`/`false` (기본 `true`) | 위험 명령 가드. 받은 코드를 셸로 바로 실행하는 명령(받아서 `sh` 로 넘기는 꼴, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(`main`·`master`·`dev`·`develop`·`staging`·`production`) 삭제, 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, `ai-ready` 라벨 스스로 붙이기를 막는다. `sos:setup` 을 하지 않은 저장소에서도 돈다 |
 | `decision_shape` | `true`/`false` (기본 `true`) | 정할 것 묶음 모양 검사 |
-| `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고(잡힌 말만 남기고 글 원문은 남기지 않는다) `python3 hooks/confusion_watch.py --report` 로 주별로 센다 |
+| `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고(잡힌 말만 남기고 글 원문은 남기지 않는다) 표 아래 명령으로 주별로 센다 |
 | `confusion_words` | 쉼표로 나눈 말 (기본 빈 값) | 어렵다는 말 감지에 더할 말 |
 | `cycle_suggest` | `true`/`false` (기본 `true`) | 구현하는 말과 규모가 보이는 말이 함께 있는 글에 `/sos:cycle` 을 권한다. 세션에 한 번, 스텔스 중에는 내지 않는다 |
 | `merge_docs_reminder` | `true`/`false` (기본 `true`) | `gh pr merge` 직후 저장소 루트에 `HANDOFF.md`·`CHANGELOG.md` 가 있으면 갱신하라고 알린다 |
@@ -224,6 +224,13 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos
 | `stealth_wait_ci` | `true`/`false` (기본 `false`) | 켜면 스텔스 머지 관문이 CI 가 끝날 때까지 기다리고, 켜진 워크플로가 없는 저장소의 PR 도 머지를 허락한다 |
 | `stealth_compact_pct` | 1~95 의 정수 (기본 `60`) | `sos-stealth.sh` 로 연 스텔스 세션의 자동 압축 기준. 스텔스 중에는 컨텍스트 가드가 알리지 않는다 |
 | `context_window` | `auto`/`200k`/`1m` (기본 `auto`) | 컨텍스트 가드가 쓰는 창 크기. `auto` 는 모델 이름에 `[1m]` 이 있으면 1M 으로 본다. 세션 중 `/model` 로 1M 모델을 골랐다면 `1m` 으로 적는다 |
+
+어렵다는 말이 주마다 몇 번 잡혔는지는 터미널에서 이렇게 센다. 기록 폴더를 `CLAUDE_PLUGIN_DATA` 로 알려 줘야 한다. 빠뜨리면 기록이 있어도 0건으로 나온다. 경로의 `0.7.0` 은 설치한 판으로 바꾼다.
+
+```bash
+C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+CLAUDE_PLUGIN_DATA="$C/plugins/data/sos-shiporsink" python3 "$C"/plugins/cache/*/sos/0.7.0/hooks/confusion_watch.py --report
+```
 
 되짚기 장치는 `claude -p` 와 SDK 세션에서는 동작하지 않는다. 승인할 사람이 없기 때문이다.
 
