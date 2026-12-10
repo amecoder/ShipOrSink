@@ -5,10 +5,10 @@
 # slash-only, so they never step into another user's conversation.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
-EXPECTED="build ci claude-promote cycle doctor done grill regress setup ship spec tc update"
+EXPECTED="build ci claude-promote cycle doctor done eval grill help regress setup ship spec tc update"
 SLASH_ONLY="claude-promote"
 got="$(find "$PLUGIN/skills" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort | tr '\n' ' ' | sed 's/ $//')"
-[ "$got" = "$EXPECTED" ] && ok "13 skills present (9 stage + doctor + grill + update + claude-promote)" || bad "skills: '$got'"
+[ "$got" = "$EXPECTED" ] && ok "15 skills present (9 stage + doctor + eval + grill + help + update + claude-promote)" || bad "skills: '$got'"
 
 for d in "$PLUGIN"/skills/*/; do
   s="$(basename "$d")"

@@ -38,3 +38,7 @@ AI features need repeatable evaluation in addition to unit and integration tests
 ## Handoff
 
 - Record eval command, dataset version, pass/fail summary, notable regressions, and accepted risks.
+
+## Procedure
+
+- Run `/sos:eval` to build the golden set, run it, and report pass rates per failure type before and after a change.

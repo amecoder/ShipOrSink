@@ -1602,6 +1602,39 @@ apply_gitignore() {
 
 # ─── Level Summary ───────────────────────────────────────────────────────
 # 레벨별 적용 내용을 사전에 요약하여 보여준다.
+# ─── Component: Project start files ──────────────────────────────────────
+# sos:setup step 0: CLAUDE.md, HANDOFF.md and docs/adr·docs/features are made only when missing and never
+# overwritten. They are not tracked in the manifest: they belong to the project from the first edit, so
+# --check must not report them as outdated. slim has no AGENTS.md, so its CLAUDE.md is a project outline;
+# other levels start from the CLAUDE.md template that the templates component installs anyway.
+apply_project_start() {
+    local level="$1" name src dir
+    for name in CLAUDE.md HANDOFF.md; do
+        case "$name" in
+            CLAUDE.md) src="CLAUDE_MD_TEMPLATE.md"
+                       [[ "$level" == "slim" ]] && src="PROJECT_CLAUDE_MD_TEMPLATE.md" ;;
+            HANDOFF.md) src="HANDOFF_TEMPLATE.md" ;;
+        esac
+        if [[ -e "$TARGET_DIR/$name" ]]; then
+            info "유지 (이미 있음): $name"
+        elif [[ "$DRY_RUN" == true ]]; then
+            info "[dry-run] 생성: $name"
+        else
+            cp "$SCRIPT_DIR/common/templates/$src" "$TARGET_DIR/$name"
+            success "생성: $name"
+        fi
+    done
+    for dir in docs/adr docs/features; do
+        [[ -e "$TARGET_DIR/$dir" ]] && continue
+        if [[ "$DRY_RUN" == true ]]; then
+            info "[dry-run] 생성: $dir/"
+        else
+            mkdir -p "$TARGET_DIR/$dir" && touch "$TARGET_DIR/$dir/.gitkeep"
+            success "생성: $dir/"
+        fi
+    done
+}
+
 show_level_summary() {
     local level="$1"
 
@@ -1750,6 +1783,7 @@ echo ""
 info "레벨: $LEVEL 적용 시작"
 
 # ─── Apply Components by Level ───────────────────────────────────────────
+apply_project_start "$LEVEL"
 apply_gitignore
 apply_rules "$LEVEL" ""
 apply_hooks
@@ -1785,6 +1819,7 @@ echo -e "${GREEN}  적용 완료!${NC}"
 echo -e "${GREEN}════════════════════════════════════════${NC}"
 echo ""
 echo "적용된 항목:"
+echo "  CLAUDE.md · HANDOFF.md   없을 때만 만든 프로젝트 기본 파일 (있던 파일은 그대로)"
 echo "  .claude/rules/           Claude Code 규칙"
 echo "  .claude/hooks/           자동 포맷팅 + 위험 차단 + 테스트 영수증"
 echo "  .claude/skills/          워크플로우 스킬 5개"
