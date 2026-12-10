@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+- **#75** `16baf14` 기능: sos:help·sos:eval 스킬과 setup 첫 단계 (0.7.0 PR 3)
+  - `/sos:help` 는 지금 단계에 맞는 sos 스킬·기본 에이전트를 1~3개 추천하고, `/sos:eval` 은 LLM 기능의 골든셋을 돌려 실패 유형별 건수를 보고한다. 표준 규칙 `ai-eval-harness.md` 가 `/sos:eval` 을 가리킨다
+  - 레벨 적용 첫 단계가 `CLAUDE.md`·`HANDOFF.md`·`docs/adr`·`docs/features` 를 없을 때만 만들고 manifest 에 넣지 않는다. slim 은 새 개요 틀 `PROJECT_CLAUDE_MD_TEMPLATE.md` 를 쓴다. 템플릿 단계는 두 파일을 `--pick` 으로 고를 때만 복사하고, 예전 sos 가 manifest 에 남긴 두 줄은 다음 적용 때 지운다
+  - agy 리뷰 세 번(1차 [필수] 1건, 2차 1건, 3차 0건). 셋업 시험 46건, bats 439개와 셸 시험 전부 통과
 - **#74** `137548e` 기능: 대화 훅 셋 — 어렵다는 말 감지·사이클 제안·머지 뒤 기록 알림 (0.7.0 PR 2)
   - 새 설정 `confusion_watch`·`confusion_words`·`cycle_suggest`·`merge_docs_reminder`(기본 켬). 셋 다 막지 않고 오류에도 조용히 통과한다
   - 머지 뒤 알림은 위험 명령 가드의 셸 분석기로 명령을 읽는다. 여기 문서·주석 속 글은 데이터로 보고, 분석기가 확신하지 못하면 조용히 있는다
