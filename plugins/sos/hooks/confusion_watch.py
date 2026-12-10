@@ -28,7 +28,7 @@ SCAN_CHARS = 600  # long pastes: only the user's own opening words matter
 SUBJECT = r"(^|\s)(그\s|이\s|방금\s)?(말|단어|표현|설명|문장|답|답변)[이가은는도]?\s?(너무|좀|진짜|정말|많이|조금|꽤|잘)?\s?"
 KO = (
     r"이해가? ?(잘 )?안\s?[돼되가감됨]|이해 ?못\s?(하|했|해)|무슨 (말|뜻|소리)(이야|인지|야)|뭔 (말|소리)|못 알아듣"
-    r"|알아듣기 (어려|힘)|\A\s*헷갈(려|리네|린다|림)|" + SUBJECT + r"(어려[워운]|어렵다|헷갈)"
+    r"|알아듣기 (어려|힘)|\A\s*헷갈(려|리네|린다|림|립니다)|" + SUBJECT + r"(어려[워운]|어렵다|헷갈)"
     r"|더 쉽게 (말|설명|써|풀어)|쉽게 다시|다시 (쉽게 )?설명해"
 )
 # "this/that/it is confusing" only as the whole line: "this is confusing for users, rename it" is about the product

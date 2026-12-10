@@ -71,6 +71,7 @@ what do you mean by that
 이해가 안 됨
 이해 안됨
 그 설명이 좀 헷갈려
+헷갈립니다
 EOF
 
 echo "C2 confusion_watch: other prompts stay silent (20+ inputs)"
@@ -205,6 +206,7 @@ add a specific check
 the system build failed
 the system build broke
 the auth build crashed
+the app keeps crashing when I create a new payment
 our build system is slow
 check the build pipeline
 the build for all modules is green
