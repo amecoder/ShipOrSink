@@ -305,7 +305,7 @@ def _group_before(
 
 def _consumer(text: str) -> str:
     toks = plain(tokens_of(text))
-    head = basename_cmd(re.split(r"[<>]", toks[0], maxsplit=1)[0]) if toks else ""
+    head = basename_cmd(re.split(r"&?[<>]", toks[0], maxsplit=1)[0]) if toks else ""
     if head in SHELLS | SOURCE | {"eval"} or re.match(r"^\$\{?SHELL\}?$", head):
         return "shell"
     if head != "xargs":
@@ -586,15 +586,31 @@ def shell_reads_stdin(toks: list[str]) -> bool:
             return True
         if t == "--":
             return k + 1 >= len(toks)
-        if re.match(r"^[-+][A-Za-z]+$", t) and t[0] == "-":
-            if "s" in t[1:]:
+        if re.match(r"^[-+][A-Za-z]+$", t):
+            if t[0] == "-" and "s" in t[1:]:
                 return True
-            if "c" in t[1:]:
+            if t[0] == "-" and "c" in t[1:]:
                 return False
-        elif not t.startswith(("-", "+")):
+            if any(ch in t[1:] for ch in "oO"):
+                k += 2  # -euo pipefail: the value follows the cluster
+                continue
+        elif not t.startswith(("-", "+", "&>")):  # &>log is a redirection
             return False  # a script file: stdin is its data
         k += 1
     return True
+
+
+def glued_redirect(t: str) -> tuple[str, str] | None:
+    """('sh', '>/tmp/log') for `sh>/tmp/log`, ('sh', '&>log') for `sh&>log`; None when the word has
+    no redirection after a command name. Found by index, not a regex: a word may be megabytes long."""
+    cut = min((i for i in (t.find("<"), t.find(">")) if i > 0), default=-1)
+    if cut < 0:
+        return None
+    cut -= t[cut - 1] == "&"
+    word = t[:cut]
+    if not word or word.isdigit() or any(c in word for c in "&'\""):
+        return None
+    return word, t[cut:]
 
 
 def code_arg(head: str, toks: list[str]) -> str | None:

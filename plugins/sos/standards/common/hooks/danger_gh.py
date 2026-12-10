@@ -45,6 +45,8 @@ VALUE_OPTS = frozenset(
 )
 SHORT_VALUE = frozenset("bFtAcR")  # -cduplicate: what follows c is the comment
 HIDDEN_RE = re.compile(r"[$`]")
+GH_ENV = frozenset({"GH_REPO", "GH_HOST"})
+ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 WHY_UNKNOWN = (
     "gh pr %s --delete-branch deletes a branch the hook could not look up (%s) — "
@@ -208,3 +210,16 @@ def _deleted_refs(paths: list[str]) -> list[str]:
         if "refs/heads/" in decoded:
             names.append(decoded.split("refs/heads/", 1)[1].split("?", 1)[0])
     return names
+
+
+def gh_env(raw: list[str]) -> tuple[bool, bool]:
+    """(GH_REPO/GH_HOST set for this command, exported for later ones). Only the assignments in
+    front of the command, or after env/export, count: `-t "GH_REPO=x"` is a subject."""
+    start = 1 if raw and raw[0] in ("env", "export") else 0
+    names = []
+    for t in raw[start:]:
+        if not ASSIGN_RE.match(t) and not (start and t in GH_ENV):
+            break
+        names.append(t.split("=", 1)[0])
+    hit = any(n in GH_ENV for n in names)
+    return hit, hit and raw[0] == "export"

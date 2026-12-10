@@ -43,6 +43,7 @@ from danger_read import (  # noqa: E402
     SHELLS,
     SOURCE,
     code_arg,
+    glued_redirect,
     fetch_outputs,
     lift,
     plain,
@@ -56,6 +57,7 @@ from danger_gh import (  # noqa: E402
     api_effects,
     delete_head,
     deletes_branch,
+    gh_env,
     gh_split,
     labels_attach,
 )
@@ -97,8 +99,6 @@ XARGS_ARG_OPTS = frozenset(
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 # a command word with a redirection glued on: `sh>/tmp/log`, `bash<in`
-GLUED_RE = re.compile(r"^([^<>&'\"]*[^<>&'\"\d][^<>&'\"]*?)(\d*[<>].*)$")
-GH_ENV = ("GH_REPO=", "GH_HOST=")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
 SUB_RE = re.compile(r"\$__SOS(\d+)__")
 # what may stand before a subshell's ( at the start of a segment: spaces, { ! and reserved words
@@ -219,8 +219,8 @@ def _walk(text: str, ctx: _Ctx) -> None:
             # the shell may read it differently: judge it again with quotes ignored
             _walk_child(seg.replace('"', " ").replace("'", " "), ctx)
             raw = []
-        ctx.gh_seg = any(t.startswith(GH_ENV) for t in raw)
-        ctx.gh_exported = ctx.gh_exported or (ctx.gh_seg and raw[0] == "export")
+        ctx.gh_seg, exported = gh_env(raw)
+        ctx.gh_exported = ctx.gh_exported or exported
         toks = _command(raw, ctx)
         piped = piped_fetch if op == "|" else False
         piped_fetch = piped
@@ -242,16 +242,20 @@ def _walk(text: str, ctx: _Ctx) -> None:
 
 
 def _unglue(raw: list[str]) -> list[str]:
-    """`sh>/tmp/log`, `bash<<<'…'`, `bash</tmp/i`: split the redirection off the command word."""
-    for k, t in enumerate(raw):
-        if not ASSIGN_RE.match(t):
-            glued = GLUED_RE.match(t)
-            return (
-                raw[:k] + [glued.group(1), glued.group(2)] + raw[k + 1 :]
-                if glued
-                else raw
-            )
-    return raw
+    """`sh>/tmp/log`, `sudo bash<<<'…'`, `then bash</tmp/i`: split the redirection off the command
+    word — the first word, or any word that names a shell or an interpreter."""
+    out: list[str] = []
+    first = True
+    for t in raw:
+        glued = glued_redirect(t)
+        name = basename_cmd(glued[0]) if glued else ""
+        runs = name in SHELLS or name in SOURCE or bool(LANG_RE.match(name))
+        if glued and (first or runs):
+            out += list(glued)
+        else:
+            out.append(t)
+        first = first and bool(ASSIGN_RE.match(t))
+    return out
 
 
 def _judge(toks: list[str], seg: str, ctx: _Ctx, piped: bool) -> bool:
