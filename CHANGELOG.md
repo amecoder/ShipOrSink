@@ -7,6 +7,11 @@
 
 ## 다음 릴리스
 
+- **#76** `453cb27` 기능: ship 푸시 전 겹침 검사와 스텔스 경계 (0.7.0 PR 4)
+  - 새 `scripts/stale-branch.sh`: 브랜치가 갈라진 뒤 기본 브랜치에서도 바뀐 파일이 있으면 exit 1, 검사할 수 없으면 exit 0 과 stderr 의 `건너뜀:` 이유. 이름 바꾸기의 옛 경로와 한글 이름도 본다. `--base` 가 없으면 `origin/HEAD` 부터 찾는다
+  - `sos:ship` 6단계: 푸시 직전 겹침 검사. 겹치면 rebase(이미 푸시했으면 merge)하고 리뷰까지 1~5단계와 겹침 검사를 다시 통과해야 푸시한다. 충돌이면 `--abort` 로 되돌린다
+  - 스텔스: 그 충돌은 작업 실패다. 훅이 막지 못하는 경계 셋(밖에서 온 글 실행, 검증 안 된 MCP, 자율 승인 라벨)을 cycle 절과 Stop 훅 안내에 넣었다
+  - agy 리뷰 두 번(1차 [필수] 5건, 2차 0건). 겹침 시험 42건, 실제 세션에서 겹친 브랜치를 rebase 해 양쪽 줄이 모두 남는 것을 확인
 - **#75** `16baf14` 기능: sos:help·sos:eval 스킬과 setup 첫 단계 (0.7.0 PR 3)
   - `/sos:help` 는 지금 단계에 맞는 sos 스킬·기본 에이전트를 1~3개 추천하고, `/sos:eval` 은 LLM 기능의 골든셋을 돌려 실패 유형별 건수를 보고한다. 표준 규칙 `ai-eval-harness.md` 가 `/sos:eval` 을 가리킨다
   - 레벨 적용 첫 단계가 `CLAUDE.md`·`HANDOFF.md`·`docs/adr`·`docs/features` 를 없을 때만 만들고 manifest 에 넣지 않는다. slim 은 새 개요 틀 `PROJECT_CLAUDE_MD_TEMPLATE.md` 를 쓴다. 템플릿 단계는 두 파일을 `--pick` 으로 고를 때만 복사하고, 예전 sos 가 manifest 에 남긴 두 줄은 다음 적용 때 지운다
