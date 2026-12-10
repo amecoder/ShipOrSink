@@ -1338,7 +1338,8 @@ done
 
 echo "[G32] 「만들자」·「가자」는 승인이다. 붙여 쓴 부정(「진행안하자」·「그만하자」·「중단하자」)은 승인이 아니다"
 i=0
-for w in "만들자" "가자" "만들자, 진행해" "그럼 만들자" "바로 가자" "하자"; do
+for w in "만들자" "가자" "만들자, 진행해" "그럼 만들자" "바로 가자" "하자" "시작하자" "그렇게 하자" \
+         "이대로 가자" "계속 가자" "이어서 만들자" "이대로 하자" "계속 하자"; do
   i=$((i+1)); prompt "g32w$i" "$w" "$R/bundle.jsonl"; expect_state "g32w$i" unlocked "승인하는 말: $w"
 done
 i=0
@@ -1346,5 +1347,18 @@ for w in "진행안하자" "그만하자" "진행 안 하자" "안하자" "중�
          "가자 말고 멈춰" "만들자 그리고 README 도 고쳐"; do
   i=$((i+1)); prompt "g32n$i" "$w" "$R/bundle.jsonl"; expect_state "g32n$i" locked "잠김: $w"
 done
+
+echo "[G33] 「~하자」 는 정해진 말(하자·진행하자·시작하자)만 승인이다. 그 밖의 「~하자」 는 부정·다른 지시라 잠근다"
+i=0
+for w in "중지하자" "진행중지하자" "종료하자" "포기하자" "패스하자" "생략하자" "제외하자" "1번 제외하자" "2번 패스하자" \
+         "skip하자" "stop하자" "나중에하자" "다시하자" "그럼 다시하자" "롤백하자" "삭제하자" "커밋하자" "그만가자" "안만들자" \
+         "이대로 중지하자" "계속 패스하자"; do
+  i=$((i+1)); prompt "g33n$i" "$w" "$R/bundle.jsonl"; expect_state "g33n$i" locked "잠김: $w"
+done
+# the negation check stays word-based, so a custom approval word may contain 안하·그만·중단·스킵
+prompt g33c "무중단 진행" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=무중단 진행"
+expect_state g33c unlocked "바꾼 말 「무중단 진행」 은 풀림"
+prompt g33d "제안하고 진행" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=제안하고 진행"
+expect_state g33d unlocked "바꾼 말 「제안하고 진행」 은 풀림"
 
 summary
