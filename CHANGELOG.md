@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+## 0.7.0 (2026-12-10)
+
+새 기능 다섯 가지: 위험 명령 가드(`danger_guard`), 대화 훅 셋(`confusion_watch`·`confusion_words`·`cycle_suggest`·`merge_docs_reminder`), `/sos:help` 스킬 추천과 `/sos:eval` LLM 기능 평가, `sos:setup` 첫 단계의 `CLAUDE.md`·`HANDOFF.md` 만들기, `sos:ship` 푸시 전 겹침 검사(`stale-branch.sh`). README 「필요한 단계만 실행」·「기본으로 켜지는 대화 기능과 끄는 법」 절.
+
 - **#76** `453cb27` 기능: ship 푸시 전 겹침 검사와 스텔스 경계 (0.7.0 PR 4)
   - 새 `scripts/stale-branch.sh`: 브랜치가 갈라진 뒤 기본 브랜치에서도 바뀐 파일이 있으면 exit 1, 검사할 수 없으면 exit 0 과 stderr 의 `건너뜀:` 이유. 이름 바꾸기의 옛 경로와 한글 이름도 본다. `--base` 가 없으면 `origin/HEAD` 부터 찾는다
   - `sos:ship` 6단계: 푸시 직전 겹침 검사. 겹치면 rebase(이미 푸시했으면 merge)하고 리뷰까지 1~5단계와 겹침 검사를 다시 통과해야 푸시한다. 충돌이면 `--abort` 로 되돌린다

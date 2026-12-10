@@ -108,18 +108,23 @@ TC는 AC를 검증하기 위한 테스트 케이스다.
 스킬은 특정 단계의 절차와 완료 조건을 담은 지침이다.
 전체 사이클 없이 필요한 스킬을 직접 호출할 수 있다.
 
-- `sos:setup`: 번들된 sos 표준을 선택하고 적용한다.
+- `sos:setup`: 번들된 sos 표준을 선택하고 적용한다. `CLAUDE.md`·`HANDOFF.md`·`docs/adr`·`docs/features` 가 없으면 먼저 만들고, 있으면 그대로 둔다.
 - `sos:spec`: 기획과 명세를 작성하고 승인받는다.
 - `sos:tc`: AC별 정상·경계·오류·회귀 테스트 케이스를 설계한다.
 - `sos:build`: 실패 테스트를 커밋하고 잠근 뒤 구현한다.
 - `sos:done`: 실행 가능한 완료 조건이 통과할 때까지 수정한다.
 - `sos:regress`: 스펙 변경과 기존 테스트의 충돌을 처리하고 전체 회귀 테스트를 실행한다.
-- `sos:ship`: 최종 검증과 리뷰를 수행하고 승인 후 PR을 만든다.
+- `sos:ship`: 최종 검증과 리뷰를 수행하고 승인 후 PR을 만든다. 푸시 직전에 기본 브랜치와 같은 파일을 고쳤는지 보고(`stale-branch.sh`), 겹치면 다시 얹은 뒤 검증을 다시 통과해야 푸시한다.
 - `sos:ci`: 요청이 있을 때 GitHub Actions를 설정한다.
 
 `cycle`까지 포함해 단계 스킬은 9개다.
 `ci`는 기본 사이클 밖에 있으며 배포 파이프라인은 다루지 않는다.
 기획이나 스펙만 요청하면 `spec`에서 끝낸다.
+
+단계 밖에서 돕는 스킬도 있다.
+
+- `sos:help`: 지금 상황에 맞는 sos 스킬과 기본 에이전트를 1~3개 추천한다. 「다 보여 줘」라고 하면 전체 목록을 보여 준다.
+- `sos:eval`: LLM 기능의 대표 입력 모음(골든셋, 20건 이상)을 돌려 실패 유형별 건수를 보고하고 이전 결과와 견준다.
 
 ### 캐묻기
 
@@ -205,6 +210,7 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos
 
 | 설정 | 값 | 하는 일 |
 |---|---|---|
+| `danger_guard` | `true`/`false` (기본 `true`) | 위험 명령 가드. 받은 코드를 셸로 바로 실행하는 명령(받아서 `sh` 로 넘기는 꼴, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(`main`·`master`·`dev`·`develop`·`staging`·`production`) 삭제, 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, `ai-ready` 라벨 스스로 붙이기를 막는다. `sos:setup` 을 하지 않은 저장소에서도 돈다 |
 | `decision_shape` | `true`/`false` (기본 `true`) | 정할 것 묶음 모양 검사 |
 | `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고(잡힌 말만 남기고 글 원문은 남기지 않는다) `python3 hooks/confusion_watch.py --report` 로 주별로 센다 |
 | `confusion_words` | 쉼표로 나눈 말 (기본 빈 값) | 어렵다는 말 감지에 더할 말 |
