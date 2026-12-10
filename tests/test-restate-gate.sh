@@ -1411,6 +1411,7 @@ git tag --sort=*signature
 git tag --sort=-v:*signature
 git tag --forma='%(signature)'
 git tag --so=signature
+git tag --format='%(SIGNATURE)'
 base64 --out=out.txt in.txt
 base64 in.txt -o out.txt
 base64 -o out.txt in.txt
