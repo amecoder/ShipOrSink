@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+- **#80** `953a7fd` 수정: 위험 명령 가드가 놓친 꼴 27가지를 막음
+  - `gh pr merge/close --delete-branch` 는 지울 head 브랜치를 `gh pr view` 로 5초 안에 조회해, 보호 브랜치이거나 조회할 수 없으면(실패, 시간 초과, 변수 선택자·repo, `GH_REPO`·`GH_HOST`, `xargs`) 막는다. 새 판정 파일 `danger_gh.py` 를 `sos:setup` 이 함께 깐다(훅 9개)
+  - `busybox`·`toybox`, `$SHELL -c`, 셸이 받는 `<<<` 글, 붙은 리다이렉트(`sh>/tmp/log`, `bash<<<…`), 받은 파일을 `cat` 으로 `| sh`, `bash -euo pipefail` 의 값, `~/.claude` 의 references·_references·scripts 폴더, `gh issue edit -l ai-ready` 를 막는다. ssh heredoc, 스크립트를 쓰고 실행, `(( ))` 뒤 `<<` 는 한계로 적었다. `cd ~/.claude && find . -mtime +30 -delete` 는 계속 막는다
+  - agy 리뷰 세 번(1차 [필수] 4건, 2차 2건, 3차 1건, 3차를 마지막으로 정함). 가드 시험 1100건, 개인 가드 옛 시험 실패 37 → 11(모두 의도된 차이)
 - **#79** `3ea88d3` 수정: 잠긴 턴의 읽기 목록에 git tag 목록·merge-base·base64
   - 되짚기 장치가 잠긴 턴에서 `git tag --list`(목록 옵션만), `git merge-base`, `base64 -d` 를 통과시킨다. 태그 만들기·지우기, `base64 -o`(BSD), 값에 `signature` 가 든 `--format`·`--sort`(gpg 실행)는 막는다
   - agy 리뷰 세 번(1차 [필수] 2건, 2차 1건, 3차 0건). 되짚기 시험 1037건
