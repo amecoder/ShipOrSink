@@ -47,6 +47,7 @@ from danger_read import (  # noqa: E402
     lift,
     plain,
     reads_stdin,
+    shell_reads_stdin,
     run_files,
     shell_text,
     split_shell,
@@ -96,7 +97,8 @@ XARGS_ARG_OPTS = frozenset(
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 # a command word with a redirection glued on: `sh>/tmp/log`, `bash<in`
-GLUED_RE = re.compile(r"^([^<>'\"]*[^<>'\"\d][^<>'\"]*?)(\d*[<>].*)$")
+GLUED_RE = re.compile(r"^([^<>&'\"]*[^<>&'\"\d][^<>&'\"]*?)(\d*[<>].*)$")
+GH_ENV = ("GH_REPO=", "GH_HOST=")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
 SUB_RE = re.compile(r"\$__SOS(\d+)__")
 # what may stand before a subshell's ( at the start of a segment: spaces, { ! and reserved words
@@ -109,6 +111,7 @@ WHY_REMOTE = "runs code fetched from the network (curl/wget into a shell or inte
 WHY_BRANCH = "deleting the protected branch %s — a person deletes it"
 WHY_HIDDEN = "cannot tell which branch '%s' names (variable, glob or substitution) — write the branch name out"
 WHY_ALIAS = "git alias '%s' takes its command from a variable the hook cannot read — write the command out"
+WHY_XARGS_PR = "xargs hands gh pr %s --delete-branch a PR the hook cannot look up — write the PR number out"
 WHY_LABEL = "attaching the ai-ready label approves work for an autonomous run — only a person attaches it"
 
 
@@ -125,6 +128,8 @@ class _Ctx:
         self.fetched = False
         self.fetched_files: set[str] = set()
         self.all_tokens: list[str] = []
+        # GH_REPO/GH_HOST exported earlier, or set on the current command
+        self.gh_exported = self.gh_seg = False
         self.pipe: list[list[str]] = []  # commands earlier in the current pipeline
         # redirections of the current segment
         self.redirs: list[tuple[str, str]] = []
@@ -142,6 +147,7 @@ class _Ctx:
         sub.git_vars = dict(self.git_vars)
         sub.git_env = dict(self.git_env)
         sub.fetched = self.fetched
+        sub.gh_exported = self.gh_exported or self.gh_seg  # GH_REPO=x bash -c '…'
         # shared: a download inside counts outside too
         sub.fetched_files = self.fetched_files
         return sub
@@ -157,9 +163,6 @@ def _command(raw: list[str], ctx: _Ctx) -> list[str]:
         return []
     toks = plain(raw)
     if toks:
-        glued = GLUED_RE.match(toks[0])
-        if glued:  # | sh>/tmp/log runs sh
-            toks = [glued.group(1)] + toks[1:]
         m = VAR_RE.match(toks[0])
         var = (m.group(1) or m.group(2)) if m else ""
         if var in ctx.git_vars:
@@ -211,11 +214,13 @@ def _walk(text: str, ctx: _Ctx) -> None:
     for op, seg in split_shell(masked):
         opens, closes = _parens(seg)
         groups.extend([ctx.cwd] * opens)
-        raw = tokens_of(seg)
+        raw = _unglue(tokens_of(seg))
         if raw == ["__UNPARSEABLE__"]:
             # the shell may read it differently: judge it again with quotes ignored
             _walk_child(seg.replace('"', " ").replace("'", " "), ctx)
             raw = []
+        ctx.gh_seg = any(t.startswith(GH_ENV) for t in raw)
+        ctx.gh_exported = ctx.gh_exported or (ctx.gh_seg and raw[0] == "export")
         toks = _command(raw, ctx)
         piped = piped_fetch if op == "|" else False
         piped_fetch = piped
@@ -234,6 +239,19 @@ def _walk(text: str, ctx: _Ctx) -> None:
             toks = plain(toks[1:]) if toks[0].startswith("$") else []
         for _ in range(min(closes, len(groups))):
             ctx.cwd = groups.pop()
+
+
+def _unglue(raw: list[str]) -> list[str]:
+    """`sh>/tmp/log`, `bash<<<'…'`, `bash</tmp/i`: split the redirection off the command word."""
+    for k, t in enumerate(raw):
+        if not ASSIGN_RE.match(t):
+            glued = GLUED_RE.match(t)
+            return (
+                raw[:k] + [glued.group(1), glued.group(2)] + raw[k + 1 :]
+                if glued
+                else raw
+            )
+    return raw
 
 
 def _judge(toks: list[str], seg: str, ctx: _Ctx, piped: bool) -> bool:
@@ -360,7 +378,9 @@ def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
         code = code_arg(head, toks)
         if code:
             _walk_child(code, ctx)
-        elif reads_stdin(toks):  # bash <<< 'rm -rf ~': the here-string is the script
+        elif shell_reads_stdin(
+            toks
+        ):  # bash <<< 'rm -rf ~': the here-string is the script
             for kind, word in ctx.redirs:
                 if kind == "<<<":
                     _walk_child(word, ctx)
@@ -408,8 +428,11 @@ def _check_remote(
         )
         # curl -o i …; cat i | sh: the downloaded file reaches a shell on stdin
         hits.append(
-            (head in SHELLS or bool(LANG_RE.match(head)))
-            and reads_stdin(toks)
+            (
+                shell_reads_stdin(toks)
+                if head in SHELLS
+                else bool(LANG_RE.match(head)) and reads_stdin(toks)
+            )
             and any(
                 _is_fetched(t, ctx)
                 for cmd in ctx.pipe
@@ -670,10 +693,10 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
     head = basename_cmd(inner[0])
     if head == "git":
         _git(inner, ctx, True)
-    elif head in ("gh", "eval") or head in SHELLS:
-        _dispatch(
-            head, inner, ctx
-        )  # xargs gh issue edit {} --add-label …, xargs sh -c …
+    elif head == "gh":
+        _gh(inner, ctx, True)  # xargs gh issue edit {} --add-label …
+    elif head == "eval" or head in SHELLS:
+        _dispatch(head, inner, ctx)  # xargs sh -c …
     elif head == "rm" and rm_flags(inner)[0]:
         # the targets arrive on stdin from earlier in the pipeline: judge the paths those commands name
         fed = _fed_words(ctx.redirs, ctx)
@@ -719,7 +742,7 @@ def _with_input(seg: str) -> list[str]:
 # ─── gh: branch refs and labels ───────────────────────────────────────────
 
 
-def _gh(toks: list[str], ctx: _Ctx) -> None:
+def _gh(toks: list[str], ctx: _Ctx, from_xargs: bool = False) -> None:
     sub, rest, repo = gh_split(toks)
     if sub == "api":
         attaches, refs = api_effects(rest, ctx.cwd or os.getcwd(), ctx.all_tokens)
@@ -736,8 +759,11 @@ def _gh(toks: list[str], ctx: _Ctx) -> None:
         and rest[0] in ("merge", "close")
         and deletes_branch(rest[1:])
     ):
-        env_repo = any(t.startswith("GH_REPO=") for t in ctx.all_tokens)
-        head, why = delete_head(rest[0], rest[1:], repo, ctx.cwd, env_repo)
+        if from_xargs:
+            ctx.add(BRANCH, WHY_XARGS_PR % rest[0])
+            return
+        env = ctx.gh_exported or ctx.gh_seg
+        head, why = delete_head(rest[0], rest[1:], repo, ctx.cwd, env)
         if why:
             ctx.add(BRANCH, why)
         elif head.lower() in PROTECTED_BRANCHES:

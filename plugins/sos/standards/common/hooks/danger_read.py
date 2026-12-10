@@ -305,8 +305,8 @@ def _group_before(
 
 def _consumer(text: str) -> str:
     toks = plain(tokens_of(text))
-    head = basename_cmd(toks[0]) if toks else ""
-    if head in SHELLS | SOURCE | {"eval"}:
+    head = basename_cmd(re.split(r"[<>]", toks[0], maxsplit=1)[0]) if toks else ""
+    if head in SHELLS | SOURCE | {"eval"} or re.match(r"^\$\{?SHELL\}?$", head):
         return "shell"
     if head != "xargs":
         return ""
@@ -568,6 +568,32 @@ def reads_stdin(toks: list[str]) -> bool:
             return False
         if not t.startswith("-"):
             return False
+    return True
+
+
+SHELL_VALUE_OPTS = frozenset("-o +o -O +O --rcfile --init-file".split())
+
+
+def shell_reads_stdin(toks: list[str]) -> bool:
+    """A shell runs stdin when it has no script file, or with -s (bash -s stable, bash -o pipefail)."""
+    k = 1
+    while k < len(toks):
+        t = toks[k]
+        if t in SHELL_VALUE_OPTS:
+            k += 2
+            continue
+        if t == "-":
+            return True
+        if t == "--":
+            return k + 1 >= len(toks)
+        if re.match(r"^[-+][A-Za-z]+$", t) and t[0] == "-":
+            if "s" in t[1:]:
+                return True
+            if "c" in t[1:]:
+                return False
+        elif not t.startswith(("-", "+")):
+            return False  # a script file: stdin is its data
+        k += 1
     return True
 
 

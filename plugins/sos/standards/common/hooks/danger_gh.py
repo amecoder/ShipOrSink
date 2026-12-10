@@ -11,8 +11,8 @@ The command names a pull request, not its branch, so the head branch is looked u
 command runs in, for at most LOOKUP_SECONDS. Only a command that deletes the branch is looked up;
 `gh pr merge 2 --squash` runs nothing.
 
-delete_head(sub, args, repo, cwd, env_repo) returns (head branch, '') or ('', reason it is unknown):
-a selector or repo the hook cannot read ($PR, $(…)), GH_REPO set on the command line, a folder
+delete_head(sub, args, repo, cwd, env) returns (head branch, '') or ('', reason it is unknown):
+a selector or repo the hook cannot read ($PR, $(…)), GH_REPO or GH_HOST set for it, a folder
 it cannot tell, or a lookup that fails or times out. danger.py blocks an unknown head (fail closed).
 stdlib only.
 """
@@ -43,6 +43,7 @@ VALUE_OPTS = frozenset(
         " -c --comment -R --repo"
     ).split()
 )
+SHORT_VALUE = frozenset("bFtAcR")  # -cduplicate: what follows c is the comment
 HIDDEN_RE = re.compile(r"[$`]")
 
 WHY_UNKNOWN = (
@@ -52,14 +53,24 @@ WHY_UNKNOWN = (
 
 
 def deletes_branch(args: list[str]) -> bool:
-    """-d, --delete-branch, or a short-flag cluster holding d (-sd). --delete-branch=false does not."""
-    for t in args:
+    """-d, --delete-branch, or a short-flag cluster holding d (-sd). --delete-branch=false does not;
+    neither does an option value (-b "-d", -cduplicate)."""
+    k = 0
+    while k < len(args):
+        t = args[k]
+        if t in VALUE_OPTS:
+            k += 2
+            continue
         if t == "--delete-branch" or t.startswith("--delete-branch="):
-            value = t.partition("=")[2].lower()
-            if value not in ("false", "no", "off", "0"):
+            if t.partition("=")[2].lower() not in ("false", "no", "off", "0"):
                 return True
-        elif re.match(r"^-[A-Za-z]+$", t) and "d" in t[1:]:
-            return True
+        elif re.match(r"^-[A-Za-z]", t):
+            for ch in t[1:]:
+                if ch == "d":
+                    return True
+                if ch in SHORT_VALUE or not ch.isalpha():
+                    break
+        k += 1
     return False
 
 
@@ -75,6 +86,8 @@ def _selector_and_repo(args: list[str], repo: str) -> tuple[str, str]:
             continue
         if t.startswith("--repo="):
             repo = t.split("=", 1)[1]
+        elif t.startswith("-R"):
+            repo = t[2:].removeprefix("=")  # -Rowner/repo, -R=owner/repo
         elif not t.startswith("-") and not selector:
             selector = t
         k += 1
@@ -82,12 +95,12 @@ def _selector_and_repo(args: list[str], repo: str) -> tuple[str, str]:
 
 
 def delete_head(
-    sub: str, args: list[str], repo: str, cwd: str | None, env_repo: bool
+    sub: str, args: list[str], repo: str, cwd: str | None, env: bool
 ) -> tuple[str, str]:
     """(head branch, '') when found; ('', reason) when the branch cannot be known."""
     selector, repo = _selector_and_repo(args, repo)
-    if env_repo:
-        return "", WHY_UNKNOWN % (sub, "GH_REPO set on the command line")
+    if env:
+        return "", WHY_UNKNOWN % (sub, "GH_REPO or GH_HOST is set for it")
     for word, what in ((selector, "PR"), (repo, "repo")):
         if HIDDEN_RE.search(word):
             return "", WHY_UNKNOWN % (
@@ -124,6 +137,8 @@ def gh_split(toks: list[str]) -> tuple[str, list[str], str]:
             repo = toks[k + 1]
         elif toks[k].startswith("--repo="):
             repo = toks[k].split("=", 1)[1]
+        elif toks[k].startswith("-R") and len(toks[k]) > 2:
+            repo = toks[k][2:].removeprefix("=")
         k += 2 if toks[k] in ("-R", "--repo") else 1
     if k >= len(toks):
         return "", [], repo
