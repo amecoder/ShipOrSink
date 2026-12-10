@@ -23,17 +23,24 @@ from pathlib import Path
 from typing import Any
 
 SCAN_CHARS = 600  # long pastes: only the user's own opening words matter
-SUBJECT = r"(^|\s)(말|단어|표현|설명|문장|답|답변)[이가은는도]?[^.\n]{0,12}"
+# "the answer/word/explanation is hard": the subject, an optional particle and degree word, then 어렵/헷갈.
+# A verb in between ("설명을 넣기 어려워서") or another subject ("변수명이 헷갈리니까") is not about the answer.
+SUBJECT = r"(^|\s)(그\s|이\s|방금\s)?(말|단어|표현|설명|문장|답|답변)[이가은는도]?\s?(너무|좀|진짜|정말|많이|조금|꽤|잘)?\s?"
 KO = (
-    r"이해가? ?안\s?[돼되가감]|이해 ?못\s?하|이해가 잘 안|무슨 (말|뜻|소리)(이야|인지|야)|뭔 (말|소리)|못 알아듣"
-    r"|알아듣기 (어려|힘)|헷갈|" + SUBJECT + r"어려[워운]|" + SUBJECT + r"어렵다|더 쉽게|쉽게 다시|다시 (쉽게 )?설명해"
+    r"이해가? ?(잘 )?안\s?[돼되가감됨]|이해 ?못\s?(하|했|해)|무슨 (말|뜻|소리)(이야|인지|야)|뭔 (말|소리)|못 알아듣"
+    r"|알아듣기 (어려|힘)|^\s*헷갈|" + SUBJECT + r"(어려[워운]|어렵다|헷갈)"
+    r"|더 쉽게 (말|설명|써|풀어)|쉽게 다시|다시 (쉽게 )?설명해"
 )
+# "this/that/it is confusing" only as the whole line: "this is confusing for users, rename it" is about the product
 EN = (
-    r"\b(answer|explanation|reply|this|that|it)('s| is| was) (so |too |really |very )?"
-    r"(confusing|hard to (understand|follow))\b|\bwhat do you mean\b|\b(in )?simpler terms\b"
+    r"\b(your |the |that )?(answer|explanation|reply)('s| is| was) (so |too |really |very )?"
+    r"(confusing|hard to (understand|follow))\b"
+    r"|^\s*(this|that|it)('s| is| was) (so |too |really |very )?(confusing|hard to (understand|follow))\s*[.!?]*\s*$"
+    r"|\bwhat do you mean\b|\b(in )?simpler terms\b"
     r"|\bexplain (it|that|this) (again|more simply)\b|\bi don'?t (understand|get) (this|that|it|your)\b"
 )
-PHRASES = re.compile(f"{KO}|{EN}", re.IGNORECASE)
+PHRASES = re.compile(f"{KO}|{EN}", re.IGNORECASE | re.MULTILINE)
+NOTIFICATION = "<task-notification>"  # a background task's report reaches UserPromptSubmit too; nobody wrote it
 OFF = {"false", "0", "no", "off"}
 NOTE = (
     "[sos 어려움 감지] 사용자가 직전 답이 이해하기 어렵다고 했다(표현: 「{phrase}」). "
@@ -61,15 +68,15 @@ def find_phrase(prompt: str) -> str | None:
     return next((w for w in extra_words() if w.lower() in lowered), None)
 
 
-def log_event(payload: dict[str, Any], phrase: str, prompt: str) -> None:
+def log_event(payload: dict[str, Any], phrase: str) -> None:
     path = log_path()
     if path is None:
         return
+    # the phrase only, never the prompt: a pasted error can carry tokens or private data
     row = {
         "ts": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "session_id": payload.get("session_id"),
-        "phrase": phrase,
-        "prompt": prompt[:200],
+        "phrase": phrase[:40],
     }
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,12 +91,12 @@ def on_prompt() -> None:
     if not isinstance(payload, dict) or payload.get("hook_event_name") != "UserPromptSubmit":
         return
     prompt = payload.get("prompt")
-    if not isinstance(prompt, str):
+    if not isinstance(prompt, str) or prompt.lstrip().startswith(NOTIFICATION):
         return
     phrase = find_phrase(prompt)
     if phrase is None:
         return
-    log_event(payload, phrase, prompt)
+    log_event(payload, phrase)
     out = {
         "hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit",
@@ -119,10 +126,10 @@ def report() -> None:
 
 
 def main() -> None:
-    if os.environ.get("CLAUDE_PLUGIN_OPTION_CONFUSION_WATCH", "").strip().lower() in OFF:
-        return
-    if "--report" in sys.argv[1:]:
+    if "--report" in sys.argv[1:]:  # counting past events works with the hook off too
         report()
+        return
+    if os.environ.get("CLAUDE_PLUGIN_OPTION_CONFUSION_WATCH", "").strip().lower() in OFF:
         return
     try:
         on_prompt()

@@ -66,6 +66,11 @@ done <<'EOF'
 This is hard to understand
 your answer is confusing
 what do you mean by that
+방금 설명 이해 못 했어
+이해 못했어
+이해가 안 됨
+이해 안됨
+그 설명이 좀 헷갈려
 EOF
 
 echo "C2 confusion_watch: other prompts stay silent (20+ inputs)"
@@ -98,6 +103,14 @@ the weather is confusing today? no, just check the build
 나중에 하자
 오늘은 여기까지
 이어서 진행해
+변수명이 헷갈리니까 바꿔 줘
+사용자가 헷갈리지 않게 안내 문구 넣어 줘
+사용자가 더 쉽게 쓸 수 있게 버튼 위치 바꿔 줘
+테스트를 더 쉽게 돌릴 스크립트 만들어 줘
+설명을 넣기 어려워서 주석만 달았어
+표현하기 어려운 케이스가 있어
+this is confusing for users, let's rename the button
+<task-notification><summary>이 설명 너무 어려워</summary></task-notification>
 EOF
 
 echo "C3 confusion_words adds phrases; the log lands in the plugin data folder; switch off is silent"
@@ -107,6 +120,11 @@ hook confusion_watch.py
 hook confusion_watch.py CLAUDE_PLUGIN_OPTION_CONFUSION_WORDS="꼬였어, 길어"
 context | grep -q '꼬였어' && ok "confusion_words phrase gets the note" || bad "confusion_words ignored: $OUT"
 [ -s "$W/data/confusion-watch.jsonl" ] && ok "event logged in CLAUDE_PLUGIN_DATA" || bad "no log in $W/data"
+prompt_in c3p "$EMPTY" "이 설명 너무 어려워 SECRET-TOKEN-456" >"$W/in"
+hook confusion_watch.py
+grep -q 'SECRET-TOKEN-456' "$W/data/confusion-watch.jsonl" && bad "prompt text logged" || ok "prompt text not logged"
+r="$(CLAUDE_PLUGIN_OPTION_CONFUSION_WATCH=false python3 "$H/confusion_watch.py" --report)"
+printf '%s' "$r" | grep -q '합계' && ok "--report works while the hook is off" || bad "--report empty when off: $r"
 prompt_in c3b "$EMPTY" "이 설명 너무 어려워" >"$W/in"
 for v in false 0 off no; do
   hook confusion_watch.py CLAUDE_PLUGIN_OPTION_CONFUSION_WATCH="$v"
@@ -169,6 +187,13 @@ explain the auth module
 리서치해 줘 결제 시스템
 화면 보여줘
 CI 로그 확인해줘
+create a small helper
+add a small fix
+add an author field to README
+add a screenshot to README
+add a specific check
+the system build failed
+<task-notification><summary>build system finished, 로그인 기능 만들어 줘</summary></task-notification>
 EOF
 
 echo "C6 cycle_suggest: once per session, never while a stealth run is running, and does not echo the prompt"
@@ -178,6 +203,10 @@ hook cycle_suggest.py
 case "$OUT" in *SECRET-TOKEN-123*) bad "prompt text echoed" ;; *) ok "prompt text not echoed" ;; esac
 hook cycle_suggest.py
 [ -z "$OUT" ] && ok "second build request in session c6 silent" || bad "suggested twice: $OUT"
+prompt_in "." "$EMPTY" "로그인 기능 만들어 줘" >"$W/in"
+hook cycle_suggest.py
+[ ! -f "$W/data/sos-cycle-suggest" ] && ok "session id '.' does not turn the marker folder into a file" \
+  || bad "marker folder became a file"
 R="$(mk_repo)"
 mkdir -p "$R/.git/sos/stealth/main"
 printf '{"status":"running"}' >"$R/.git/sos/stealth/main/state.json"
@@ -227,10 +256,32 @@ gh pr merge 12 --rebase --auto
 command gh pr merge 12 --squash
 cd sub && gh pr merge 12 --squash
 gh pr merge 7 -s
+env GH_PROMPT_DISABLED=1 gh pr merge 12 --squash
+/usr/bin/gh pr merge 12 --squash
+if true; then gh pr merge 12 --squash; fi
 EOF
 post_in "$R" "gh pr merge 34 --squash" >"$W/in"
 hook merge_docs.py
 context | grep -q '34' && ok "names the PR number" || bad "PR number missing: $OUT"
+post_in "$R" "gh pr merge --squash --body 12345" >"$W/in"
+hook merge_docs.py
+c="$(context)"
+[ -n "$c" ] && ! printf '%s' "$c" | grep -q '12345' && ok "an option value is not taken as the PR number" || bad "wrong PR number: $c"
+# multi-line commands the line reader cannot see as data: heredoc body, apostrophe in a comment, '\'' escape
+for cmd in $'cat <<\'EOF\' > notes.md\n머지 방법:\ngh pr merge 12 --squash\nEOF' \
+           $'# don\'t run this\necho \'\ngh pr merge 12 --squash\n\'' \
+           $'echo \'don\'\\\'\'t\'; echo \'\ngh pr merge 12 --squash\''; do
+  post_in "$R" "$cmd" >"$W/in"
+  hook merge_docs.py
+  [ -z "$OUT" ] && ok "text, not a run: ${cmd%%$'\n'*}" || bad "spoke for text: ${cmd%%$'\n'*} ($OUT)"
+done
+# a merge that failed: the tool response says so
+for resp in '{"is_error":true}' '{"exit_code":1}' '{"exitCode":1}' '{"returncode":1}'; do
+  jq -nc --arg c "$R" --argjson r "$resp" '{hook_event_name:"PostToolUse", cwd:$c, tool_name:"Bash",
+    tool_input:{command:"gh pr merge 12 --squash"}, tool_response:$r}' >"$W/in"
+  hook merge_docs.py
+  [ -z "$OUT" ] && ok "failed merge $resp: silent" || bad "spoke after failed merge $resp: $OUT"
+done
 post_in "$R/sub/dir" "gh pr merge 34 --squash" >"$W/in"
 hook merge_docs.py
 [ -n "$OUT" ] && ok "works from a subfolder of the repo" || bad "silent in subfolder"

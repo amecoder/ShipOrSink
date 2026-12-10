@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Any
 
 OFF = {"false", "0", "no", "off"}
-SAFE_ID = re.compile(r"[^A-Za-z0-9_.-]")
+NOTIFICATION = "<task-notification>"  # a background task's report, not something the user wrote
+SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")  # no "." either: "." or ".." would name a folder
 
 EXCLUDE = [
     r"오타|타이포|typo",
@@ -32,7 +33,7 @@ EXCLUDE = [
     r"커밋|푸시|머지|commit|push|merge|pr 만들|배포",
     r"문서로|문서화|정리해|리서치|조사해|요약",
     r"변수명|이름만|한 줄|한줄|only this line|rename",
-    r"왜 나는지|원인|디버그|debug|고장|안 돼|안돼",
+    r"왜 나는지|원인|디버그|debug|고장|안 돼|안돼|\b(fail(ed|s|ing)?|broken|error|bug|fix)\b",
     r"비교|분석|검토|평가|장단점|트레이드오프|trade-?off",  # talking about a tool is not using it
     r"차이(가|는|점)?|어느 ?쪽|어떤 ?게|무엇이 (더|좋)|\bvs\b|대비해",
 ]
@@ -46,14 +47,14 @@ BUILD_VERB = [
     r"\bimplement\b|\bbuild\b|\badd (a|an|new)\b|\bcreate\b",
 ]
 SCALE = [
-    r"기능|feature",
-    r"api|엔드포인트|endpoint",
-    r"화면|페이지|컴포넌트|component|screen",
-    r"시스템|모듈|서비스|아키텍처|system|module",
-    r"플로우|flow|파이프라인|pipeline",
-    r"전체|전부|모두|whole|entire|all\b",
-    r"설계|design|스펙|spec",
-    r"인증|결제|알림|로그인|권한|auth|payment|notification",
+    r"기능|\bfeatures?\b",
+    r"\bapis?\b|엔드포인트|\bendpoints?\b",
+    r"화면|페이지|컴포넌트|\bcomponents?\b|\bscreens?\b",
+    r"시스템|모듈|서비스|아키텍처|\bsystems?\b|\bmodules?\b",
+    r"플로우|\bflows?\b|파이프라인|\bpipelines?\b",
+    r"전체|전부|모두|\bwhole\b|\bentire\b|\ball\b",
+    r"설계|\bdesign\b|스펙|\bspecs?\b",
+    r"인증|결제|알림|로그인|권한|\bauth(entication|orization)?\b|\bpayments?\b|\bnotifications?\b",
     r",.*,",  # three or more items listed
     r"리팩터|리팩토링|refactor|마이그레이션|migrat",  # these two are a scale signal by themselves
 ]
@@ -115,7 +116,9 @@ def suggestion(payload: dict[str, Any]) -> str | None:
     if payload.get("hook_event_name") != "UserPromptSubmit":
         return None
     prompt = payload.get("prompt")
-    if not isinstance(prompt, str) or not prompt.strip() or not wants_cycle(prompt):
+    if not isinstance(prompt, str) or not prompt.strip() or prompt.lstrip().startswith(NOTIFICATION):
+        return None
+    if not wants_cycle(prompt):
         return None
     cwd = payload.get("cwd")
     if isinstance(cwd, str) and stealth_running(cwd):

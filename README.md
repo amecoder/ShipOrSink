@@ -206,7 +206,7 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.6.0/scripts/sos
 | 설정 | 값 | 하는 일 |
 |---|---|---|
 | `decision_shape` | `true`/`false` (기본 `true`) | 정할 것 묶음 모양 검사 |
-| `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고 `python3 hooks/confusion_watch.py --report` 로 주별로 센다 |
+| `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고(잡힌 말만 남기고 글 원문은 남기지 않는다) `python3 hooks/confusion_watch.py --report` 로 주별로 센다 |
 | `confusion_words` | 쉼표로 나눈 말 (기본 빈 값) | 어렵다는 말 감지에 더할 말 |
 | `cycle_suggest` | `true`/`false` (기본 `true`) | 구현하는 말과 규모가 보이는 말이 함께 있는 글에 `/sos:cycle` 을 권한다. 세션에 한 번, 스텔스 중에는 내지 않는다 |
 | `merge_docs_reminder` | `true`/`false` (기본 `true`) | `gh pr merge` 직후 저장소 루트에 `HANDOFF.md`·`CHANGELOG.md` 가 있으면 갱신하라고 알린다 |
