@@ -31,10 +31,11 @@ GIT_READ = frozenset(
 GIT_TAG_LIST = frozenset(
     {"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
 )
-# Display options, with or without =value. A %(signature...) atom in --format and the signature sort key check
-# the signature, which runs gpg.program like -v, so tag_lists refuses them.
+# Display options, with or without =value. A signature atom in --format (%(signature), %(*signature:signer))
+# or sort key (signature, -*signature) checks the signature, which runs gpg.program like -v. tag_lists refuses
+# any value that names "signature" at all, %(contents:signature) included: that only keeps the turn locked.
 GIT_TAG_DISPLAY = frozenset({"--sort", "--format", "--column", "--no-column", "--color", "--no-color"})
-SIGNATURE = re.compile(r"%\(\s*signature|^-?(?:version:|v:)?signature", re.I)
+SIGNATURE = re.compile(r"signature", re.I)
 GIT_TAG_SHORT = re.compile(r"-[lin0-9]+")  # -l, -n5, -i (ignore case) and clusters of them
 # git grep -O/--open-files-in-pager runs a program on the matching files.
 GIT_GREP_PAGER = "--open-files-in-pager"
