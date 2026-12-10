@@ -2,12 +2,14 @@
 """danger.py — four kinds of dangerous shell command, judged on tokens (stdlib only).
 
 Called by hooklib.py analyze-guard (the standard guard, in repos where sos:setup ran) and by the sos
-plugin hook danger_guard.py (every repo). It only reads the command; nothing here runs it.
+plugin hook danger_guard.py (every repo). It reads the command and runs none of it. The one thing
+it runs itself is `gh pr view` (danger_gh.py), to learn the branch `gh pr merge -d` would delete.
 
   remote_exec         run code fetched from the network: curl|sh, bash <(curl), sh -c "$(curl)",
                       or download a file and run it in the same command
   protected_branch    delete main/master/dev/develop/staging/production, or a branch whose name the
-                      command hides (variable, glob, substitution, xargs, --prune, --mirror)
+                      command hides (variable, glob, substitution, xargs, --prune, --mirror); for
+                      gh pr merge/close --delete-branch, a head branch it cannot look up
   protected_rm        recursive delete of a system folder, the home folder, a credential folder or a
                       Claude config folder (the folders themselves; most things below them stay open)
   self_approve_label  attach the ai-ready label, which only a person may attach
@@ -16,7 +18,9 @@ analyze(command, cwd, home) returns [(kind, reason)]. decide(found, permission_m
 "deny", "ask" (remote exec while a person watches: default or plan mode) or "".
 
 Limits, accepted: names built at run time (`${EMPTY}:main`, `$'\\072main'`), aliases saved in
-~/.gitconfig, deletes done inside another program (`perl -e 'system(...)'`), `git update-ref -d`.
+~/.gitconfig, deletes done inside another program (`perl -e 'system(...)'`), `git update-ref -d`,
+commands run on another machine (`ssh host <<EOF … EOF`), a script written to a file and then run
+(`printf 'rm -rf ~' > x.sh; sh x.sh`), and a heredoc after arithmetic (`(( n++ )) <<EOF`).
 Branch protection on the server is the real guarantee for branches.
 
 What it is for: the commands an agent types by mistake, not an attacker who hides one on purpose.
@@ -33,20 +37,29 @@ import os
 import posixpath
 import re
 import sys
-from urllib.parse import unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from danger_read import (  # noqa: E402
     SHELLS,
     SOURCE,
     code_arg,
+    glued_redirect,
     fetch_outputs,
     lift,
     plain,
     reads_stdin,
+    shell_reads_stdin,
     run_files,
     shell_text,
     split_shell,
+)
+from danger_gh import (  # noqa: E402
+    api_effects,
+    delete_head,
+    deletes_branch,
+    gh_env,
+    gh_split,
+    labels_attach,
 )
 from danger_paths import (  # noqa: E402
     braces,
@@ -59,7 +72,6 @@ from danger_paths import (  # noqa: E402
 )
 from hooklib import (  # noqa: E402
     basename_cmd,
-    input_files_text,
     tokens_of,
 )
 
@@ -73,8 +85,6 @@ LANG_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby|deno|bun|php)$")
 FETCHERS = frozenset({"curl", "wget"})
 
 PROTECTED_BRANCHES = frozenset("main master dev develop staging production".split())
-GUARDED_LABELS = frozenset({"ai-ready"})
-GUARDED_LABEL_RE = re.compile(r"(?<![\w-])ai-ready(?![\w-])", re.IGNORECASE)
 
 GIT_ARG_OPTS = frozenset(
     "-C -c --git-dir --work-tree --namespace --exec-path --config-env --attr-source --super-prefix".split()
@@ -86,10 +96,6 @@ XARGS_ARG_OPTS = frozenset(
         " --max-chars --replace --eof"
     ).split()
 )
-GH_FIELD_FLAGS = frozenset("-f -F --field --raw-field --input".split())
-GH_FIELD_PREFIXES = ("--field=", "--raw-field=", "--input=", "-f", "-F")
-# gh api paths that change an issue's labels: the labels endpoint, or PATCH of the issue/PR itself
-LABEL_PATH_RE = re.compile(r"(^|/)(labels(/|$|\?)|(issues|pulls)/\d+/?($|\?))")
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
@@ -104,6 +110,7 @@ WHY_REMOTE = "runs code fetched from the network (curl/wget into a shell or inte
 WHY_BRANCH = "deleting the protected branch %s — a person deletes it"
 WHY_HIDDEN = "cannot tell which branch '%s' names (variable, glob or substitution) — write the branch name out"
 WHY_ALIAS = "git alias '%s' takes its command from a variable the hook cannot read — write the command out"
+WHY_XARGS_PR = "xargs hands gh pr %s --delete-branch a PR the hook cannot look up — write the PR number out"
 WHY_LABEL = "attaching the ai-ready label approves work for an autonomous run — only a person attaches it"
 
 
@@ -120,6 +127,8 @@ class _Ctx:
         self.fetched = False
         self.fetched_files: set[str] = set()
         self.all_tokens: list[str] = []
+        # GH_REPO/GH_HOST exported earlier, or set on the current command
+        self.gh_exported = self.gh_seg = False
         self.pipe: list[list[str]] = []  # commands earlier in the current pipeline
         # redirections of the current segment
         self.redirs: list[tuple[str, str]] = []
@@ -137,6 +146,7 @@ class _Ctx:
         sub.git_vars = dict(self.git_vars)
         sub.git_env = dict(self.git_env)
         sub.fetched = self.fetched
+        sub.gh_exported = self.gh_exported or self.gh_seg  # GH_REPO=x bash -c '…'
         # shared: a download inside counts outside too
         sub.fetched_files = self.fetched_files
         return sub
@@ -153,8 +163,11 @@ def _command(raw: list[str], ctx: _Ctx) -> list[str]:
     toks = plain(raw)
     if toks:
         m = VAR_RE.match(toks[0])
-        if m and (m.group(1) or m.group(2)) in ctx.git_vars:
+        var = (m.group(1) or m.group(2)) if m else ""
+        if var in ctx.git_vars:
             toks = ["git"] + toks[1:]
+        elif var == "SHELL":  # $SHELL -c CODE runs CODE in the user's shell
+            toks = ["sh"] + toks[1:]
     return toks
 
 
@@ -200,11 +213,13 @@ def _walk(text: str, ctx: _Ctx) -> None:
     for op, seg in split_shell(masked):
         opens, closes = _parens(seg)
         groups.extend([ctx.cwd] * opens)
-        raw = tokens_of(seg)
+        raw = _unglue(tokens_of(seg))
         if raw == ["__UNPARSEABLE__"]:
             # the shell may read it differently: judge it again with quotes ignored
             _walk_child(seg.replace('"', " ").replace("'", " "), ctx)
             raw = []
+        ctx.gh_seg, exported = gh_env(raw)
+        ctx.gh_exported = ctx.gh_exported or exported
         toks = _command(raw, ctx)
         piped = piped_fetch if op == "|" else False
         piped_fetch = piped
@@ -223,6 +238,28 @@ def _walk(text: str, ctx: _Ctx) -> None:
             toks = plain(toks[1:]) if toks[0].startswith("$") else []
         for _ in range(min(closes, len(groups))):
             ctx.cwd = groups.pop()
+
+
+def _unglue(raw: list[str]) -> list[str]:
+    """`sh>/tmp/log`, `sudo bash<<<'…'`, `then bash</tmp/i`: split the redirection off the command
+    word — the first word, or any word that names a shell or an interpreter."""
+    out: list[str] = []
+    first = True
+    for t in raw:
+        if first and ASSIGN_RE.match(
+            t
+        ):  # FMT="a<b" bash x.sh: the value is not a redirection
+            out.append(t)
+            continue
+        glued = glued_redirect(t)
+        name = basename_cmd(glued[0]) if glued else ""
+        runs = name in SHELLS or name in SOURCE or bool(LANG_RE.match(name))
+        if glued and (first or runs):
+            out += list(glued)
+        else:
+            out.append(t)
+        first = False
+    return out
 
 
 def _judge(toks: list[str], seg: str, ctx: _Ctx, piped: bool) -> bool:
@@ -349,6 +386,12 @@ def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
         code = code_arg(head, toks)
         if code:
             _walk_child(code, ctx)
+        elif shell_reads_stdin(
+            toks
+        ):  # bash <<< 'rm -rf ~': the here-string is the script
+            for kind, word in ctx.redirs:
+                if kind == "<<<":
+                    _walk_child(word, ctx)
 
 
 # ─── remote exec ──────────────────────────────────────────────────────────
@@ -390,6 +433,20 @@ def _check_remote(
         hits.append(_runs_fetched(head, toks, ctx))
         hits.append(
             runs_code and any(_is_fetched(t, ctx) for kind, t in redirs if kind == "<")
+        )
+        # curl -o i …; cat i | sh: the downloaded file reaches a shell on stdin
+        hits.append(
+            (
+                shell_reads_stdin(toks)
+                if head in SHELLS
+                else bool(LANG_RE.match(head)) and reads_stdin(toks)
+            )
+            and any(
+                _is_fetched(t, ctx)
+                for cmd in ctx.pipe
+                for t in cmd[1:]
+                if not t.startswith("-")
+            )
         )
     if any(hits):
         ctx.add(REMOTE, WHY_REMOTE)
@@ -644,10 +701,10 @@ def _xargs(toks: list[str], ctx: _Ctx) -> None:
     head = basename_cmd(inner[0])
     if head == "git":
         _git(inner, ctx, True)
-    elif head in ("gh", "eval") or head in SHELLS:
-        _dispatch(
-            head, inner, ctx
-        )  # xargs gh issue edit {} --add-label …, xargs sh -c …
+    elif head == "gh":
+        _gh(inner, ctx, True)  # xargs gh issue edit {} --add-label …
+    elif head == "eval" or head in SHELLS:
+        _dispatch(head, inner, ctx)  # xargs sh -c …
     elif head == "rm" and rm_flags(inner)[0]:
         # the targets arrive on stdin from earlier in the pipeline: judge the paths those commands name
         fed = _fed_words(ctx.redirs, ctx)
@@ -693,82 +750,32 @@ def _with_input(seg: str) -> list[str]:
 # ─── gh: branch refs and labels ───────────────────────────────────────────
 
 
-def _gh(toks: list[str], ctx: _Ctx) -> None:
-    k = 1
-    while k < len(toks) and toks[k].startswith("-"):
-        k += 2 if toks[k] in ("-R", "--repo") else 1
-    if k >= len(toks):
-        return
-    sub, rest = toks[k], toks[k + 1 :]
+def _gh(toks: list[str], ctx: _Ctx, from_xargs: bool = False) -> None:
+    sub, rest, repo = gh_split(toks)
     if sub == "api":
-        _gh_api(rest, ctx)
-    elif sub in ("issue", "pr") and rest:
-        _gh_labels(rest, ctx)
-
-
-def _gh_labels(rest: list[str], ctx: _Ctx) -> None:
-    if rest[0] in ("create", "new"):
-        keys: tuple[str, ...] = ("--label", "-l")
-    elif rest[0] == "edit":
-        keys = ("--add-label",)
-    else:
-        return
-    for j, t in enumerate(rest[1:], 1):
-        value = rest[j + 1] if t in keys and j + 1 < len(rest) else None
-        for key in keys:
-            if t.startswith(key + "="):
-                value = t.split("=", 1)[1]
-            elif key == "-l" and t.startswith("-l") and len(t) > 2:
-                value = t[2:].lstrip("=")  # -lai-ready
-        if value and any(x.strip().lower() in GUARDED_LABELS for x in value.split(",")):
+        attaches, refs = api_effects(rest, ctx.cwd or os.getcwd(), ctx.all_tokens)
+        if attaches:
             ctx.add(LABEL, WHY_LABEL)
-            return
-
-
-def _gh_api(rest: list[str], ctx: _Ctx) -> None:
-    method, fields, paths = "", False, []
-    k = 0
-    while k < len(rest):
-        t = rest[k]
-        if t in ("-X", "--method") and k + 1 < len(rest):
-            method = rest[k + 1]
-            k += 2
-            continue
-        if t.startswith("--method="):
-            method = t.split("=", 1)[1]
-        elif t.startswith("-X") and len(t) > 2:
-            method = t[2:].lstrip("=")
-        elif t in GH_FIELD_FLAGS or t.startswith(GH_FIELD_PREFIXES):
-            fields = True  # -f k=v, -fk=v, --field=k=v, --input file
-        elif not t.startswith("-"):
-            paths.append(t)
-        k += 1
-    method = (method or ("POST" if fields else "GET")).upper()
-    if method == "DELETE":
-        _gh_ref_delete(paths, ctx)
-        return  # deleting a label from an issue is not attaching it
-    if method == "GET" or not any(LABEL_PATH_RE.search(p) for p in paths):
-        return
-    texts = rest + input_files_text(rest, ctx.cwd or os.getcwd())
-    if any(t in ("-", "--input=-") for t in rest):
-        texts += (
-            ctx.all_tokens
-        )  # --input - : the body comes from earlier in the pipeline
-    if any(GUARDED_LABEL_RE.search(t) for t in texts):
+        for name in refs:  # gh api -X DELETE …/git/refs/heads/<name>
+            if _branch_hit(name, ctx):
+                return
+    elif sub in ("issue", "pr") and labels_attach(rest):
         ctx.add(LABEL, WHY_LABEL)
-
-
-def _gh_ref_delete(paths: list[str], ctx: _Ctx) -> bool:
-    for p in paths:
-        decoded = p
-        for _ in range(3):  # refs%2Fheads/main, he%61ds, double encoding
-            decoded = unquote(decoded)
-        if "refs/heads/" not in decoded:
-            continue
-        name = decoded.split("refs/heads/", 1)[1].split("?", 1)[0]
-        if _branch_hit(name, ctx):
-            return True
-    return False
+    if (
+        sub == "pr"
+        and rest
+        and rest[0] in ("merge", "close")
+        and deletes_branch(rest[1:])
+    ):
+        if from_xargs:
+            ctx.add(BRANCH, WHY_XARGS_PR % rest[0])
+            return
+        env = ctx.gh_exported or ctx.gh_seg
+        head, why = delete_head(rest[0], rest[1:], repo, ctx.cwd, env)
+        if why:
+            ctx.add(BRANCH, why)
+        elif head.lower() in PROTECTED_BRANCHES:
+            ctx.add(BRANCH, WHY_BRANCH % head.lower())
 
 
 if __name__ == "__main__":  # debugging aid: python3 danger.py '<command>' [cwd]

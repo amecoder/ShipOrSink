@@ -35,6 +35,8 @@ SHELLS = frozenset("sh bash zsh dash ksh fish".split())
 
 
 SOURCE = frozenset({"source", "."})
+# one binary holding many commands: the first argument is the command it runs
+MULTICALL = frozenset({"busybox", "toybox"})
 
 
 # `case` and `esac` as words: inside $( ) a case pattern's `)` does not close the substitution
@@ -303,8 +305,8 @@ def _group_before(
 
 def _consumer(text: str) -> str:
     toks = plain(tokens_of(text))
-    head = basename_cmd(toks[0]) if toks else ""
-    if head in SHELLS | SOURCE | {"eval"}:
+    head = basename_cmd(re.split(r"&?[<>]", toks[0], maxsplit=1)[0]) if toks else ""
+    if head in SHELLS | SOURCE | {"eval"} or re.match(r"^\$\{?SHELL\}?$", head):
         return "shell"
     if head != "xargs":
         return ""
@@ -396,6 +398,8 @@ def plain(raw: list[str]) -> list[str]:
         opt = toks[0]
         toks = toks[2:] if opt in LEFTOVER_ARG_OPTS else toks[1:]
         toks = strip_prefixes(toks)
+    if len(toks) > 1 and basename_cmd(toks[0]) in MULTICALL:
+        return plain(toks[1:])  # busybox rm -rf … runs rm
     return strip_redirections(toks)
 
 
@@ -567,6 +571,56 @@ def reads_stdin(toks: list[str]) -> bool:
     return True
 
 
+SHELL_VALUE_OPTS = frozenset("-o +o -O +O --rcfile --init-file".split())
+
+
+def shell_reads_stdin(toks: list[str]) -> bool:
+    """A shell runs stdin when it has no script file, or with -s (bash -s stable, bash -o pipefail)."""
+    k = 1
+    while k < len(toks):
+        t = toks[k]
+        if t in SHELL_VALUE_OPTS or t in (
+            "&>",
+            "&>>",
+        ):  # &> /tmp/log: skip its target too
+            k += 2
+            continue
+        if t == "-":
+            return True
+        if t == "--":
+            return k + 1 >= len(toks)
+        if re.match(r"^[-+][A-Za-z]+$", t):
+            if t[0] == "-" and "s" in t[1:]:
+                return True
+            if t[0] == "-" and "c" in t[1:]:
+                return False
+            if _takes_value(t):
+                k += 2  # -euo pipefail: the value follows the cluster
+                continue
+        elif not t.startswith(("-", "+", "&>")):  # &>log is a redirection
+            return False  # a script file: stdin is its data
+        k += 1
+    return True
+
+
+def glued_redirect(t: str) -> tuple[str, str] | None:
+    """('sh', '>/tmp/log') for `sh>/tmp/log`, ('sh', '&>log') for `sh&>log`; None when the word has
+    no redirection after a command name. Found by index, not a regex: a word may be megabytes long."""
+    cut = min((i for i in (t.find("<"), t.find(">")) if i > 0), default=-1)
+    if cut < 0:
+        return None
+    cut -= t[cut - 1] == "&"
+    word = t[:cut]
+    if not word or word.isdigit() or any(c in word for c in "&'\""):
+        return None
+    return word, t[cut:]
+
+
+def _takes_value(t: str) -> bool:
+    """A shell option cluster ending in -o/-O takes the next word: -euo pipefail, +eo x."""
+    return bool(re.match(r"^[-+][A-Za-z]*[oO][A-Za-z]*$", t))
+
+
 def code_arg(head: str, toks: list[str]) -> str | None:
     """The code string of `bash -c CODE`, `python3 -c CODE`, `node -e CODE`."""
     letter = "c" if head in SHELLS or head.startswith("python") else "e"
@@ -586,7 +640,7 @@ def code_arg(head: str, toks: list[str]) -> str | None:
         if re.match(r"^[-+][A-Za-z]+$", t):  # +e turns an option off: bash +e -c CODE
             if t[0] == "-" and letter in t[1:]:
                 return toks[k + 1] if k + 1 < len(toks) else None
-            k += 1
+            k += 2 if head in SHELLS and _takes_value(t) else 1  # bash -euo pipefail -c
             continue
         return None
     return None
@@ -616,7 +670,7 @@ def run_files(toks: list[str]) -> list[str]:
             files.append(t.split("=", 1)[1])  # --require=./x.js
         elif not shell and t.startswith("-r") and len(t) > 2:
             files.append(t[2:])  # ruby -r./x.rb, node -r./x.js
-        k += 2 if t in SCRIPT_ARG_OPTS else 1
+        k += 2 if t in SCRIPT_ARG_OPTS or (shell and _takes_value(t)) else 1
     if k < len(toks) and toks[k] == "--":
         k += 1
     return files + toks[k : k + 1]
