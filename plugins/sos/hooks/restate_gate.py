@@ -97,9 +97,11 @@ EMPHASIS = re.compile(r"[*_]")
 LIST_ITEM = re.compile(r"^(?:\s*$|\s+\S|\s*(?:\d+[.)]|[-*•])\s)")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 # ㅇㅇ, dmd (응) and tmddls (승인) are the same words typed with the keyboard left in the other layout.
+# "~자" words are a fixed list, not any word ending in 하자: "중지하자", "생략하자", "롤백하자" or a negation
+# written as one word ("진행안하자") are other instructions. One that is missing only keeps the turn locked.
 APPROVAL = re.compile(
-    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자"
-    r"|ㅇㅇ+|dmd|tmddls|굿)"
+    r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로"
+    r"|하자|시작하자|만들자|가자|ㅇㅇ+|dmd|tmddls|굿)"
 )
 NEGATION = re.compile(
     r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
@@ -129,9 +131,11 @@ OPTION_LABELS = frozenset({"확인", "질문", "정할", "것"})
 SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both ways
 GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word or a GO_LEADS word
 GO_LEADS = frozenset({"이어서", "계속", "이대로"})
-# The only words a GO_LEADS word joins: "\S*하자" in APPROVAL would also let "진행중단하자" through
-GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자")
-BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자"
+# The only words a GO_LEADS word joins: "이대로 가자", "계속 하자", "이어서 만들자", "이어서 진행해"
+GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자|하자|시작하자|가자|만들자")
+BUILTIN_WORDS = (
+    "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자"
+)
 
 READ_TOOLS = frozenset(
     {
