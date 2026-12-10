@@ -441,6 +441,24 @@ manifest_set() {
     mv "$tmp" "$m"
 }
 
+# manifest_drop <rel>... — forget rows (no-op in dry-run or when none of them is recorded)
+manifest_drop() {
+    [[ "$DRY_RUN" == true ]] && return 0
+    local m tmp rel found=false
+    m="$(manifest_path)"
+    [[ -f "$m" ]] || return 0
+    for rel in "$@"; do
+        [[ -n "$(manifest_get "$rel")" ]] && found=true
+    done
+    [[ "$found" == true ]] || return 0
+    tmp="$m.tmp.$$"
+    # names go through the environment: awk -v would expand backslashes and newlines in -v values are not POSIX
+    MANIFEST_DROP="$(printf '%s\n' "$@")" awk -F'\t' \
+        'BEGIN{n=split(ENVIRON["MANIFEST_DROP"],a,"\n"); for(i=1;i<=n;i++) if (a[i]!="") d[a[i]]=1} /^#/ || !($1 in d)' \
+        "$m" > "$tmp"
+    mv "$tmp" "$m"
+}
+
 # render_source <spec> <출력파일> — 원본(과 변형)을 출력파일로 만든다
 render_source() {
     local spec="$1" out="$2" path variant=""
@@ -1607,8 +1625,10 @@ apply_gitignore() {
 # --check must not report them as outdated. slim has no AGENTS.md, so its CLAUDE.md is a project outline;
 # other levels start from the CLAUDE.md template. The level run of the templates component skips claude-md and
 # handoff so it neither tracks nor offers to overwrite them; --pick claude-md,handoff still copies them on request.
+# Older sos versions tracked both files; their manifest rows are dropped here so --check stops reporting them.
 apply_project_start() {
     local level="$1" name src dir
+    manifest_drop CLAUDE.md HANDOFF.md
     for name in CLAUDE.md HANDOFF.md; do
         case "$name" in
             CLAUDE.md) src="CLAUDE_MD_TEMPLATE.md"
@@ -1721,7 +1741,8 @@ if [[ -n "$ONLY" ]]; then
         hooks)     apply_hooks ;;
         skills)    apply_skills ;;
         settings)  apply_settings ;;
-        templates) apply_templates "${LEVEL:-standard}" "$PICK" ;;
+        templates) [[ -z "$PICK" ]] && apply_project_start "${LEVEL:-standard}"
+                   apply_templates "${LEVEL:-standard}" "$PICK" ;;
         security)  apply_security_templates "${LEVEL:-standard}" "$PICK" ;;
         github)    apply_github_templates "${LEVEL:-standard}" "$PICK" ;;
         guides)    apply_guides "${LEVEL:-standard}" "$PICK" ;;
