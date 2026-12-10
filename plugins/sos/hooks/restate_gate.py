@@ -132,7 +132,7 @@ SPACED_WORD = re.compile(r"추천\s+대로")  # "추천 대로" is written both 
 GO = "진행"  # approves only as the whole line, or as the last word right after a "~대로" word or a GO_LEADS word
 GO_LEADS = frozenset({"이어서", "계속", "이대로"})
 # The only words a GO_LEADS word joins: "이대로 가자", "계속 하자", "이어서 만들자", "이어서 진행해"
-GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자|하자|가자|만들자")
+GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자|하자|시작하자|가자|만들자")
 BUILTIN_WORDS = (
     "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자"
 )
