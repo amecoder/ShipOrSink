@@ -1177,7 +1177,7 @@ apply_templates() {
             copy_template_item "code-review"
             copy_template_item "adr"
             copy_template_item "agents"
-            copy_template_item "claude-md"
+            # claude-md and handoff: apply_project_start makes them once, untracked (only --pick copies them)
             copy_template_item "gemini-md"
             copy_template_item "gemini-settings"
             copy_template_item "contributing"
@@ -1190,7 +1190,6 @@ apply_templates() {
             copy_template_item "project-memory"
             copy_template_item "refactoring-plan"
             copy_template_item "ai-review"
-            copy_template_item "handoff"
             copy_template_item "codex-progress"
             copy_template_item "subagent-spec"
             copy_template_item "adversarial-review"
@@ -1606,7 +1605,8 @@ apply_gitignore() {
 # sos:setup step 0: CLAUDE.md, HANDOFF.md and docs/adr·docs/features are made only when missing and never
 # overwritten. They are not tracked in the manifest: they belong to the project from the first edit, so
 # --check must not report them as outdated. slim has no AGENTS.md, so its CLAUDE.md is a project outline;
-# other levels start from the CLAUDE.md template that the templates component installs anyway.
+# other levels start from the CLAUDE.md template. The level run of the templates component skips claude-md and
+# handoff so it neither tracks nor offers to overwrite them; --pick claude-md,handoff still copies them on request.
 apply_project_start() {
     local level="$1" name src dir
     for name in CLAUDE.md HANDOFF.md; do
@@ -1615,7 +1615,7 @@ apply_project_start() {
                        [[ "$level" == "slim" ]] && src="PROJECT_CLAUDE_MD_TEMPLATE.md" ;;
             HANDOFF.md) src="HANDOFF_TEMPLATE.md" ;;
         esac
-        if [[ -e "$TARGET_DIR/$name" ]]; then
+        if [[ -e "$TARGET_DIR/$name" || -L "$TARGET_DIR/$name" ]]; then
             info "유지 (이미 있음): $name"
         elif [[ "$DRY_RUN" == true ]]; then
             info "[dry-run] 생성: $name"
@@ -1625,7 +1625,7 @@ apply_project_start() {
         fi
     done
     for dir in docs/adr docs/features; do
-        [[ -e "$TARGET_DIR/$dir" ]] && continue
+        [[ -e "$TARGET_DIR/$dir" || -L "$TARGET_DIR/$dir" ]] && continue
         if [[ "$DRY_RUN" == true ]]; then
             info "[dry-run] 생성: $dir/"
         else

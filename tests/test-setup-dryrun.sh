@@ -44,15 +44,22 @@ for level in slim standard; do
   out="$(bash "$APPLY" --dry-run --yes --level "$level" --lang python --target "$E" </dev/null 2>&1)"
   printf '%s' "$out" | grep -q '생성: CLAUDE.md' && printf '%s' "$out" | grep -q '생성: HANDOFF.md' \
     && ok "$level dry-run lists CLAUDE.md and HANDOFF.md" || bad "$level dry-run does not list them"
+  [ "$(printf '%s' "$out" | grep -c '생성: CLAUDE.md')" = 1 ] && ok "$level dry-run lists CLAUDE.md once" \
+    || bad "$level dry-run lists CLAUDE.md more than once"
   bash "$APPLY" --yes --level "$level" --lang python --target "$E" </dev/null >/dev/null 2>&1
   [ -s "$E/CLAUDE.md" ] && [ -s "$E/HANDOFF.md" ] && ok "$level empty repo: both files made" || bad "$level empty repo: missing files"
   [ -d "$E/docs/adr" ] && [ -d "$E/docs/features" ] && ok "$level empty repo: docs/adr and docs/features made" || bad "$level: docs folders missing"
   if [ "$level" = slim ]; then
     grep -q '@AGENTS.md' "$E/CLAUDE.md" && bad "slim CLAUDE.md imports AGENTS.md it does not install" || ok "slim CLAUDE.md has no AGENTS.md import"
   fi
+  grep -qE '^(CLAUDE|HANDOFF)\.md' "$E/.dev-standards.manifest" && bad "$level: start files tracked in the manifest" \
+    || ok "$level: start files not in the manifest"
   printf '\n- project note\n' >>"$E/CLAUDE.md"
-  bash "$APPLY" --check --target "$E" </dev/null >/dev/null 2>&1
-  expect "$level --check exit 0 after editing CLAUDE.md" 0 "$?"
+  rm "$E/HANDOFF.md"
+  out="$(bash "$APPLY" --check --target "$E" </dev/null 2>&1)"
+  expect "$level --check exit 0 after editing CLAUDE.md and removing HANDOFF.md" 0 "$?"
+  printf '%s' "$out" | grep -qE '(MODIFIED|MISSING|OUTDATED).*(CLAUDE|HANDOFF)' && bad "$level --check reports start files: $out" \
+    || ok "$level --check says nothing about the start files"
   rm -rf "$E"
 
   K="$(mk_repo)"
@@ -61,9 +68,19 @@ for level in slim standard; do
   sum_before="$(cat "$K/CLAUDE.md" "$K/HANDOFF.md" | shasum)"
   out="$(bash "$APPLY" --dry-run --yes --level "$level" --lang python --target "$K" </dev/null 2>&1)"
   printf '%s' "$out" | grep -q '유지 (이미 있음): CLAUDE.md' && ok "$level dry-run says CLAUDE.md is kept" || bad "$level dry-run: no keep line"
-  bash "$APPLY" --yes --level "$level" --lang python --target "$K" </dev/null >/dev/null 2>&1
+  printf '%s' "$out" | grep -q '업데이트: CLAUDE.md' && bad "$level dry-run also says it updates CLAUDE.md" \
+    || ok "$level dry-run does not also update CLAUDE.md"
+  # interactive run without --yes: no overwrite question may come (answer y to anything)
+  yes y 2>/dev/null | bash "$APPLY" --level "$level" --lang python --target "$K" >/dev/null 2>&1
   [ "$(cat "$K/CLAUDE.md" "$K/HANDOFF.md" | shasum)" = "$sum_before" ] \
     && ok "$level existing repo: both files byte for byte" || bad "$level existing repo: files changed"
   rm -rf "$K"
 done
+
+echo "S6 a dangling symlink named CLAUDE.md is left alone"
+L="$(mk_repo)"
+ln -s missing-target.md "$L/CLAUDE.md"
+bash "$APPLY" --yes --level slim --lang python --target "$L" </dev/null >/dev/null 2>&1
+[ -L "$L/CLAUDE.md" ] && [ ! -e "$L/missing-target.md" ] && ok "symlink kept, target not created" || bad "symlink followed or replaced"
+rm -rf "$L"
 summary

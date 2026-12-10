@@ -12,7 +12,7 @@ description: >-
 
 ## 1. 개발 흐름이면 지금 단계부터
 
-기능을 만들거나 고치는 일이면 지금 어느 단계인지 짚는다. 프로젝트에 `docs/features/*/STATE.md` 가 있거나 quick 모드의 `.git/sos/done/<브랜치>/STATE.md` 가 있으면 읽어서 멈춘 단계를 알려 준다.
+기능을 만들거나 고치는 일이면 지금 어느 단계인지 짚는다. 프로젝트에 `docs/features/*/STATE.md` 가 있거나 quick 모드의 `$(git rev-parse --absolute-git-dir)/sos/done/<브랜치>/STATE.md`(브랜치 이름의 `/` 는 `%2F`)가 있으면 읽어서 멈춘 단계를 알려 준다.
 
 | 지금 상황 | 추천 |
 |---|---|
