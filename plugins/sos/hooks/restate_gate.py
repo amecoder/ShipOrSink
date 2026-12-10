@@ -62,7 +62,8 @@ from restate_shell import (  # noqa: E402
     loops_closed,
     sed_reads,
     short_flag,
-    sort_reads,
+    CHECKED,
+    checked_reads,
     search_reads,
     split_command,
     xargs_command,
@@ -584,8 +585,8 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         return True
     if cmd in ("rg", "fd", "uniq"):
         return search_reads(cmd, args)
-    if cmd == "sort":
-        return sort_reads(args)
+    if cmd in CHECKED:
+        return checked_reads(cmd, args)
     if cmd == "date":
         return date_reads(args)
     if cmd == "sed":

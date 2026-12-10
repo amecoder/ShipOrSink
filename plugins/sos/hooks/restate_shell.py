@@ -23,8 +23,20 @@ GIT_READ = frozenset(
         "ls-tree",
         "rev-parse",
         "range-diff",
+        "merge-base",
     }
 )
+# git tag lists only with these options; with none of them a bare word creates a tag. -v/--verify runs
+# gpg.program, -a/-s/-d/-f/-m and friends write, so anything not listed here is refused.
+GIT_TAG_LIST = frozenset(
+    {"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
+)
+# Display options, with or without =value. A signature atom in --format (%(signature), %(*signature:signer))
+# or sort key (signature, -*signature) checks the signature, which runs gpg.program like -v. tag_lists refuses
+# any value that names "signature" at all, %(contents:signature) included: that only keeps the turn locked.
+GIT_TAG_DISPLAY = frozenset({"--sort", "--format", "--column", "--no-column", "--color", "--no-color"})
+SIGNATURE = re.compile(r"signature", re.I)
+GIT_TAG_SHORT = re.compile(r"-[lin0-9]+")  # -l, -n5, -i (ignore case) and clusters of them
 # git grep -O/--open-files-in-pager runs a program on the matching files.
 GIT_GREP_PAGER = "--open-files-in-pager"
 # git reflog subcommands that only show; git keeps adding writing ones (drop 2.49, write 2.50).
@@ -481,6 +493,8 @@ def git_reads(args: list[str]) -> bool:
     if sub in GIT_LIST_ONLY:
         reads = ("list", "show") if sub == "stash" else ("list",)
         return bool(opts) and opts[0] in reads
+    if sub == "tag":
+        return tag_lists(opts)
     if sub == "cat-file":
         return (
             all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
@@ -494,6 +508,30 @@ def git_reads(args: list[str]) -> bool:
     if sub == "reflog":
         return reflog_reads(opts)
     return sub in GIT_READ
+
+
+def tag_lists(opts: list[str]) -> bool:
+    """git tag that only lists: no options, or only listing options. A plain word is a pattern (with -l or
+    --list), the value of --contains and friends, or else the name of a tag to create."""
+    flags = [o for o in opts if o.startswith("-")]
+    # --format/--sort only glued to their value ("--format X" hides X among the patterns)
+    if any(
+        o in ("--format", "--sort")
+        or (o.split("=", 1)[0] in ("--format", "--sort") and SIGNATURE.search(o.split("=", 1)[1]))
+        for o in flags
+    ):
+        return False
+    known = all(
+        o.split("=", 1)[0] in GIT_TAG_LIST | GIT_TAG_DISPLAY or GIT_TAG_SHORT.fullmatch(o)
+        for o in flags
+    )
+    lists = any(
+        o in GIT_TAG_LIST
+        or o.split("=", 1)[0] in GIT_TAG_LIST
+        or (GIT_TAG_SHORT.fullmatch(o) and ("l" in o or "n" in o))
+        for o in flags
+    )
+    return known and (lists or len(flags) == len(opts))
 
 
 def reflog_reads(opts: list[str]) -> bool:
@@ -587,8 +625,20 @@ def gh_auth_status_reads(args: list[str]) -> bool:
     return operands(args, GH_AUTH_STATUS) == []
 
 
-def sort_reads(args: list[str]) -> bool:
-    return operands(args, SORT) is not None
+# base64, GNU and BSD: decode, wrap and ignore options only. BSD -o/--output writes a file, so it is left out
+# with every other option. BSD -i takes an input file, GNU -i is a flag: as a value letter both stay read-only.
+BASE64 = OptSpec(
+    flags="dD",
+    values="wbi",
+    long_flags=frozenset({"--decode", "--ignore-garbage"}),
+    long_values=frozenset({"--wrap", "--break", "--input"}),
+)
+CHECKED = {"sort": SORT, "base64": BASE64}
+
+
+def checked_reads(cmd: str, args: list[str]) -> bool:
+    """A command whose every option is listed in its OptSpec (sort, base64)."""
+    return operands(args, CHECKED[cmd]) is not None
 
 
 def date_reads(args: list[str]) -> bool:

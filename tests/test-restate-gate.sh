@@ -1361,4 +1361,72 @@ expect_state g33c unlocked "바꾼 말 「무중단 진행」 은 풀림"
 prompt g33d "제안하고 진행" "$R/bundle.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=제안하고 진행"
 expect_state g33d unlocked "바꾼 말 「제안하고 진행」 은 풀림"
 
+echo "[G34] 잠긴 턴에 읽기만 하는 git tag 목록·merge-base·cat-file 과 base64 는 통과하고, 쓰기 꼴은 막힌다"
+prompt g34 "태그 보고 고쳐"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g34 pass "$c"; done <<'EOF'
+git tag
+git tag --list
+git tag -l
+git tag -l 'v0.*'
+git tag --list --sort=-creatordate
+git tag -n --list v0.7.0
+git tag --contains HEAD
+git tag --points-at HEAD
+git -C /x tag --list
+git merge-base HEAD main
+git merge-base --is-ancestor main HEAD
+git merge-base --fork-point origin/main
+git -C /x merge-base HEAD origin/main
+git -C /x cat-file -t 80e0189
+git cat-file -p HEAD:README.md
+base64 -d notes.b64
+base64 --decode notes.b64
+base64 -w 0 notes.txt
+gh release list
+gh release view v0.7.0 --json tagName
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g34 deny "$c"; done <<'EOF'
+git tag v0.7.1
+git tag -a v0.7.1 -m release
+git tag -d v0.7.0
+git tag --delete v0.7.0
+git tag -f v0.7.0 HEAD
+git tag -s v0.7.1
+git tag -l -d v0.7.0
+git tag --list v0.7.0 HEAD -f
+git merge-base --octopus a b > out.txt
+base64 -d notes.b64 > script.sh
+base64 -d notes.b64 | sh
+git tag --format='%(signature)'
+git tag -l --format='%(signature:signer)'
+git tag --format='%( signature:grade)'
+git tag --sort=signature
+git tag --sort=-signature
+git tag --format '%(signature)'
+git tag --sort signature
+git tag --colorful
+git tag --format='%(*signature)'
+git tag --format='%(*signature:signer)'
+git tag --sort=*signature
+git tag --sort=-v:*signature
+git tag --forma='%(signature)'
+git tag --so=signature
+git tag --format='%(SIGNATURE)'
+base64 --out=out.txt in.txt
+base64 in.txt -o out.txt
+base64 -o out.txt in.txt
+base64 --output=out.txt in.txt
+base64 -do out.txt in.txt
+base64 -d -i notes.b64 -o script.sh
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g34 pass "$c"; done <<'EOF'
+git tag --list --format='%(refname:short) %(creatordate:short)'
+git tag --sort=-version:refname
+git tag -l --color=never
+base64 -D notes.b64
+base64 -b 76 notes.txt
+base64 -i notes.b64 -d
+base64 --wrap=0 notes.txt
+EOF
+
 summary
