@@ -26,7 +26,7 @@ import sys
 from urllib.parse import unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hooklib import input_files_text  # noqa: E402
+from hooklib import basename_cmd, input_files_text  # noqa: E402
 
 GUARDED_LABELS = frozenset({"ai-ready"})
 GUARDED_LABEL_RE = re.compile(r"(?<![\w-])ai-ready(?![\w-])", re.IGNORECASE)
@@ -46,7 +46,6 @@ VALUE_OPTS = frozenset(
 SHORT_VALUE = frozenset("bFtAcR")  # -cduplicate: what follows c is the comment
 HIDDEN_RE = re.compile(r"[$`]")
 GH_ENV = frozenset({"GH_REPO", "GH_HOST"})
-ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 WHY_UNKNOWN = (
     "gh pr %s --delete-branch deletes a branch the hook could not look up (%s) — "
@@ -213,13 +212,9 @@ def _deleted_refs(paths: list[str]) -> list[str]:
 
 
 def gh_env(raw: list[str]) -> tuple[bool, bool]:
-    """(GH_REPO/GH_HOST set for this command, exported for later ones). Only the assignments in
-    front of the command, or after env/export, count: `-t "GH_REPO=x"` is a subject."""
-    start = 1 if raw and raw[0] in ("env", "export") else 0
-    names = []
-    for t in raw[start:]:
-        if not ASSIGN_RE.match(t) and not (start and t in GH_ENV):
-            break
-        names.append(t.split("=", 1)[0])
-    hit = any(n in GH_ENV for n in names)
-    return hit, hit and raw[0] == "export"
+    """(GH_REPO/GH_HOST set for this command, exported for later ones). Only words before `gh`
+    count (then GH_REPO=x gh …, env -u T GH_REPO=x gh …): `gh … -t "GH_REPO=x"` is a subject."""
+    export = bool(raw) and raw[0] == "export"
+    end = next((k for k, t in enumerate(raw) if basename_cmd(t) == "gh"), len(raw))
+    hit = any(t.split("=", 1)[0] in GH_ENV and ("=" in t or export) for t in raw[:end])
+    return hit, hit and export

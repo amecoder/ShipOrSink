@@ -579,7 +579,10 @@ def shell_reads_stdin(toks: list[str]) -> bool:
     k = 1
     while k < len(toks):
         t = toks[k]
-        if t in SHELL_VALUE_OPTS:
+        if t in SHELL_VALUE_OPTS or t in (
+            "&>",
+            "&>>",
+        ):  # &> /tmp/log: skip its target too
             k += 2
             continue
         if t == "-":
@@ -591,7 +594,7 @@ def shell_reads_stdin(toks: list[str]) -> bool:
                 return True
             if t[0] == "-" and "c" in t[1:]:
                 return False
-            if any(ch in t[1:] for ch in "oO"):
+            if _takes_value(t):
                 k += 2  # -euo pipefail: the value follows the cluster
                 continue
         elif not t.startswith(("-", "+", "&>")):  # &>log is a redirection
@@ -613,6 +616,11 @@ def glued_redirect(t: str) -> tuple[str, str] | None:
     return word, t[cut:]
 
 
+def _takes_value(t: str) -> bool:
+    """A shell option cluster ending in -o/-O takes the next word: -euo pipefail, +eo x."""
+    return bool(re.match(r"^[-+][A-Za-z]*[oO][A-Za-z]*$", t))
+
+
 def code_arg(head: str, toks: list[str]) -> str | None:
     """The code string of `bash -c CODE`, `python3 -c CODE`, `node -e CODE`."""
     letter = "c" if head in SHELLS or head.startswith("python") else "e"
@@ -632,7 +640,7 @@ def code_arg(head: str, toks: list[str]) -> str | None:
         if re.match(r"^[-+][A-Za-z]+$", t):  # +e turns an option off: bash +e -c CODE
             if t[0] == "-" and letter in t[1:]:
                 return toks[k + 1] if k + 1 < len(toks) else None
-            k += 1
+            k += 2 if head in SHELLS and _takes_value(t) else 1  # bash -euo pipefail -c
             continue
         return None
     return None
@@ -662,7 +670,7 @@ def run_files(toks: list[str]) -> list[str]:
             files.append(t.split("=", 1)[1])  # --require=./x.js
         elif not shell and t.startswith("-r") and len(t) > 2:
             files.append(t[2:])  # ruby -r./x.rb, node -r./x.js
-        k += 2 if t in SCRIPT_ARG_OPTS else 1
+        k += 2 if t in SCRIPT_ARG_OPTS or (shell and _takes_value(t)) else 1
     if k < len(toks) and toks[k] == "--":
         k += 1
     return files + toks[k : k + 1]

@@ -98,7 +98,6 @@ XARGS_ARG_OPTS = frozenset(
 )
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 VAR_RE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
-# a command word with a redirection glued on: `sh>/tmp/log`, `bash<in`
 HIDDEN_RE = re.compile(r"[$`*?\[%\\]")
 SUB_RE = re.compile(r"\$__SOS(\d+)__")
 # what may stand before a subshell's ( at the start of a segment: spaces, { ! and reserved words
@@ -247,6 +246,11 @@ def _unglue(raw: list[str]) -> list[str]:
     out: list[str] = []
     first = True
     for t in raw:
+        if first and ASSIGN_RE.match(
+            t
+        ):  # FMT="a<b" bash x.sh: the value is not a redirection
+            out.append(t)
+            continue
         glued = glued_redirect(t)
         name = basename_cmd(glued[0]) if glued else ""
         runs = name in SHELLS or name in SOURCE or bool(LANG_RE.match(name))
@@ -254,7 +258,7 @@ def _unglue(raw: list[str]) -> list[str]:
             out += list(glued)
         else:
             out.append(t)
-        first = first and bool(ASSIGN_RE.match(t))
+        first = False
     return out
 
 
