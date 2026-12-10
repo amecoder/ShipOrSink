@@ -23,8 +23,16 @@ GIT_READ = frozenset(
         "ls-tree",
         "rev-parse",
         "range-diff",
+        "merge-base",
     }
 )
+# git tag lists only with these options; with none of them a bare word creates a tag. -v/--verify runs
+# gpg.program, -a/-s/-d/-f/-m and friends write, so anything not listed here is refused.
+GIT_TAG_LIST = frozenset(
+    {"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
+)
+GIT_TAG_LIST_PREFIXES = ("--sort=", "--format=", "--column", "--no-column", "--color", "--no-color")
+GIT_TAG_SHORT = re.compile(r"-[lin0-9]+")  # -l, -n5, -i (ignore case) and clusters of them
 # git grep -O/--open-files-in-pager runs a program on the matching files.
 GIT_GREP_PAGER = "--open-files-in-pager"
 # git reflog subcommands that only show; git keeps adding writing ones (drop 2.49, write 2.50).
@@ -481,6 +489,8 @@ def git_reads(args: list[str]) -> bool:
     if sub in GIT_LIST_ONLY:
         reads = ("list", "show") if sub == "stash" else ("list",)
         return bool(opts) and opts[0] in reads
+    if sub == "tag":
+        return tag_lists(opts)
     if sub == "cat-file":
         return (
             all(o in GIT_CAT_FILE_FLAGS for o in flags) and len(opts) - len(flags) == 1
@@ -494,6 +504,26 @@ def git_reads(args: list[str]) -> bool:
     if sub == "reflog":
         return reflog_reads(opts)
     return sub in GIT_READ
+
+
+def tag_lists(opts: list[str]) -> bool:
+    """git tag that only lists: no options, or only listing options. A plain word is a pattern (with -l or
+    --list), the value of --contains and friends, or else the name of a tag to create."""
+    flags = [o for o in opts if o.startswith("-")]
+    known = all(
+        o in GIT_TAG_LIST
+        or o.startswith(GIT_TAG_LIST_PREFIXES)
+        or GIT_TAG_SHORT.fullmatch(o)
+        or o.split("=", 1)[0] in GIT_TAG_LIST
+        for o in flags
+    )
+    lists = any(
+        o in GIT_TAG_LIST
+        or o.split("=", 1)[0] in GIT_TAG_LIST
+        or (GIT_TAG_SHORT.fullmatch(o) and ("l" in o or "n" in o))
+        for o in flags
+    )
+    return known and (lists or len(flags) == len(opts))
 
 
 def reflog_reads(opts: list[str]) -> bool:

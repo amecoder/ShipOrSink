@@ -171,6 +171,7 @@ PLAIN_COMMANDS = frozenset(
         "cut",
         "tr",
         "od",
+        "base64",  # -d, -w, -i only: it prints to stdout and cannot write a file or run anything
         "test",
         "[",
         "readlink",
