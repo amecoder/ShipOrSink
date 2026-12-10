@@ -26,7 +26,11 @@ description: >-
    git fetch origin
    bash "$SOS_ROOT/scripts/stale-branch.sh" --base origin/main   # 기준 브랜치에 맞춘다
    ```
-   exit 0 이면 넘어간다(검사할 수 없을 때도 0 이다). exit 1 이면 `git rebase origin/main` 으로 다시 얹고, 출력에 나온 겹친 파일마다 기본 브랜치 쪽 변경이 살아 있는지 diff 로 직접 확인한다. 확인을 마치면 1~4단계를 다시 돌리고, 모두 통과해야 푸시한다. 이미 푸시한 브랜치라면 rebase 대신 `git merge origin/main` 으로 합친다. 강제 푸시를 하지 않기 위해서다. 스텔스에서는 rebase 나 merge 에서 충돌이 나면 그 작업을 실패로 보고 cycle 「스텔스」 5번(재시도 한 번, 그다음 초안)으로 간다.
+   exit 0 이면 넘어간다. 검사할 수 없을 때도 0 이지만 stderr 에 `건너뜀:` 과 이유가 나온다. 그때는 이유(기준 브랜치가 없음, 얕은 clone 등)를 고쳐 다시 돌리고, 고칠 수 없으면 PR 표의 겹침 줄에 「건너뜀」과 이유를 적는다.
+
+   exit 1 이면 `git rebase origin/main` 으로 다시 얹는다. 이미 푸시한 브랜치라면 강제 푸시를 하지 않으려고 rebase 대신 `git merge origin/main` 으로 합친다. 출력에 나온 겹친 파일마다 기본 브랜치 쪽 변경이 살아 있는지 diff 로 직접 확인한다. 코드가 바뀌었으니 1~5단계(리뷰 포함)를 다시 돌리고, 6단계를 다시 돌려 exit 0 이 나와야 푸시한다. 그사이 기본 브랜치가 또 움직였으면 같은 절차를 되풀이한다.
+
+   rebase 나 merge 에서 충돌이 나면 `git rebase --abort`(merge 였으면 `git merge --abort`)로 브랜치를 원래대로 돌린다. 충돌을 고치는 일은 사용자에게 알리고 함께 정한다. 스텔스에서는 되돌린 뒤 그 작업을 실패로 보고 cycle 「스텔스」 5번(재시도 한 번, 그다음 초안)으로 간다.
 7. **PR**: 푸시와 PR 생성 전에 사용자에게 한 번 묻는다. 본문 맨 위에 쉬운 말 요약 2~3줄을 두고, 아래 표를 붙인다.
 
    | 검사 | 명령 | 결과 |
@@ -34,8 +38,8 @@ description: >-
    | 테스트 | `pytest -q` | 42 passed |
    | 완료 조건 | `bash <done.sh 절대 경로>` | DONE 5/5, exit 0 |
    | 테스트 약화 | `test-diff-check.py origin/main` | OK |
-   | 겹침 | `stale-branch.sh --base origin/main` | exit 0 |
    | 리뷰 | 독립 서브에이전트 | 지적 0건 |
+   | 겹침 | `stale-branch.sh --base origin/main` | exit 0 |
 
 8. **잠금 풀기**: PR 이 열리면 `bash "$SOS_ROOT/scripts/sos-lock.sh" off`. 리뷰 반영으로 다시 고칠 때는 `sos:build` 가 다시 잠근다.
 9. **학습 남기기**(선택): [verify-compound.md Phase 4](../../references/verify-compound.md#phase-4-compound-학습-환류) 대로 `docs/solutions/` 에 배운 것을 남긴다.
@@ -44,4 +48,4 @@ description: >-
 
 ## 끝나는 조건
 
-PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사가 OK 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다.
+PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사가 OK 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다).
