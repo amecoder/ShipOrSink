@@ -111,7 +111,15 @@ the weather is confusing today? no, just check the build
 표현하기 어려운 케이스가 있어
 this is confusing for users, let's rename the button
 <task-notification><summary>이 설명 너무 어려워</summary></task-notification>
+헷갈리지 않게 변수명 바꿔 줘
+헷갈리는 테스트 이름 정리해 줘
+아래 리뷰 코멘트 반영해 줘 / 헷갈리는 변수명 정리 필요
 EOF
+for p in $'아래 리뷰 코멘트 반영해 줘\n헷갈리는 변수명 정리 필요' $'Fix the copy for this PR comment:\nThis is confusing.'; do
+  prompt_in c2m "$EMPTY" "$p" >"$W/in"
+  hook confusion_watch.py
+  [ -z "$OUT" ] && ok "pasted second line silent: ${p##*$'\n'}" || bad "spoke on a pasted line: ${p##*$'\n'} ($OUT)"
+done
 
 echo "C3 confusion_words adds phrases; the log lands in the plugin data folder; switch off is silent"
 prompt_in c3 "$EMPTY" "그 답 너무 꼬였어" >"$W/in"
@@ -155,6 +163,8 @@ build a new auth module
 create an endpoint for orders
 /sos:cycle 로그아웃
 체계적으로 개발해 줘
+implement error handling for the payment API
+build the payment API
 EOF
 
 echo "C5 cycle_suggest: small or other requests stay silent (20+ inputs)"
@@ -193,6 +203,11 @@ add an author field to README
 add a screenshot to README
 add a specific check
 the system build failed
+the system build broke
+the auth build crashed
+our build system is slow
+check the build pipeline
+the build for all modules is green
 <task-notification><summary>build system finished, 로그인 기능 만들어 줘</summary></task-notification>
 EOF
 

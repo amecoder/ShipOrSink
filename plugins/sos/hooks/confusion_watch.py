@@ -2,7 +2,7 @@
 """UserPromptSubmit: when the user says the last answer is hard to follow, ask for a re-explanation.
 
 A prompt whose first 600 characters say the answer, a word or an explanation is hard ("이해가 안 돼",
-"설명이 어려워", "더 쉽게", "your answer is confusing") gets a note: point at the hard part and explain it
+"설명이 어려워", "더 쉽게 말해 줘", "your answer is confusing") gets a note: point at the hard part and explain it
 again for a first-time reader. Talk about the world ("이 버그 왜 나는지 모르겠어", "수학이 어려워서") does
 not match. The plugin option confusion_words adds phrases (comma or newline separated, matched as text).
 
@@ -28,18 +28,18 @@ SCAN_CHARS = 600  # long pastes: only the user's own opening words matter
 SUBJECT = r"(^|\s)(그\s|이\s|방금\s)?(말|단어|표현|설명|문장|답|답변)[이가은는도]?\s?(너무|좀|진짜|정말|많이|조금|꽤|잘)?\s?"
 KO = (
     r"이해가? ?(잘 )?안\s?[돼되가감됨]|이해 ?못\s?(하|했|해)|무슨 (말|뜻|소리)(이야|인지|야)|뭔 (말|소리)|못 알아듣"
-    r"|알아듣기 (어려|힘)|^\s*헷갈|" + SUBJECT + r"(어려[워운]|어렵다|헷갈)"
+    r"|알아듣기 (어려|힘)|\A\s*헷갈(려|리네|린다|림)|" + SUBJECT + r"(어려[워운]|어렵다|헷갈)"
     r"|더 쉽게 (말|설명|써|풀어)|쉽게 다시|다시 (쉽게 )?설명해"
 )
 # "this/that/it is confusing" only as the whole line: "this is confusing for users, rename it" is about the product
 EN = (
     r"\b(your |the |that )?(answer|explanation|reply)('s| is| was) (so |too |really |very )?"
     r"(confusing|hard to (understand|follow))\b"
-    r"|^\s*(this|that|it)('s| is| was) (so |too |really |very )?(confusing|hard to (understand|follow))\s*[.!?]*\s*$"
+    r"|\A\s*(this|that|it)('s| is| was) (so |too |really |very )?(confusing|hard to (understand|follow))\s*[.!?]*\s*\Z"
     r"|\bwhat do you mean\b|\b(in )?simpler terms\b"
     r"|\bexplain (it|that|this) (again|more simply)\b|\bi don'?t (understand|get) (this|that|it|your)\b"
 )
-PHRASES = re.compile(f"{KO}|{EN}", re.IGNORECASE | re.MULTILINE)
+PHRASES = re.compile(f"{KO}|{EN}", re.IGNORECASE)  # \A·\Z: a pasted later line is not the user speaking
 NOTIFICATION = "<task-notification>"  # a background task's report reaches UserPromptSubmit too; nobody wrote it
 OFF = {"false", "0", "no", "off"}
 NOTE = (

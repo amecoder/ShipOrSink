@@ -33,7 +33,7 @@ EXCLUDE = [
     r"커밋|푸시|머지|commit|push|merge|pr 만들|배포",
     r"문서로|문서화|정리해|리서치|조사해|요약",
     r"변수명|이름만|한 줄|한줄|only this line|rename",
-    r"왜 나는지|원인|디버그|debug|고장|안 돼|안돼|\b(fail(ed|s|ing)?|broken|error|bug|fix)\b",
+    r"왜 나는지|원인|디버그|debug|고장|안 돼|안돼|\b(fail(ed|s|ing)?|broken|crash(ed|es)?|fix)\b",
     r"비교|분석|검토|평가|장단점|트레이드오프|trade-?off",  # talking about a tool is not using it
     r"차이(가|는|점)?|어느 ?쪽|어떤 ?게|무엇이 (더|좋)|\bvs\b|대비해",
 ]
@@ -44,7 +44,8 @@ BUILD_VERB = [
     r"개발해\s?(줘|자)",
     r"리팩터|리팩토링|refactor",
     r"마이그레이션|migrat",
-    r"\bimplement\b|\bbuild\b|\badd (a|an|new)\b|\bcreate\b",
+    # build only as an order with an object: "the build broke", "check the build pipeline" are the noun
+    r"\bimplement\b|^\s*(please )?build (a|an|the|new|me|our)\b|\badd (a|an|new)\b|\bcreate\b",
 ]
 SCALE = [
     r"기능|\bfeatures?\b",
