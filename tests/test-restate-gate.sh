@@ -1397,6 +1397,27 @@ git tag --list v0.7.0 HEAD -f
 git merge-base --octopus a b > out.txt
 base64 -d notes.b64 > script.sh
 base64 -d notes.b64 | sh
+git tag --format='%(signature)'
+git tag -l --format='%(signature:signer)'
+git tag --format='%( signature:grade)'
+git tag --sort=signature
+git tag --sort=-signature
+git tag --format '%(signature)'
+git tag --sort signature
+git tag --colorful
+base64 -o out.txt in.txt
+base64 --output=out.txt in.txt
+base64 -do out.txt in.txt
+base64 -d -i notes.b64 -o script.sh
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g34 pass "$c"; done <<'EOF'
+git tag --list --format='%(refname:short) %(creatordate:short)'
+git tag --sort=-version:refname
+git tag -l --color=never
+base64 -D notes.b64
+base64 -b 76 notes.txt
+base64 -i notes.b64 -d
+base64 --wrap=0 notes.txt
 EOF
 
 summary
