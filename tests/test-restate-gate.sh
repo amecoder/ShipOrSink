@@ -1336,4 +1336,15 @@ for w in "이어서 진행해 그리고 README 도 고쳐" "계속 진행해 근
   i=$((i+1)); prompt "g31n$i" "$w" "$R/bundle.jsonl"; expect_state "g31n$i" locked "잠김: $w"
 done
 
+echo "[G32] 「만들자」·「가자」는 승인이다. 붙여 쓴 부정(「진행안하자」·「그만하자」·「중단하자」)은 승인이 아니다"
+i=0
+for w in "만들자" "가자" "만들자, 진행해" "그럼 만들자" "바로 가자" "하자"; do
+  i=$((i+1)); prompt "g32w$i" "$w" "$R/bundle.jsonl"; expect_state "g32w$i" unlocked "승인하는 말: $w"
+done
+i=0
+for w in "진행안하자" "그만하자" "진행 안 하자" "안하자" "중단하자" "진행중단하자" "스킵하자" "만들지 말자" \
+         "가자 말고 멈춰" "만들자 그리고 README 도 고쳐"; do
+  i=$((i+1)); prompt "g32n$i" "$w" "$R/bundle.jsonl"; expect_state "g32n$i" locked "잠김: $w"
+done
+
 summary

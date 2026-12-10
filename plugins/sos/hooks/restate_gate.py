@@ -99,10 +99,13 @@ TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 # ㅇㅇ, dmd (응) and tmddls (승인) are the same words typed with the keyboard left in the other layout.
 APPROVAL = re.compile(
     r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로|\S*하자"
-    r"|ㅇㅇ+|dmd|tmddls|굿)"
+    r"|만들자|가자|ㅇㅇ+|dmd|tmddls|굿)"
 )
+# "\S*하자" above also matches a negation written as one word ("진행안하자", "그만하자", "중단하자"), so the
+# negation looks inside words too: "안하", "그만", "중단", "스킵". A rare false hit ("편안하게 하자") only keeps
+# the turn locked, which asks for approval again.
 NEGATION = re.compile(
-    r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
+    r"(^|\s)안(\s|$)|안\s?하|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소|그만|중단|스킵"
 )
 # Words that may stand next to an approval word without making the line a new instruction.
 FILLERS = frozenset(
@@ -131,7 +134,7 @@ GO = "진행"  # approves only as the whole line, or as the last word right afte
 GO_LEADS = frozenset({"이어서", "계속", "이대로"})
 # The only words a GO_LEADS word joins: "\S*하자" in APPROVAL would also let "진행중단하자" through
 GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자")
-BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자"
+BUILTIN_WORDS = "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·만들자·가자"
 
 READ_TOOLS = frozenset(
     {
