@@ -21,7 +21,8 @@ HOME_PROTECTED = tuple(
     (
         ".claude .claude/projects .claude/skills .claude/agents .claude/commands .claude/hooks"
         " .claude/rules .claude/output-styles .claude/plugins .claude/settings.json"
-        " .claude/.credentials.json .claude/CLAUDE.md .claude.json .ssh .gnupg .aws .kube .azure"
+        " .claude/.credentials.json .claude/CLAUDE.md .claude/references .claude/_references"
+        " .claude/scripts .claude.json .ssh .gnupg .aws .kube .azure"
         " .docker .config .codex .gemini Library"
     ).split()
 )

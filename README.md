@@ -210,7 +210,7 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.7.0/scripts/sos
 
 | 설정 | 값 | 하는 일 |
 |---|---|---|
-| `danger_guard` | `true`/`false` (기본 `true`) | 위험 명령 가드. 받은 코드를 셸로 바로 실행하는 명령(받아서 `sh` 로 넘기는 꼴, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(`main`·`master`·`dev`·`develop`·`staging`·`production`) 삭제, 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, `ai-ready` 라벨 스스로 붙이기를 막는다. `sos:setup` 을 하지 않은 저장소에서도 돈다 |
+| `danger_guard` | `true`/`false` (기본 `true`) | 위험 명령 가드. 받은 코드를 셸로 바로 실행하는 명령(받아서 `sh` 로 넘기는 꼴, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(`main`·`master`·`dev`·`develop`·`staging`·`production`) 삭제(`gh pr merge -d` 는 지울 브랜치를 `gh pr view` 로 조회해서 본다), 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, `ai-ready` 라벨 스스로 붙이기를 막는다. `sos:setup` 을 하지 않은 저장소에서도 돈다 |
 | `decision_shape` | `true`/`false` (기본 `true`) | 정할 것 묶음 모양 검사 |
 | `confusion_watch` | `true`/`false` (기본 `true`) | 어렵다는 말 감지. 글 앞부분이 직전 답이 어렵다고 하면 어려운 곳을 짚고 다시 설명하라고 알린다. 횟수는 플러그인 데이터 폴더의 `confusion-watch.jsonl` 에 남고(잡힌 말만 남기고 글 원문은 남기지 않는다) 표 아래 명령으로 주별로 센다 |
 | `confusion_words` | 쉼표로 나눈 말 (기본 빈 값) | 어렵다는 말 감지에 더할 말 |

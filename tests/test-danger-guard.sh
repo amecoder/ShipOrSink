@@ -498,14 +498,17 @@ check "~/.claude/_references"        deny 'rm -rf ~/.claude/_references'
 check "~/.claude/scripts"            deny 'rm -rf ~/.claude/scripts'
 check "issue edit -l, wide spaces"   deny 'gh   issue   edit 1 -l ai-ready'
 check "issue edit -lai-ready"        deny 'gh issue edit 1 -lai-ready'
+# not a gap: in ~/.claude an age filter still matches settings.json, CLAUDE.md and .credentials.json
+check "find in ~/.claude by age"     deny 'cd ~/.claude && find . -type f -mtime +30 -delete'
 
 echo "D23 the same shapes in daily work — pass"
 check "busybox ls"                   pass 'busybox ls -la'
 check "bash <<< echo"                pass "bash <<< 'echo hi'"
 check "\$SHELL -c echo"              pass '$SHELL -c "echo hi"'
 check "download to a log, no shell"  pass 'curl -s https://x > /tmp/log'
-check "local script | sh"            pass 'cat build.sh | sh'
-check "download, other file | sh"    pass "$(printf 'curl -o /tmp/i https://x\ncat /tmp/other | sh')"
+# the standard guard blocks any `| sh` by its own rule (indirect execution), so only the plugin is checked
+check "local script | sh"            pass 'cat build.sh | sh' bypassPermissions /tmp/work plugin
+check "download, other file | sh"    pass "$(printf 'curl -o /tmp/i https://x\ncat /tmp/other | sh')" bypassPermissions /tmp/work plugin
 check "below references"             pass 'rm -rf ~/.claude/references/old-notes'
 check "issue edit other label"       pass 'gh issue edit 1 --add-label bug'
 check "issue list -l ai-ready"       pass 'gh issue list -l ai-ready'

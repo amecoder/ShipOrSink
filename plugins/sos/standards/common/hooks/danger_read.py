@@ -35,6 +35,8 @@ SHELLS = frozenset("sh bash zsh dash ksh fish".split())
 
 
 SOURCE = frozenset({"source", "."})
+# one binary holding many commands: the first argument is the command it runs
+MULTICALL = frozenset({"busybox", "toybox"})
 
 
 # `case` and `esac` as words: inside $( ) a case pattern's `)` does not close the substitution
@@ -396,6 +398,8 @@ def plain(raw: list[str]) -> list[str]:
         opt = toks[0]
         toks = toks[2:] if opt in LEFTOVER_ARG_OPTS else toks[1:]
         toks = strip_prefixes(toks)
+    if len(toks) > 1 and basename_cmd(toks[0]) in MULTICALL:
+        return plain(toks[1:])  # busybox rm -rf … runs rm
     return strip_redirections(toks)
 
 
