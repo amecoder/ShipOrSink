@@ -1438,7 +1438,9 @@ i=0
 while IFS= read -r w; do
   [ -n "$w" ] || continue
   i=$((i+1)); prompt "s9l$i" "$w" "$R/en-restate.jsonl"; expect_state "s9l$i" unlocked "목록의 말: $w"
-done < <(printf '%s' "$BUILTIN" | tr '·' '\n')
+done < <(printf '%s\n' "$BUILTIN" | tr '·' '\n')
+[ "$i" -eq "$(python3 -c 'import sys; print(len(sys.argv[1].split("·")))' "$BUILTIN")" ] \
+  && ok "목록의 말을 빠짐없이 ($i 개) 확인했다" || bad "목록의 말 일부만 확인함 ($i 개)"
 i=0
 for w in "Go ahead." "YES" "Yes please" "OK then" "LGTM" "Sounds good!" "lets go" "Let’s do it" \
          $'1. yes\n2. as recommended' "a ok" "응 go ahead"; do
@@ -1457,9 +1459,16 @@ prompt s9d "Ship It" "$R/en-restate.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=
 expect_state s9d unlocked "바꾼 영어 승인 말은 대소문자를 가리지 않는다"
 prompt s9s "skip restate fix the date line" "$R/report.jsonl"; expect_state s9s unlocked "\"skip restate\" 는 풀림"
 prompt s9t "Skip Restate: fix it" "$R/report.jsonl"; expect_state s9t unlocked "\"Skip Restate\" 도 풀림"
-grep -qF "$BUILTIN" "$PLUGIN/.claude-plugin/plugin.json" \
-  && ok "plugin.json 설명이 내장 목록과 같다" || bad "plugin.json 설명이 내장 목록과 다름"
-grep -qF "$BUILTIN" "$ROOT/README.md" \
-  && ok "README 가 내장 목록과 같다" || bad "README 가 내장 목록과 다름"
+i=0
+for w in "do not skip restate; change the config" "don't skip restate, fix it" "never skip restate" \
+         "Explain how to skip restatement validation" "unskip restate"; do
+  i=$((i+1)); prompt "s9k$i" "$w" "$R/report.jsonl"; expect_state "s9k$i" locked "잠김: $w"
+done
+# the list inside "내장 목록(…)" of the option description and of the README option row must equal BUILTIN_WORDS
+listed_in() { python3 -c 'import re, sys; print("\n".join(re.findall(r"내장 목록\(([^)]*)\)", sys.stdin.read())))'; }
+GOT=$(jq -r '.userConfig.approval_words.description' "$PLUGIN/.claude-plugin/plugin.json" | listed_in)
+[ "$GOT" = "$BUILTIN" ] && ok "plugin.json 설명이 내장 목록과 같다" || bad "plugin.json 설명이 내장 목록과 다름" "$GOT"
+GOT=$(grep '^| `approval_words`' "$ROOT/README.md" | listed_in)
+[ "$GOT" = "$BUILTIN" ] && ok "README 가 내장 목록과 같다" || bad "README 가 내장 목록과 다름" "$GOT"
 
 summary

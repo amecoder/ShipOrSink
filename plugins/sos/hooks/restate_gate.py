@@ -74,7 +74,9 @@ TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transc
 
 NOTIFICATION = "<task-notification>"
 SKIP = "확인 생략"
-EN_SKIP = "skip restate"  # matched without case
+# "skip restate" as whole words, without case. A negation before it on the same line ("do not skip
+# restate") refuses the skip instead of asking for it.
+EN_SKIP = re.compile(r"(?<![\w-])skip\s+restate(?![\w-])", re.I)
 # The previous reply asked for approval when it has one of these
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
@@ -466,13 +468,21 @@ def approval(prompt: str, custom: list[list[str]]) -> str:
     return "none" if all(kind == "none" for kind in kinds) else "mixed"
 
 
+def en_skip(prompt: str) -> bool:
+    """True when a line asks to skip the gate in English and no English negation comes before it."""
+    return any(
+        match and not EN_NEGATION.search(line[: match.start()])
+        for match, line in ((EN_SKIP.search(line), line) for line in prompt.splitlines())
+    )
+
+
 def decide(
     prompt: str, transcript: str, custom: list[list[str]]
 ) -> tuple[str, str] | None:
     """(state, reason) for this prompt, or None when the prompt is not the user's words."""
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
-    if SKIP in prompt or EN_SKIP in prompt.lower():
+    if SKIP in prompt or en_skip(prompt):
         return "unlocked", "skip"
     kind = approval(prompt, custom)
     if kind != "all":
