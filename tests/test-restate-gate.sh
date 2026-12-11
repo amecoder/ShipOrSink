@@ -1429,4 +1429,37 @@ base64 -i notes.b64 -d
 base64 --wrap=0 notes.txt
 EOF
 
+echo "[S9] 0.8.0: 영어로도 승인한다. 영어 부정이 섞이면 잠그고, skip restate 는 확인 생략과 같다"
+BUILTIN=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import restate_gate; print(restate_gate.BUILTIN_WORDS)' "$PLUGIN/hooks")
+[ -n "$BUILTIN" ] && ok "내장 목록을 훅에서 읽었다" || bad "내장 목록을 읽지 못함"
+case "$BUILTIN" in *"go ahead"*) ok "내장 목록에 영어 승인이 있다" ;; *) bad "내장 목록에 영어 승인 없음" "$BUILTIN" ;; esac
+# every word of the list really unlocks, so the list shown to people cannot drift from the code
+i=0
+while IFS= read -r w; do
+  [ -n "$w" ] || continue
+  i=$((i+1)); prompt "s9l$i" "$w" "$R/en-restate.jsonl"; expect_state "s9l$i" unlocked "목록의 말: $w"
+done < <(printf '%s' "$BUILTIN" | tr '·' '\n')
+i=0
+for w in "Go ahead." "YES" "Yes please" "OK then" "LGTM" "Sounds good!" "lets go" "Let’s do it" \
+         $'1. yes\n2. as recommended' "a ok" "응 go ahead"; do
+  i=$((i+1)); prompt "s9u$i" "$w" "$R/en-restate.jsonl"; expect_state "s9u$i" unlocked "풀림: $w"
+done
+i=0
+for w in "no" "no wait" "wait" "not yet" "stop" "hold on" "cancel" "don't proceed" "dont do it" \
+         "yes but rename it" "ok, also fix the README" "go ahead without tests" "do it instead later" \
+         "never mind, ok" "go" "right" "fine" "yes and add a test" "approve the second one"; do
+  i=$((i+1)); prompt "s9n$i" "$w" "$R/en-restate.jsonl"; expect_state "s9n$i" locked "잠김: $w"
+done
+prompt s9r "yes" "$R/en-report.jsonl"; expect_state s9r locked "표식 없는 답 뒤 \"yes\" 는 잠김"
+prompt s9c "yes" "$R/en-restate.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=확인"
+expect_state s9c locked "승인 말을 바꾸면 내장 영어 승인도 빠진다"
+prompt s9d "Ship It" "$R/en-restate.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=ship it"
+expect_state s9d unlocked "바꾼 영어 승인 말은 대소문자를 가리지 않는다"
+prompt s9s "skip restate fix the date line" "$R/report.jsonl"; expect_state s9s unlocked "\"skip restate\" 는 풀림"
+prompt s9t "Skip Restate: fix it" "$R/report.jsonl"; expect_state s9t unlocked "\"Skip Restate\" 도 풀림"
+grep -qF "$BUILTIN" "$PLUGIN/.claude-plugin/plugin.json" \
+  && ok "plugin.json 설명이 내장 목록과 같다" || bad "plugin.json 설명이 내장 목록과 다름"
+grep -qF "$BUILTIN" "$ROOT/README.md" \
+  && ok "README 가 내장 목록과 같다" || bad "README 가 내장 목록과 다름"
+
 summary

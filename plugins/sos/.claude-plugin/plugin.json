@@ -60,7 +60,7 @@
     "approval_words": {
       "type": "string",
       "title": "승인하는 말 (되짚기 장치)",
-      "description": "쉼표로 나눈 승인하는 말. 적으면 내장 목록(승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자)을 대신한다. 비우면 내장 목록을 쓴다.",
+      "description": "쉼표로 나눈 승인하는 말. 적으면 내장 목록(승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자·yes·yep·yeah·ok·okay·sure·approve·approved·proceed·lgtm·agreed·continue·go ahead·sounds good·looks good·do it·let's go·let's do it·as recommended)을 대신한다. 비우면 내장 목록을 쓴다. 대소문자는 가리지 않는다.",
       "default": ""
     },
     "context_guard_pct": {
