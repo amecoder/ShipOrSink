@@ -1429,7 +1429,7 @@ base64 -i notes.b64 -d
 base64 --wrap=0 notes.txt
 EOF
 
-echo "[S9] 0.8.0: 영어로도 승인한다. 영어 부정이 섞이면 잠그고, skip restate 는 확인 생략과 같다"
+echo "[S9] 0.8.0: 영어로도 승인한다. 영어 부정이 섞이면 잠그고, 글을 skip restate 로 시작하면 확인 생략과 같다"
 BUILTIN=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import restate_gate; print(restate_gate.BUILTIN_WORDS)' "$PLUGIN/hooks")
 [ -n "$BUILTIN" ] && ok "내장 목록을 훅에서 읽었다" || bad "내장 목록을 읽지 못함"
 case "$BUILTIN" in *"go ahead"*) ok "내장 목록에 영어 승인이 있다" ;; *) bad "내장 목록에 영어 승인 없음" "$BUILTIN" ;; esac
@@ -1459,9 +1459,12 @@ prompt s9d "Ship It" "$R/en-restate.jsonl" "CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS=
 expect_state s9d unlocked "바꾼 영어 승인 말은 대소문자를 가리지 않는다"
 prompt s9s "skip restate fix the date line" "$R/report.jsonl"; expect_state s9s unlocked "\"skip restate\" 는 풀림"
 prompt s9t "Skip Restate: fix it" "$R/report.jsonl"; expect_state s9t unlocked "\"Skip Restate\" 도 풀림"
+prompt s9v $'  skip restate\nfix the date line' "$R/report.jsonl"; expect_state s9v unlocked "앞 공백 뒤 \"skip restate\" 줄로 시작해도 풀림"
 i=0
 for w in "do not skip restate; change the config" "don't skip restate, fix it" "never skip restate" \
-         "Explain how to skip restatement validation" "unskip restate"; do
+         "Explain how to skip restatement validation" "unskip restate" "You shouldn't skip restate; change it" \
+         $'Do not\nskip restate; change the config' "Explain how to skip restate" "skip restatement" \
+         "Do not change the API; skip restate and fix the typo"; do
   i=$((i+1)); prompt "s9k$i" "$w" "$R/report.jsonl"; expect_state "s9k$i" locked "잠김: $w"
 done
 # the list inside "내장 목록(…)" of the option description and of the README option row must equal BUILTIN_WORDS
