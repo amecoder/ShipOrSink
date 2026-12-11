@@ -7,6 +7,10 @@
 
 ## 다음 릴리스
 
+## 0.8.0 (2026-12-11)
+
+되짚기 장치를 영어로도 승인한다. yes·ok·good·go ahead 같은 말로 풀리고, no·wait·but 같은 부정이 섞이면 잠긴다. 한글 승인 말에 어·그래·그러자를 더했고, 글을 `skip restate`·`skip approval` 로 시작하면 「확인 생략」과 같다. 설정을 바꿀 필요는 없다.
+
 - **#82** `732b065` 기능: 되짚기 장치에 영어 승인 말 추가
   - 영어 승인 말(yes·ok·good·lgtm·go ahead·sounds good·as recommended 등)을 받고, no·wait·but 같은 영어 부정이 섞이면 잠근다. 승인 판정은 대소문자를 가리지 않는다(바꾼 `approval_words` 포함)
   - 한글 승인 말에 어·그래·그러자를 더했다. 원래 받던 dmd·승인해·tmddls 를 목록에 보이게 적었다
