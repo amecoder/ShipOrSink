@@ -1438,18 +1438,19 @@ i=0
 while IFS= read -r w; do
   [ -n "$w" ] || continue
   i=$((i+1)); prompt "s9l$i" "$w" "$R/en-restate.jsonl"; expect_state "s9l$i" unlocked "목록의 말: $w"
-done < <(printf '%s\n' "$BUILTIN" | tr '·' '\n')
+done < <(python3 -c 'import sys; print("\n".join(sys.argv[1].split("·")))' "$BUILTIN")
 [ "$i" -eq "$(python3 -c 'import sys; print(len(sys.argv[1].split("·")))' "$BUILTIN")" ] \
   && ok "목록의 말을 빠짐없이 ($i 개) 확인했다" || bad "목록의 말 일부만 확인함 ($i 개)"
 i=0
 for w in "Go ahead." "YES" "Yes please" "OK then" "LGTM" "Sounds good!" "lets go" "Let’s do it" \
-         $'1. yes\n2. as recommended' "a ok" "응 go ahead"; do
+         $'1. yes\n2. as recommended' "a ok" "응 go ahead" "어어" "그래요" "Good" "그럼 그러자"; do
   i=$((i+1)); prompt "s9u$i" "$w" "$R/en-restate.jsonl"; expect_state "s9u$i" unlocked "풀림: $w"
 done
 i=0
 for w in "no" "no wait" "wait" "not yet" "stop" "hold on" "cancel" "don't proceed" "dont do it" \
          "yes but rename it" "ok, also fix the README" "go ahead without tests" "do it instead later" \
-         "never mind, ok" "go" "right" "fine" "yes and add a test" "approve the second one"; do
+         "never mind, ok" "go" "right" "fine" "yes and add a test" "approve the second one" \
+         "그래 근데 README도 고쳐" "그래서 뭐가 바뀌어" "그래도 테스트는 해" "good but rename it" "어 근데 README도 고쳐"; do
   i=$((i+1)); prompt "s9n$i" "$w" "$R/en-restate.jsonl"; expect_state "s9n$i" locked "잠김: $w"
 done
 prompt s9r "yes" "$R/en-report.jsonl"; expect_state s9r locked "표식 없는 답 뒤 \"yes\" 는 잠김"

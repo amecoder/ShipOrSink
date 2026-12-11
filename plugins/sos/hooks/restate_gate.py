@@ -108,7 +108,7 @@ TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 # written as one word ("진행안하자") are other instructions. One that is missing only keeps the turn locked.
 APPROVAL = re.compile(
     r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로"
-    r"|하자|시작하자|만들자|가자|ㅇㅇ+|dmd|tmddls|굿)"
+    r"|하자|시작하자|만들자|가자|ㅇㅇ+|dmd|tmddls|굿|어+|그래요?|그러자)"
 )
 NEGATION = re.compile(
     r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
@@ -116,7 +116,7 @@ NEGATION = re.compile(
 # English approval: single words, and phrases as token tuples (the apostrophe of "let's" splits it).
 # "go", "right" and "fine" alone are left out: they are as often a new instruction or a reaction.
 EN_WORDS = frozenset(
-    {"yes", "yep", "yeah", "ok", "okay", "sure", "approve", "approved", "proceed", "lgtm", "agreed", "continue"}
+    {"yes", "yep", "yeah", "ok", "okay", "sure", "good", "approve", "approved", "proceed", "lgtm", "agreed", "continue"}
 )
 EN_PHRASES = (
     ("go", "ahead"),
@@ -165,8 +165,8 @@ GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자|하자|시�
 # The list people see (lock notice, plugin.json, README). tests/test-restate-gate.sh S9 checks that every
 # word in it unlocks and that plugin.json and README carry the same text.
 BUILTIN_WORDS = (
-    "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자"
-    "·yes·yep·yeah·ok·okay·sure·approve·approved·proceed·lgtm·agreed·continue"
+    "승인·승인해·tmddls·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·어·ㅇㅇ·dmd·그래·그러자·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자"
+    "·yes·yep·yeah·ok·okay·sure·good·approve·approved·proceed·lgtm·agreed·continue"
     "·go ahead·sounds good·looks good·do it·let's go·let's do it·as recommended"
 )
 
