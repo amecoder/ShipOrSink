@@ -4,7 +4,7 @@
 Two modes, both called through the wrapper restate-gate.sh:
 
   prompt (UserPromptSubmit)  decides the state of the turn and stores it per session.
-      unlocked: the prompt has "확인 생략" (or starts with "skip restate", any case), or every line of it has an approval word AND the previous
+      unlocked: the prompt has "확인 생략" (or starts with "skip restate" / "skip approval", any case), or every line of it has an approval word AND the previous
                 reply asked for approval (it holds one of MARKERS).
       locked:   everything else, including an approval mixed with other lines, so a new instruction
                 cannot ride through next to "응". The model is told that only reading works.
@@ -74,9 +74,11 @@ TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transc
 
 NOTIFICATION = "<task-notification>"
 SKIP = "확인 생략"
-# English "확인 생략": the prompt starts with "skip restate" as whole words, any case. Only at the start, so
-# a sentence that mentions it ("do not skip restate", "explain how to skip restate") stays locked.
-EN_SKIP = re.compile(r"skip\s+restate(?![\w-])", re.I)
+# English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
+# Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
+# stays locked. Accepted limit: a prompt that opens with the phrase to talk about it ("skip approval step
+# in the PR workflow …") unlocks too.
+EN_SKIP = re.compile(r"skip\s+(?:restate|approval)(?![\w-])", re.I)
 # The previous reply asked for approval when it has one of these
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
