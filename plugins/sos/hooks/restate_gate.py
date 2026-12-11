@@ -4,7 +4,7 @@
 Two modes, both called through the wrapper restate-gate.sh:
 
   prompt (UserPromptSubmit)  decides the state of the turn and stores it per session.
-      unlocked: the prompt has "확인 생략", or every line of it has an approval word AND the previous
+      unlocked: the prompt has "확인 생략" (or starts with "skip restate" / "skip approval", any case), or every line of it has an approval word AND the previous
                 reply asked for approval (it holds one of MARKERS).
       locked:   everything else, including an approval mixed with other lines, so a new instruction
                 cannot ride through next to "응". The model is told that only reading works.
@@ -17,7 +17,8 @@ No state file means unlocked: a new session has a new id and no file.
 Subagent tool calls carry the parent's session id, so they are gated by the same state.
 
 Off unless the user turned on the plugin option `restate_gate` (the wrapper checks it). The option
-`approval_words` (comma separated) replaces the built-in approval words.
+`approval_words` (comma separated) replaces the built-in approval words. Approval words are matched
+without case, so English ones work typed as "Yes" or "LGTM".
 State lives in ${CLAUDE_PLUGIN_DATA}/restate-gate/<session>.json. Any error is written to
 ${CLAUDE_PLUGIN_DATA}/restate-gate.err and the hook passes (fail-open): a broken gate must not stop
 every session. Two errors deny instead (fail-closed), since a locked turn would otherwise open: a state
@@ -73,6 +74,11 @@ TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transc
 
 NOTIFICATION = "<task-notification>"
 SKIP = "확인 생략"
+# English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
+# Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
+# stays locked. Accepted limit: a prompt that opens with the phrase to talk about it ("skip approval step
+# in the PR workflow …") unlocks too.
+EN_SKIP = re.compile(r"skip\s+(?:restate|approval)(?![\w-])", re.I)
 # The previous reply asked for approval when it has one of these
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
@@ -102,10 +108,30 @@ TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 # written as one word ("진행안하자") are other instructions. One that is missing only keeps the turn locked.
 APPROVAL = re.compile(
     r"(승인(해|할게|한다|이야|해요)?|진행해(줘|라|요|봐)?|진행하자|응+|맞[아어]요?|좋아요?|추천대로"
-    r"|하자|시작하자|만들자|가자|ㅇㅇ+|dmd|tmddls|굿)"
+    r"|하자|시작하자|만들자|가자|ㅇㅇ+|dmd|tmddls|굿|어+|그래요?|그러자)"
 )
 NEGATION = re.compile(
     r"(^|\s)안(\s|$)|안\s?돼|아니|말고|하지\s?마|하지\s?말|없이|말아|멈춰|보류|취소"
+)
+# English approval: single words, and phrases as token tuples (the apostrophe of "let's" splits it).
+# "go", "right" and "fine" alone are left out: they are as often a new instruction or a reaction.
+EN_WORDS = frozenset(
+    {"yes", "yep", "yeah", "ok", "okay", "sure", "good", "approve", "approved", "proceed", "lgtm", "agreed", "continue"}
+)
+EN_PHRASES = (
+    ("go", "ahead"),
+    ("sounds", "good"),
+    ("looks", "good"),
+    ("do", "it"),
+    ("let", "s", "go"),
+    ("lets", "go"),
+    ("let", "s", "do", "it"),
+    ("lets", "do", "it"),
+    ("as", "recommended"),
+)
+# English words that turn an approval into a condition or a refusal: "yes but …", "no wait", "not yet".
+EN_NEGATION = re.compile(
+    r"\b(?:no|not|don[’']?t|wait|stop|hold|cancel|instead|but|without|never)\b", re.I
 )
 # Words that may stand next to an approval word without making the line a new instruction.
 FILLERS = frozenset(
@@ -122,6 +148,8 @@ FILLERS = frozenset(
         "해",
         "줘",
         "봐",
+        "please",
+        "then",
     }
 )
 OPTION_NAME = re.compile(
@@ -134,8 +162,12 @@ GO = "진행"  # approves only as the whole line, or as the last word right afte
 GO_LEADS = frozenset({"이어서", "계속", "이대로"})
 # The only words a GO_LEADS word joins: "이대로 가자", "계속 하자", "이어서 만들자", "이어서 진행해"
 GO_APPROVAL = re.compile(r"진행해(줘|라|요|봐)?|진행하자|하자|시작하자|가자|만들자")
+# The list people see (lock notice, plugin.json, README). tests/test-restate-gate.sh S9 checks that every
+# word in it unlocks and that plugin.json and README carry the same text.
 BUILTIN_WORDS = (
-    "승인·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·ㅇㅇ·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자"
+    "승인·승인해·tmddls·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·어·ㅇㅇ·dmd·그래·그러자·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자"
+    "·yes·yep·yeah·ok·okay·sure·good·approve·approved·proceed·lgtm·agreed·continue"
+    "·go ahead·sounds good·looks good·do it·let's go·let's do it·as recommended"
 )
 
 READ_TOOLS = frozenset(
@@ -360,7 +392,7 @@ def custom_words() -> list[list[str]]:
     raw = os.environ.get("CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS", "")
     return [
         words
-        for words in (tokens_of(entry) for entry in re.split(r"[,\n]", raw))
+        for words in (tokens_of(entry.lower()) for entry in re.split(r"[,\n]", raw))
         if words
     ]
 
@@ -368,7 +400,8 @@ def custom_words() -> list[list[str]]:
 def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int, int]]:
     """(start, end) token spans that are approval words. With custom words only those count. Built-in:
     an approval word, or a bare "진행" that ends the line alone or after a "~대로" word ("이대로 진행").
-    A GO_LEADS word right before "진행해"/"진행하자" is part of that approval."""
+    A GO_LEADS word right before "진행해"/"진행하자" is part of that approval. English words and phrases
+    (EN_WORDS, EN_PHRASES) count too. Tokens come in lower case."""
     if custom:
         return [
             (i, i + len(words))
@@ -380,7 +413,16 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
         # "이어서 진행해", "계속 진행하자": the lead word belongs to the approval
         (i - 1 if i and GO_APPROVAL.fullmatch(token) and tokens[i - 1] in GO_LEADS else i, i + 1)
         for i, token in enumerate(tokens)
-        if APPROVAL.fullmatch(token)
+        if APPROVAL.fullmatch(token) or token in EN_WORDS
+    ]
+    spans = [
+        *spans,
+        *(
+            (i, i + len(phrase))
+            for phrase in EN_PHRASES
+            for i in range(len(tokens) - len(phrase) + 1)
+            if tuple(tokens[i : i + len(phrase)]) == phrase
+        ),
     ]
     if tokens and tokens[-1] == GO:
         if len(tokens) == 1:
@@ -393,9 +435,9 @@ def approval_spans(tokens: list[str], custom: list[list[str]]) -> list[tuple[int
 def line_kind(line: str, custom: list[list[str]]) -> str:
     """ "full" when the line is only approval words, fillers, option names and their labels; "part" when it has an
     approval word next to other words; "none" when it has none or a negation."""
-    if NEGATION.search(line):
+    if NEGATION.search(line) or EN_NEGATION.search(line):
         return "none"
-    tokens = tokens_of(line)
+    tokens = tokens_of(line.lower())
     spans = approval_spans(tokens, custom)
     if not spans:
         return "none"
@@ -428,13 +470,18 @@ def approval(prompt: str, custom: list[list[str]]) -> str:
     return "none" if all(kind == "none" for kind in kinds) else "mixed"
 
 
+def en_skip(prompt: str) -> bool:
+    """True when the prompt opens with the English skip phrase."""
+    return bool(EN_SKIP.match(prompt.lstrip()))
+
+
 def decide(
     prompt: str, transcript: str, custom: list[list[str]]
 ) -> tuple[str, str] | None:
     """(state, reason) for this prompt, or None when the prompt is not the user's words."""
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
-    if SKIP in prompt:
+    if SKIP in prompt or en_skip(prompt):
         return "unlocked", "skip"
     kind = approval(prompt, custom)
     if kind != "all":
