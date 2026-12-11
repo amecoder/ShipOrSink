@@ -158,10 +158,10 @@ TC는 AC를 검증하기 위한 테스트 케이스다.
 - 오래 도는 스텔스는 터미널에서 시작 명령으로 연다. 그 세션에만 자동 압축이 켜지고, 컨텍스트가 `stealth_compact_pct`(기본 60%, 1M 모델은 1M 기준)에 닿으면 대화를 압축한다. 압축 직후 훅이 지금 작업·단계·남은 AC 를 다시 넣어 같은 일을 이어 간다. 사용자 설정 파일은 바꾸지 않는다
 
 ```bash
-bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.7.1/scripts/sos-stealth.sh
+bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.8.0/scripts/sos-stealth.sh
 ```
 
-기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.7.1` 은 설치한 판으로 바꾼다.
+기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.8.0` 은 설치한 판으로 바꾼다.
 
 - 터미널이 닫히면 스텔스는 끊긴 세션에 묶인 채 선다. 같은 자리에서 새 세션을 열면 첫 답에서 알려 주고, 사람이 「이어서 진행」이라고 쓰면 새 세션이 넘겨받는다. `claude --resume` 으로 같은 대화를 다시 열어도 된다
 
@@ -225,11 +225,11 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.7.1/scripts/sos
 | `stealth_compact_pct` | 1~95 의 정수 (기본 `60`) | `sos-stealth.sh` 로 연 스텔스 세션의 자동 압축 기준. 스텔스 중에는 컨텍스트 가드가 알리지 않는다 |
 | `context_window` | `auto`/`200k`/`1m` (기본 `auto`) | 컨텍스트 가드가 쓰는 창 크기. `auto` 는 모델 이름에 `[1m]` 이 있으면 1M 으로 본다. 세션 중 `/model` 로 1M 모델을 골랐다면 `1m` 으로 적는다 |
 
-어렵다는 말이 주마다 몇 번 잡혔는지는 터미널에서 이렇게 센다. 기록 폴더를 `CLAUDE_PLUGIN_DATA` 로 알려 줘야 한다. 빠뜨리면 기록이 있어도 0건으로 나온다. 경로의 `0.7.1` 은 설치한 판으로 바꾼다.
+어렵다는 말이 주마다 몇 번 잡혔는지는 터미널에서 이렇게 센다. 기록 폴더를 `CLAUDE_PLUGIN_DATA` 로 알려 줘야 한다. 빠뜨리면 기록이 있어도 0건으로 나온다. 경로의 `0.8.0` 은 설치한 판으로 바꾼다.
 
 ```bash
 C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-CLAUDE_PLUGIN_DATA="$C/plugins/data/sos-shiporsink" python3 "$C"/plugins/cache/*/sos/0.7.1/hooks/confusion_watch.py --report
+CLAUDE_PLUGIN_DATA="$C/plugins/data/sos-shiporsink" python3 "$C"/plugins/cache/*/sos/0.8.0/hooks/confusion_watch.py --report
 ```
 
 되짚기 장치는 `claude -p` 와 SDK 세션에서는 동작하지 않는다. 승인할 사람이 없기 때문이다.
