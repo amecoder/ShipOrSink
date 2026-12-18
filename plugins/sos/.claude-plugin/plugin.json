@@ -81,6 +81,12 @@
       "description": "sos:grill 이 질문을 내는 방식. batch(라운드마다 한 번에), one(한 턴에 하나씩, 쉬운 설명과 추천), doc(질문서 문서에 답을 채움) 중 하나. 대화에서 「하나씩」「문서로」「한 번에」라고 말하면 그 캐묻기 동안만 바꾼다. 기본 batch.",
       "default": "batch"
     },
+    "decision_mode": {
+      "type": "string",
+      "title": "정할 것 묻는 방식",
+      "description": "사용자가 정할 것이 여럿일 때 묻는 방식. one(한 답에 하나씩 묻고 남은 것은 열린 작업에 결정 대기로 남김), batch(한 답에 모두 번호를 붙여 물음) 중 하나. 비었거나 두 값 밖이면 one. claude -p 같은 비대화형 실행은 batch. sos:grill 캐묻기는 grill_mode 를 따른다. 기본 one.",
+      "default": "one"
+    },
     "stealth_deny": {
       "type": "string",
       "title": "스텔스 배포 차단 추가 패턴",
