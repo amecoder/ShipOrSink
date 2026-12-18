@@ -4,6 +4,8 @@
 The sos output style (output-styles/beginner-friendly.md, 「정할 것을 물을 때」) ends such a reply with a
 decision block: each lead line below followed by a bullet list. When a part is missing, or a bold
 sub-heading follows the block, the model is told before its next reply. The previous reply is not rewritten.
+With the plugin option `decision_mode` at one (the default), a reply with two or more decision blocks is
+reported too: that mode asks one decision per reply (decision-mode.sh tells the model).
 
 Off unless the user turned on the plugin option `decision_shape` (decision-shape.sh checks it).
 Fails open: any error ends with exit 0 and no output.
@@ -43,6 +45,7 @@ DECISION_PARTS = (
 )
 # The block ends the reply: after it only the status line and the open-tasks list follow.
 SUBHEAD = re.compile(r"^\s*\*\*[^*\n]+\*\*\s*$")
+RECOMMEND = re.compile(r"내 추천은")  # one per decision block
 FENCE = re.compile(r"^\s*(?:```|~~~)")
 
 
@@ -121,7 +124,33 @@ def subhead_after_block(lines: list[str]) -> str | None:
     return None
 
 
-def decision_shape(text: str) -> list[dict[str, Any]]:
+def decision_mode() -> str:
+    """The plugin option decision_mode, read the way decision-mode.sh reads it."""
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk-"):
+        return "batch"  # nobody can answer one question at a time
+    raw = "".join(
+        os.environ.get("CLAUDE_PLUGIN_OPTION_DECISION_MODE", "").split()
+    ).lower()
+    return raw if raw in ("one", "batch") else "one"
+
+
+def block_count(text: str, mode: str) -> list[dict[str, Any]]:
+    """In mode one, report a reply that asks two or more decision blocks at once."""
+    found = [line.strip() for line in text.splitlines() if RECOMMEND.search(line)]
+    if mode != "one" or len(found) < 2:
+        return []
+    why = (
+        f"decision_mode 가 one 인데 한 답에 정할 것 묶음이 {len(found)}개다. 다음부터는 다른 결정을 가장 많이 "
+        "여는 것 하나만 묶음으로 묻고, 남은 결정은 열린 작업에 (결정 대기)로 남긴다"
+    )
+    return [{"rule": "decisionCount", "quote": found[1], "why": why}]
+
+
+def decision_shape(text: str, mode: str = "batch") -> list[dict[str, Any]]:
+    return block_count(text, mode) + block_shape(text)
+
+
+def block_shape(text: str) -> list[dict[str, Any]]:
     lines = text.splitlines()
     ask = next((line.strip() for line in lines if DECISION_ASK.search(line)), None)
     if ask is None or len(GRILL_ANSWER.findall(text)) >= 2:
@@ -167,7 +196,7 @@ def main() -> None:
     text = prose_only(last_reply(transcript))
     if len(text) < MIN_REPLY_CHARS or not HANGUL.search(text):
         return
-    findings = decision_shape(text)
+    findings = decision_shape(text, decision_mode())
     if not findings:
         return
     head = "[sos 묶음 모양 검사] 직전 답에서 찾은 것이다. 직전 답은 다시 쓰지 않고, 이번 답에서 같은 모양을 피한다."

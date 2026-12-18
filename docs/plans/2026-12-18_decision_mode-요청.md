@@ -4,7 +4,7 @@ date: 2026-12-18
 type: plan
 project: ShipOrSink
 tags: [sos, output-style, decision-shape, userConfig, request]
-status: requested
+status: in-progress
 ---
 
 # decision_mode 설정 요청
@@ -26,9 +26,15 @@ status: requested
    - 처음엔 기준 개수까지 묶어 묻는 split 값도 두려 했으나 사용자 결정으로 뺐다. 기본값이 `one` 이라 고를 사람이 거의 없다
 3. **기본값은 `one` 이다.** 사용자가 고른 방식을 sos 의 기본 경험으로 한다. 머신마다 설정을 넣지 않아도 같게 동작한다
 
-## 확인 대기
+## 정한 것 (이 저장소 세션, 2026-12-18)
 
-4. **릴리스 범위** — 버전 번호(0.9.0 추천: 기본 동작이 바뀐다), 다른 변경과 묶을지. 아직 묻지 않았다
+4. **릴리스 범위** — 이 PR 을 머지한 뒤 바로 0.9.0 으로 릴리스한다. 기본 동작이 바뀌어 Y 를 올린다. 지금 `## 다음 릴리스` 에 다른 변경이 없다
+
+## 구현에서 정한 것
+
+- 알림은 새 훅 `hooks/decision-mode.sh` 가 맡는다. 파이썬 없이 bash 로만 짜서 글마다 걸리는 시간을 늘리지 않는다. `decision_shape` 를 꺼도 알림은 나간다
+- 묶음 개수 검사는 `decision_shape.py` 의 `block_count` 가 「내 추천은」 줄을 센다. `decision_shape` 를 끄면 이 검사도 꺼진다
+- 시험은 `tests/test-decision-mode.sh`(27건)
 
 ## 구현할 때 볼 점
 
