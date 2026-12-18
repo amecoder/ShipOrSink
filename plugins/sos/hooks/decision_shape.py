@@ -45,7 +45,8 @@ DECISION_PARTS = (
 )
 # The block ends the reply: after it only the status line and the open-tasks list follow.
 SUBHEAD = re.compile(r"^\s*\*\*[^*\n]+\*\*\s*$")
-RECOMMEND = re.compile(r"내 추천은")  # one per decision block
+# The lead line of a decision block starts with it; a quote in prose or in a code block is not a block.
+RECOMMEND = re.compile(r"^\s*내 추천은")
 FENCE = re.compile(r"^\s*(?:```|~~~)")
 
 
@@ -128,15 +129,24 @@ def decision_mode() -> str:
     """The plugin option decision_mode, read the way decision-mode.sh reads it."""
     if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk-"):
         return "batch"  # nobody can answer one question at a time
-    raw = "".join(
-        os.environ.get("CLAUDE_PLUGIN_OPTION_DECISION_MODE", "").split()
-    ).lower()
+    # trim ASCII whitespace only, as decision-mode.sh does: "ba tch" or a no-break space stays unknown
+    raw = (
+        os.environ.get("CLAUDE_PLUGIN_OPTION_DECISION_MODE", "")
+        .strip(" \t\n\r\f\v")
+        .lower()
+    )
     return raw if raw in ("one", "batch") else "one"
 
 
 def block_count(text: str, mode: str) -> list[dict[str, Any]]:
     """In mode one, report a reply that asks two or more decision blocks at once."""
-    found = [line.strip() for line in text.splitlines() if RECOMMEND.search(line)]
+    found: list[str] = []
+    fenced = False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and RECOMMEND.match(line):
+            found.append(line.strip())
     if mode != "one" or len(found) < 2:
         return []
     why = (

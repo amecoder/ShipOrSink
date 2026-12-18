@@ -8,7 +8,9 @@
 # (claude -p and the SDK: CLAUDE_CODE_ENTRYPOINT=sdk-*) is batch. sos:grill follows grill_mode instead.
 # Plain bash: it runs on every prompt. Never blocks: always exit 0.
 cat >/dev/null 2>&1 # read stdin so the writer never meets a closed pipe
-mode=$(printf '%s' "${CLAUDE_PLUGIN_OPTION_DECISION_MODE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+# trim ASCII whitespace at both ends only (decision_shape.py reads it the same way)
+mode=$(printf '%s' "${CLAUDE_PLUGIN_OPTION_DECISION_MODE:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
+  LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 case "$mode" in one | batch) ;; *) mode=one ;; esac
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) mode='batch' ;; esac
 if [ "$mode" = one ]; then

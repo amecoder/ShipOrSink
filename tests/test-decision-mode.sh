@@ -46,6 +46,8 @@ notice -unset;   is_one && ok "unset"   || bad "unset: $out"
 notice '${user_config.decision_mode}'; is_one && ok "placeholder" || bad "placeholder: $out"
 notice split;    is_one && ok "split (removed value)" || bad "split: $out"
 notice doc;      is_one && ok "doc (a grill_mode value)" || bad "doc: $out"
+notice "ba tch"; is_one && ok "'ba tch' (space inside) is one" || bad "ba tch: $out"
+notice $'batch\u00a0'; is_one && ok "batch with a trailing no-break space is one" || bad "nbsp: $out"
 
 echo "M3 nobody can answer in claude -p or the SDK: batch whatever the option says"
 notice one sdk-cli; is_batch && ok "sdk-cli with one" || bad "sdk-cli: $out"
@@ -95,6 +97,23 @@ echo "M5 one: two decision blocks in one reply are reported; one block is not"
 shape "$W/two.jsonl" one;    [ "$RC" = 0 ] && printf '%s' "$out" | grep -q decisionCount && ok "two blocks reported" || bad "two blocks under one: $out"
 shape "$W/two.jsonl" -unset; printf '%s' "$out" | grep -q decisionCount && ok "two blocks reported when unset (default one)" || bad "unset: $out"
 shape "$W/one.jsonl" one;    [ -z "$out" ] && ok "one block silent" || bad "one block: $out"
+
+echo "M5b the phrase quoted in prose, inside a code block, or one real block plus a quote: not counted"
+mk_transcript "$W/quote.jsonl" "문서에서 ‘내 추천은’을 찾아봤어.
+예시에도 ‘내 추천은’이 들어 있어서 두 줄이 검색됐어."
+mk_transcript "$W/fence.jsonl" "아래는 출력 형식을 설명하는 예시 두 줄이야.
+\`\`\`text
+내 추천은 A야.
+내 추천은 B야.
+\`\`\`"
+mk_transcript "$W/mixed.jsonl" "$ONE_BLOCK
+참고로 묶음은 줄머리 「내 추천은」으로 시작해."
+for f in quote fence mixed; do
+  shape "$W/$f.jsonl" one; [ -z "$out" ] && ok "$f silent" || bad "$f: $out"
+done
+for v in "ba tch" $'batch\u00a0'; do
+  shape "$W/two.jsonl" "$v"; printf '%s' "$out" | grep -q decisionCount && ok "check agrees with the notice for '$v' (one)" || bad "'$v' read as batch by the check: $out"
+done
 
 echo "M6 batch, or a run nobody can answer: two blocks are fine"
 shape "$W/two.jsonl" batch;        [ -z "$out" ] && ok "batch silent" || bad "batch: $out"
