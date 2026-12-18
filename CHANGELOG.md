@@ -11,6 +11,7 @@
 
 기본 동작이 바뀐다. 사용자가 정할 것이 여럿이면 Claude 가 한 답에 하나씩 묻고, 남은 결정은 열린 작업에 「결정 대기」로 남긴다. 예전처럼 한 답에 모두 받으려면 `/plugin configure sos@shiporsink` 에서 `decision_mode` 를 `batch` 로 바꾼다. `sos:grill` 캐묻기는 지금처럼 `grill_mode` 를 따른다.
 
+- **#85** `0bc8f8e` 빌드: sos 0.9.0 릴리스
 - **#84** `47ad8bc` 기능: 정할 것을 한 답에 하나씩 묻는 decision_mode 설정
   - 새 설정 `decision_mode`(`one`·`batch`, 기본 `one`). 새 훅 `decision-mode.sh` 가 글마다 지금 값을 Claude 에게 알린다. 비었거나 두 값 밖이면 `one`, `claude -p` 같은 비대화형 실행은 `batch`
   - `one` 에서 한 답에 묶음이 둘 이상이면 묶음 모양 검사가 알린다. 줄 맨 앞의 「내 추천은」만, 코드 블록 밖에서만 센다
