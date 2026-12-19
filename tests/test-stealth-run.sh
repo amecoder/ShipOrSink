@@ -209,6 +209,39 @@ o = json.load(open(sys.argv[1]))["userConfig"]["stealth_wait_ci"]
 sys.exit(0 if o["type"] == "boolean" and o["default"] is False else 1)
 PYEOF
 
+echo "R2c the gate runs the comment and overlap checks itself on the HEAD"
+R_R2="$R"; G_R2="$G"  # R3 goes on with the repo of R2
+R="$(approved_repo)"; G="$(tmpd)"
+stub "$G" gh 'case "$*" in *"pr checks"*) exit 0;; *statusCheckRollup*) echo 1;; *"pr view"*) git rev-parse HEAD;; esac'
+cgate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1); }
+printf 'x = 1  # HACK\n' > "$R/app.py"; git -C "$R" add app.py; git -C "$R" commit -qm "stopgap note"
+printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
+OUT="$(cgate)"; RC=$?
+expect "a stopgap comment refuses the merge" 1 "$RC"
+printf '%s' "$OUT" | grep -q 'comment-check' && ok "names the comment check" || bad "message: $OUT"
+RF="$(python3 "$PLUGIN/scripts/sos_results.py" --cwd "$R" record comment-check PASS --base main)"
+OUT="$(cgate)"; RC=$?
+expect "a PASS written by hand does not count: the gate checks again" 1 "$RC"
+grep -q '"status": "FAIL"' "$RF" && ok "the gate overwrote the hand-written result" || bad "result: $(cat "$RF")"
+printf 'x = 1  # read by the plugin loader\n' > "$R/app.py"; git -C "$R" commit -qam "say why"
+printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
+OUT="$(cgate)"; RC=$?
+expect "a plain comment passes the gate" 0 "$RC"
+mkdir "$R/docs/COMMENT-LEDGER.md"  # an empty folder: git status stays clean, the check cannot read its ledger
+OUT="$(cgate)"; RC=$?
+expect "a rerun that breaks does not reuse the earlier PASS" 1 "$RC"
+printf '%s' "$OUT" | grep -q 'comment-check' && ok "names the broken comment check" || bad "message: $OUT"
+rmdir "$R/docs/COMMENT-LEDGER.md"
+OUT="$(PYTHONPATH="$PLUGIN/scripts" python3 -c 'from sos_stealth_merge import done_limit as d; print(d(0), d(100), d(560))' 2>&1)"
+[ "$OUT" = "540 470 30" ] && ok "done.sh gets what is left of the 570 s budget after the checks" || bad "done_limit: $OUT"
+git -C "$R" checkout -q main; printf 'y = 2\n' > "$R/app.py"; git -C "$R" add app.py; git -C "$R" commit -qm "main: app"
+git -C "$R" checkout -q feat/demo
+printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
+OUT="$(cgate)"; RC=$?
+expect "a file the base also changed refuses the merge" 1 "$RC"
+printf '%s' "$OUT" | grep -q 'stale-branch' && ok "names the overlap check" || bad "message: $OUT"
+R="$R_R2"; G="$G_R2"
+
 echo "R3 gh pr merge only with the recorded head"
 bguard() { python3 -c 'import json,sys; print(json.dumps({"session_id":"s1","cwd":sys.argv[1],"tool_name":"Bash","tool_input":{"command":sys.argv[2]}}))' "$1" "$2" | python3 "$GUARD" 2>/dev/null; GRC=$?; }
 bguard "$R" "gh pr merge 7 --squash --match-head-commit $SHA"

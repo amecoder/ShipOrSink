@@ -840,6 +840,30 @@ cp "$DD/done.sh" "$DD/done.sh.frozen"
 popd >/dev/null || exit 99
 expect_bash e3 deny "bash $DD/done.sh"
 
+echo "[E3b] PR 1: sos 의 comment-check.py 는 <base> [--head <sha>] 모양으로만 통과하고, 다른 경로·다른 인자는 막힌다"
+prompt e3b "수정해 줘"
+CCK="$PLUGIN/scripts/comment-check.py"
+mkdir -p "$R/fake/scripts" && cp "$CCK" "$R/fake/scripts/comment-check.py"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3b pass "$c"; done <<EOF
+python3 $CCK main
+python3 $CCK origin/main
+python $CCK origin/main --head abc1234
+python3 "$CCK" origin/main --head 0123456789abcdef0123456789abcdef01234567
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3b deny "$c"; done <<EOF
+python3 $R/fake/scripts/comment-check.py main
+python3 $CCK
+python3 $CCK main extra
+python3 $CCK main --head
+python3 $CCK main --head HEAD~1
+python3 $CCK --head abc1234 main
+python3 $CCK -x
+python3 $CCK main --head abc1234 --head def5678
+python3 -I $CCK main
+CLAUDE_PLUGIN_ROOT=$PLUGIN python3 $CCK main
+EOF
+expect_bash e3b deny 'python3 "$SOS_ROOT/scripts/comment-check.py" origin/main'
+
 echo "[E4] 0.4.5 리뷰: 폴더를 옮긴 명령·mypy 허용 목록 밖 옵션·플러그인 환경 변수 앞붙임은 막고, ship 스킬 명령 꼴은 통과한다"
 prompt e4 "수정해 줘"
 # a second repo on the same branch whose done.sh at the same relative path is a different script

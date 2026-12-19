@@ -19,6 +19,9 @@
 #         a skipped check goes to stderr so a skip is not read as "no overlap")
 # exit 1: overlap; the files and the base commits that changed them go to stderr
 # exit 2: unknown argument or an option without its value
+#
+# Every outcome is also recorded per commit (sos_results.py): PASS, FAIL, or SKIP when the check could not run.
+# A SKIP keeps the exit 0 above, but it does not satisfy the stealth merge gate.
 set -uo pipefail
 
 usage() { echo "usage: stale-branch.sh [--repo <dir>] [--base <ref>]"; }
@@ -34,8 +37,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-pass() { exit 0; }
-skip() { echo "[sos 겹침 검사] 건너뜀: $1 — 겹침 여부를 확인하지 못했다(통과로 처리)" >&2; exit 0; }
+RESULTS="$(dirname "${BASH_SOURCE[0]}")/sos_results.py"
+# record <STATUS> [detail]: keep the outcome for this commit; a failure to record never changes the exit
+record() {
+  local args=(--cwd "$REPO" record stale-branch "$1")
+  [ -n "${BASE_SHA:-}" ] && args+=(--base "$BASE_SHA")
+  [ -n "${2:-}" ] && args+=(--detail "$2")
+  python3 "$RESULTS" "${args[@]}" >/dev/null 2>&1 || true
+}
+pass() { record PASS; exit 0; }
+skip() { record SKIP "$1"; echo "[sos 겹침 검사] 건너뜀: $1 — 겹침 여부를 확인하지 못했다(통과로 처리)" >&2; exit 0; }
 # quotePath=false keeps non-ASCII names as they are, so they match the pathspec given to git log below
 g() { git -C "$REPO" -c core.quotePath=false "$@" 2>/dev/null; }
 
@@ -69,6 +80,7 @@ OVERLAP="$(comm -12 <(printf '%s\n' "$BRANCH_FILES" | sort -u) <(printf '%s\n' "
 [ -n "$OVERLAP" ] || pass
 
 CUR="$(g rev-parse --abbrev-ref HEAD)"
+record FAIL "겹친 파일: $(printf '%s' "$OVERLAP" | tr '\n' ' ')"
 {
   echo "[sos 겹침 검사] '$CUR' 이 '$BASE' 에서 갈라진 뒤, '$BASE' 에서도 같은 파일이 바뀌었다."
   echo "이대로 머지하면 '$BASE' 쪽 변경이 조용히 사라질 수 있다."
