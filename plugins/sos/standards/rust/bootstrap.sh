@@ -249,6 +249,8 @@ if [[ -f "Cargo.toml" ]]; then
         echo "      pedantic = { level = \"warn\", priority = -1 }"
         echo "      dbg_macro = \"deny\""
         echo "      unwrap_used = \"warn\""
+        echo "      allow_attributes = \"warn\""
+        echo "      allow_attributes_without_reason = \"warn\""
         echo ""
         echo "      [lints.rust]"
         echo "      unsafe_code = \"deny\""

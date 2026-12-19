@@ -26,6 +26,9 @@ select = [
     "S",              # bandit (보안)
     "C90",            # mccabe 복잡도
     "PL",             # pylint
+    "FIX",            # FIXME · TODO · XXX · HACK 주석 금지 — 남은 일은 이슈로 옮긴다
+    "PGH003",         # type: ignore 에 규칙 코드 필수
+    "PGH004",         # noqa 에 규칙 코드 필수
 ]
 ignore = [
     "B008",           # FastAPI: Depends() in function defaults (의도적)
@@ -39,7 +42,6 @@ ignore = [
     "PLR0911",        # too-many-return-statements
     "PLR0912",        # too-many-branches
     "PLR0915",        # too-many-statements
-    "RUF100",         # unused noqa directives: per-file 관리
 ]
 
 [tool.ruff.lint.mccabe]

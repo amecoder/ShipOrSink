@@ -139,6 +139,11 @@ dotnet_diagnostic.S138.severity = warning    # 함수 길이 (SonarLint.xml max)
 dotnet_diagnostic.S1200.severity = warning   # 클래스 응집도
 dotnet_diagnostic.S107.severity = warning    # 파라미터 7개 초과 금지
 
+# 임시방편 주석 · 억제 사유 — 남은 일은 이슈로 옮기고, SuppressMessage 에는 Justification 을 쓴다
+dotnet_diagnostic.S1134.severity = warning   # FIXME 주석
+dotnet_diagnostic.S1135.severity = warning   # TODO 주석
+dotnet_diagnostic.SA1404.severity = warning  # 사유(Justification) 없는 SuppressMessage
+
 # ── Markdown / YAML / JSON ───────────────────────────────────────────────────
 [*.{md,markdown}]
 trim_trailing_whitespace = false

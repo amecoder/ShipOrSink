@@ -126,7 +126,6 @@ analyzer_rules:
 
 # ── Disabled rules ───────────────────────────────────────────────────────────
 disabled_rules:
-  - todo   # Allow TODO comments during development
   - trailing_comma   # SwiftFormat handles this
 
 # ── Rule configurations ──────────────────────────────────────────────────────

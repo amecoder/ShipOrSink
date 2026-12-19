@@ -22,11 +22,12 @@ repos:
     hooks:
       - id: google-java-format
         name: google-java-format
+        # YAML folds these lines into one, so every command ends with `;`
         entry: bash -c '
-          if command -v google-java-format &>/dev/null; then
-            google-java-format --replace --aosp "$@"
+          if command -v google-java-format >/dev/null 2>&1; then
+            google-java-format --replace --aosp "$@";
           else
-            echo "[SKIP] google-java-format not installed"
+            echo "[SKIP] google-java-format not installed";
           fi' --
         language: system
         files: \.java$
@@ -37,13 +38,13 @@ repos:
     hooks:
       - id: checkstyle
         name: checkstyle (Google Style)
+        # YAML folds these lines into one, so every command ends with `;`
         entry: bash -c '
-          ROOT=$(git rev-parse --show-toplevel)
-          cd "$ROOT" || exit 1
-          if [[ -f "gradlew" ]]; then
-            ./gradlew checkstyleMain --daemon -q
+          cd "$(git rev-parse --show-toplevel)" || exit 1;
+          if [ -f gradlew ]; then
+            ./gradlew checkstyleMain checkstyleTest --daemon -q;
           else
-            echo "[SKIP] gradlew not found"
+            echo "[SKIP] gradlew not found";
           fi'
         language: system
         files: \.java$
@@ -55,13 +56,13 @@ repos:
     hooks:
       - id: spotbugs
         name: spotbugs static analysis
+        # YAML folds these lines into one, so every command ends with `;`
         entry: bash -c '
-          ROOT=$(git rev-parse --show-toplevel)
-          cd "$ROOT" || exit 1
-          if [[ -f "gradlew" ]]; then
-            ./gradlew spotbugsMain --daemon -q
+          cd "$(git rev-parse --show-toplevel)" || exit 1;
+          if [ -f gradlew ]; then
+            ./gradlew spotbugsMain --daemon -q;
           else
-            echo "[SKIP] gradlew not found"
+            echo "[SKIP] gradlew not found";
           fi'
         language: system
         files: \.java$

@@ -12,7 +12,10 @@ analyzer:
     dead_code: warning
     unused_import: warning
     unused_local_variable: warning
-    todo: ignore
+    # Work markers in comments: move the work to an issue
+    todo: error
+    fixme: error
+    hack: error
 
   # Exclude generated files from analysis
   exclude:
@@ -132,7 +135,6 @@ linter:
     use_colored_box: true
     use_decorated_box: true
     use_enums: true
-    use_if_null_to_conditional_assignment: true
     use_is_even_rather_than_modulo: true
     use_named_constants: true
     use_raw_strings: true
@@ -140,6 +142,10 @@ linter:
     use_string_buffers: true
     use_super_parameters: true
     use_to_and_as_if_applicable: true
+
+    # ── Suppressions: `// ignore: <rule>` needs a reason above it and must silence something ──
+    document_ignores: true
+    unnecessary_ignore: true
 
     # ── Pub ────────────────────────────────────────────────────────────────────
     sort_pub_dependencies: true
