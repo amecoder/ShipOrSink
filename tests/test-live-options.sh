@@ -5,6 +5,8 @@
 #   order: settings.json (pluginConfigs["sos@shiporsink"].options) > environment > the hook's default
 #   a settings file that is missing, broken or silent on the option leaves the environment's value
 #   an organization's managed settings may own an option: then only the environment is read
+#   a run can write settings.json, so the file alone never loosens a guard: danger_guard goes off only when the
+#   window was told so too (a window that opened with it off has no such cover), and the stealth options are read from the environment alone
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
 H="$PLUGIN/hooks"
@@ -48,20 +50,40 @@ for shape in '[]' '{"pluginConfigs":[]}' '{"pluginConfigs":{"sos@shiporsink":3}}
   both "shape $shape" 40 context_guard_pct 40
 done
 
+echo "L2b a value that is no word, number or switch is not taken"
+saved '{"context_guard_pct":{},"decision_mode":["batch"]}'
+both "an object" 40 context_guard_pct 40
+both "a list" one decision_mode one
+
+echo "L2c without jq both readers keep the window's value, so two hooks never disagree"
+mkdir -p "$W/nojq"
+for c in bash python3 env; do ln -sf "$(python3 -c 'import shutil, sys; print(sys.executable if sys.argv[1] == "python3" else shutil.which(sys.argv[1]))' "$c")" "$W/nojq/$c"; done
+saved '{"decision_mode":"batch"}'
+is "no jq (sh)" one "$(PATH="$W/nojq" sh_opt decision_mode one)"
+is "no jq (py)" one "$(CLAUDE_PLUGIN_OPTION_DECISION_MODE=one PATH="$W/nojq" python3 -c \
+  'import sys; sys.path.insert(0, sys.argv[1]); from sos_option import option; print(option("decision_mode"))' "$PLUGIN/scripts")"
+
 echo "L3 managed settings: the file does not override what the organization set"
 saved '{"danger_guard":false}'
 : >"$CLAUDE_CONFIG_DIR/remote-settings.json"
 both "managed" true danger_guard true
 rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
+# The system paths cannot be written here, so only that both readers know the same ones.
+for p in managed-settings.json managed-settings.d 'Managed Preferences/com.anthropic.claudecode.plist'; do
+  grep -qF "$p" "$H/option.sh" && grep -qF "$p" "$PLUGIN/scripts/sos_option.py" && ok "both look for $p" || bad "both look for $p"
+done
 both "not managed" false danger_guard true
 
 echo "L4 danger guard: on unless a readable value says off"
 danger() {
   jq -nc '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"rm -rf /"}}' \
-    | env ${1:+CLAUDE_PLUGIN_OPTION_DANGER_GUARD="$1"} bash "$H/danger-guard.sh" 2>/dev/null \
+    | env -u CLAUDE_PLUGIN_OPTION_DANGER_GUARD ${1:+CLAUDE_PLUGIN_OPTION_DANGER_GUARD="$1"} bash "$H/danger-guard.sh" 2>/dev/null \
     | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null
 }
-saved '{"danger_guard":false}'; is "saved off, window says on" "" "$(danger true)"
+saved '{"danger_guard":false}'; is "saved off, window says on" deny "$(danger true)"
+saved '{"danger_guard":false}'; is "saved off, window says nothing" deny "$(danger '')"
+saved '{"danger_guard":false}'; is "saved off, window says off" "" "$(danger false)"
+saved '{}';                     is "not saved, window says off" "" "$(danger false)"
 saved '{"danger_guard":true}';  is "saved on, window says off" deny "$(danger false)"
 saved '{}';                     is "not saved" deny "$(danger '')"
 printf '{' >"$SETTINGS";        is "broken file" deny "$(danger '')"
@@ -108,9 +130,16 @@ saved '{"confusion_words":"꼬였어"}'
 [ -n "$(chat confusion_watch.py CONFUSION_WATCH '꼬였어')" ] && ok "confusion_words" || bad "confusion_words"
 [ -n "$(chat cycle_suggest.py CYCLE_SUGGEST '로그인 기능 만들어 줘')" ] && ok "cycle_suggest on" || bad "cycle_suggest on"
 
+echo "L5b stealth options: what a run writes to the file does not loosen its own guard"
+saved '{"stealth_wait_ci":true,"stealth_deny":""}'
+stealth() { env CLAUDE_PLUGIN_OPTION_STEALTH_WAIT_CI=false CLAUDE_PLUGIN_OPTION_STEALTH_DENY='make deploy' \
+  python3 -c 'import sys; sys.path[:0] = sys.argv[1:3]; import sos_stealth_cmds, stealth_guard; print(eval(sys.argv[3]))' "$PLUGIN/scripts" "$H" "$1"; }
+is "stealth_wait_ci" False "$(stealth 'sos_stealth_cmds.wait_ci_on()')"
+is "stealth_deny" True "$(stealth 'stealth_guard.extra_problem("make deploy") is not None')"
+
 echo "L6 no hook or script reads an option from the environment by itself"
 # context_guard.py takes the threshold context-guard.sh resolved; the wrappers hand theirs to sos_option.
-left="$(grep -rnE 'environ.*CLAUDE_PLUGIN_OPTION_' "$PLUGIN/hooks" "$PLUGIN/scripts" --include='*.py' | grep -v 'sos_option.py' | grep -v 'CONTEXT_GUARD_PCT')"
+left="$(grep -rnE 'environ.*CLAUDE_PLUGIN_OPTION_' "$PLUGIN/hooks" "$PLUGIN/scripts" --include='*.py' | grep -v 'sos_option.py' | grep -vE 'CONTEXT_GUARD_PCT|OPTION_STEALTH_')"
 is "python" "" "$left"
 for f in danger-guard decision-mode decision-shape restate-gate context-guard; do
   grep -q 'sos_option ' "$H/$f.sh" && ok "$f.sh" || bad "$f.sh does not use sos_option"

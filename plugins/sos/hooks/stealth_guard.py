@@ -17,6 +17,7 @@ from __future__ import annotations
 # crash while the run is active blocks.
 
 import json
+import os
 import re
 import sys
 from functools import cache
@@ -24,7 +25,6 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 from sos_shell import write_targets  # noqa: E402  # pyright: ignore[reportMissingImports]
 from sos_stealth import (
     active,
@@ -65,7 +65,7 @@ class Ctx:
 
 
 def extra_problem(command: str) -> str | None:
-    extra = option("stealth_deny")
+    extra = os.environ.get("CLAUDE_PLUGIN_OPTION_STEALTH_DENY", "")
     for pat in (p.strip() for p in re.split(r"[,\n]", extra)):
         try:
             if pat and re.search(pat, command):
