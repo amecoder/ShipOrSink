@@ -69,10 +69,25 @@ saved '{"danger_guard":false}'
 both "managed" true danger_guard true
 rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
 # The system paths cannot be written here, so only that both readers know the same ones.
-for p in managed-settings.json managed-settings.d 'Managed Preferences/com.anthropic.claudecode.plist'; do
+for p in managed-settings.json managed-settings.d 'Library/Managed Preferences' com.anthropic.claudecode.plist; do
   grep -qF "$p" "$H/option.sh" && grep -qF "$p" "$PLUGIN/scripts/sos_option.py" && ok "both look for $p" || bad "both look for $p"
 done
 both "not managed" false danger_guard true
+
+# A person's own profile is found by account name, also where USER is not set.
+name="$(id -un)"
+got="$(env -u USER -u LOGNAME -u LNAME -u USERNAME python3 -c '
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import sos_option
+seen = []
+Path.exists = lambda self, **_: bool(seen.append(str(self)))
+sos_option.saved("danger_guard")
+print(any(f"/{sys.argv[2]}/" in p for p in seen if "Managed Preferences" in p))' "$PLUGIN/scripts" "$name")"
+is "own profile without USER (py)" True "$got"
+got="$(env -u USER bash -xc '. "$1"; sos_option danger_guard true' _ "$H/option.sh" 2>&1 | grep -c "Managed Preferences/$name/")"
+is "own profile without USER (sh)" 1 "$got"
 
 echo "L4 danger guard: on unless a readable value says off"
 danger() {

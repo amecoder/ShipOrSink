@@ -12,7 +12,7 @@ sos_option() {
     [ ! -e "/Library/Application Support/ClaudeCode/managed-settings.json" ] &&
     [ ! -e "/Library/Application Support/ClaudeCode/managed-settings.d" ] &&
     [ ! -e "/Library/Managed Preferences/com.anthropic.claudecode.plist" ] &&
-    [ ! -e "/Library/Managed Preferences/${USER:-}/com.anthropic.claudecode.plist" ] &&
+    [ ! -e "/Library/Managed Preferences/${USER:-$(id -un)}/com.anthropic.claudecode.plist" ] &&
     [ ! -e /etc/claude-code/managed-settings.json ] && [ ! -e /etc/claude-code/managed-settings.d ] &&
     value="$(jq -er --arg k "$1" '.pluginConfigs["sos@shiporsink"].options[$k] | if type == "null" or type == "object" or type == "array" then halt_error(1) else tostring end' \
       "$dir/settings.json" 2>/dev/null)"; then

@@ -10,21 +10,18 @@ read here: a run can write that file, so they come from the environment alone.
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import shutil
 from pathlib import Path
 
+PROFILE = "com.anthropic.claudecode.plist"
 PLUGIN_ID = "sos@shiporsink"
 MANAGED = (
     Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
     Path("/Library/Application Support/ClaudeCode/managed-settings.d"),
-    Path("/Library/Managed Preferences/com.anthropic.claudecode.plist"),
-    Path(
-        "/Library/Managed Preferences",
-        os.environ.get("USER", ""),
-        "com.anthropic.claudecode.plist",
-    ),
+    Path("/Library/Managed Preferences", PROFILE),
     Path("/etc/claude-code/managed-settings.json"),
     Path("/etc/claude-code/managed-settings.d"),
 )
@@ -37,11 +34,12 @@ def saved(name: str) -> str | None:
         return None
     try:
         base = Path(config) if config else Path.home() / ".claude"
-        if any(p.exists() for p in (base / "remote-settings.json", *MANAGED)):
+        own = Path("/Library/Managed Preferences", getpass.getuser(), PROFILE)
+        if any(p.exists() for p in (base / "remote-settings.json", own, *MANAGED)):
             return None
         settings = json.loads((base / "settings.json").read_text(encoding="utf-8"))
         value = settings["pluginConfigs"][PLUGIN_ID]["options"][name]
-    except (OSError, ValueError, RuntimeError, LookupError, TypeError):
+    except (OSError, ValueError, RuntimeError, LookupError, TypeError, ImportError):
         return None
     if isinstance(value, bool):
         return "true" if value else "false"
