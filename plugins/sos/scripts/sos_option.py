@@ -45,7 +45,7 @@ def saved(name: str) -> str | None:
         own = Path("/Library/Managed Preferences", account(), PROFILE)
         remote = base / "remote-settings.json"
         # Claude Code leaves an empty object there for an account without an organization policy.
-        if remote.exists() and json.loads(remote.read_text(encoding="utf-8")) != {}:
+        if remote.exists() and b"".join(remote.read_bytes().split()) != b"{}":
             return None
         if any(p.exists() for p in (own, *MANAGED)):
             return None

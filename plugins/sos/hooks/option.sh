@@ -7,8 +7,8 @@
 # A run can write that file too, so what guards a run does not follow it alone: see danger-guard.sh, and the
 # stealth options, which are read from the environment only.
 # no_policy <remote-settings.json>: no file, or the empty object Claude Code leaves for an account without an
-# organization policy. A file that cannot be judged counts as a policy.
-no_policy() { [ ! -e "$1" ] || [ "$(jq -c . "$1" 2>/dev/null)" = '{}' ]; }
+# organization policy. Anything else in the file counts as a policy.
+no_policy() { [ ! -e "$1" ] || [ "$(tr -d '[:space:]' <"$1" 2>/dev/null)" = '{}' ]; }
 
 sos_option() {
   local dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" value
