@@ -8,7 +8,7 @@
 # stealth options, which are read from the environment only.
 # no_policy <remote-settings.json>: no file, or the empty object Claude Code leaves for an account without an
 # organization policy. Anything else in the file counts as a policy.
-no_policy() { [ ! -e "$1" ] || [ "$(tr -d '[:space:]' <"$1" 2>/dev/null)" = '{}' ]; }
+no_policy() { [ ! -e "$1" ] || tr -d '[:space:]' <"$1" 2>/dev/null | cmp -s - <(printf '{}'); }
 
 sos_option() {
   local dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" value

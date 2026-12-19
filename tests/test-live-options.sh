@@ -75,6 +75,7 @@ for shape in '' '{' '[]' 'null' '3'; do
 done
 printf '{}{"model":"x"' >"$REMOTE"; both "an empty object and more" true danger_guard true
 printf '\357\273\277{}' >"$REMOTE"; both "an empty object after a byte order mark" true danger_guard true
+printf '{}\000' >"$REMOTE"; both "an empty object and a NUL" true danger_guard true
 rm -f "$REMOTE"
 # The system paths cannot be written here, so only that both readers know the same ones.
 for p in managed-settings.json managed-settings.d 'Library/Managed Preferences' com.anthropic.claudecode.plist; do
