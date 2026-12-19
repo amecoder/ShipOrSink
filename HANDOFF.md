@@ -3,21 +3,22 @@
 <!-- open-tasks:start -->
 ## 직전 세션 열린 작업 — 세션이 끝날 때 자동 저장 (세션별 · 새로 저장한 목록이 위)
 
-<!-- open-tasks:session id=81972287-6e06-405d-8f4c-b1aabc3bc054 saved=2026-12-19T22:30:39+09:00 -->
-### 세션 81972287 · 2026-12-19 22:25 에 쓴 목록 · 2026-12-19 22:30 저장 (/clear)
+<!-- open-tasks:session id=5fea50cb-e625-4dd2-9965-2a636d4cb280 saved=2026-12-20T00:21:53+09:00 -->
+### 세션 5fea50cb · 2026-12-20 00:21 에 쓴 목록 · 2026-12-20 00:21 저장 (/clear)
 
 열린 작업 (이 세션)
-  2. 지금 — 별도 PR 판정 엔진의 검사 ID 를 sos 주석 검사 목록에 맞추기. 그쪽 폴더 세션에서 해 (자기야)
-  3. 지금 — scv 플러그인 오류 고치기. `claude plugin install scv-dashboard@scv-claude-code`로 빠진 부품을 깔면 돼 (자기야)
-  4. 지금 — 개인 `CLAUDE.md`의 「번호 붙인 평문 질문으로 한 번에 모으고」 문장을 「`decision_mode`를 따른다」로 고치기. 개인 설정 세션에서 해 (자기야)
-  5. 지금 — 설정 저장소 `config/settings.json`의 sos 설정에도 `decision_mode: one` 넣기. 설정 저장소 세션에서 해 (자기야)
-  6. 지금 — 질문 54 답변의 「실제로 확인한 것」 부분을 자기야 경험으로 채우기 (자기야)
-  7. 지금 — 맥에서 sos를 0.9.0으로 올리고 설정 값 확인하기 (자기야)
-  8. 지금 — 스텔스 비공개 시험 저장소 지우기. 설정이 저장소 삭제를 막아서 직접 지워야 해 (자기야)
-  9. 지금 — 개인 설정의 되짚기 훅과 이어하기 안내문을 sos에 맞추고, `rules/bound.md`의 `--delete-branch` 문장 고치기. 설정 저장소 세션에서 해 (자기야)
-  10. 지금 — 시험 폴더 `desc/config`에서 로그아웃하기 (자기야)
-  11. 지금 — 설정 저장소 import 하기 (자기야)
-  12. PR 2 착수 전 — PR 2(언어별 린터 설정) 범위 승인 (예정)
+  1. 지금 — PR 2(언어별 린터 설정) 구현. 브랜치 `feat/comment-linters` 에서 시험 도구 준비부터 (진행 중) — `/clear` 뒤에 시작, 계획 docs/plans/2026-12-19_사람-PR-검토-줄이기-계획.md 「PR 2 착수 승인」
+  2. 지금 — 비공개 이름이 든 로컬 백업 브랜치 `backup/pr-review-reduction-local` 과 머지가 끝난 `feat/pr-review-reduction` 을 지울지 정하기 (결정 대기)
+  3. 지금 — 별도 PR 판정 엔진의 검사 ID 를 sos 주석 검사 목록에 맞추기. 그쪽 폴더 세션에서 해 (자기야)
+  4. 지금 — scv 플러그인 오류 고치기. `claude plugin install scv-dashboard@scv-claude-code` 로 빠진 부품을 깔면 돼 (자기야)
+  5. 지금 — 개인 `CLAUDE.md` 의 「번호 붙인 평문 질문으로 한 번에 모으고」 문장을 「`decision_mode` 를 따른다」로 고치기. 개인 설정 세션에서 해 (자기야)
+  6. 지금 — 설정 저장소 `config/settings.json` 의 sos 설정에도 `decision_mode: one` 넣기. 설정 저장소 세션에서 해 (자기야)
+  7. 지금 — 질문 54 답변의 「실제로 확인한 것」 부분을 자기야 경험으로 채우기 (자기야)
+  8. 지금 — 맥에서 sos 를 0.9.0 으로 올리고 설정 값 확인하기 (자기야)
+  9. 지금 — 스텔스 비공개 시험 저장소 지우기. 설정이 저장소 삭제를 막아서 직접 지워야 해 (자기야)
+  10. 지금 — 개인 설정의 되짚기 훅과 이어하기 안내문을 sos 에 맞추고, `rules/bound.md` 의 `--delete-branch` 문장 고치기. 설정 저장소 세션에서 해 (자기야)
+  11. 지금 — 시험 폴더 `desc/config` 에서 로그아웃하기 (자기야)
+  12. 지금 — 설정 저장소 import 하기 (자기야)
   13. PR 4 착수 전 — 이 머신의 `gh` 를 2.99.0 이상으로 올리기. 화면 증거를 PR 에 붙이는 `--attach` 가 그 판부터 있어 (자기야)
   14. PR 5 착수 전 — 백엔드 증거 PR 의 가설·기준선·판정 기준을 계획에 채우고 승인받기 (예정)
 
@@ -25,10 +26,12 @@
 
 ## ▶ 진행 중 — 사람 PR 검토 줄이기 (2026-12-20)
 
-계획 `docs/plans/2026-12-19_사람-PR-검토-줄이기-계획.md` 의 PR 6개 가운데 1개를 머지했다.
+계획 `docs/plans/2026-12-19_사람-PR-검토-줄이기-계획.md` 의 PR 6개 가운데 2개를 머지했다.
 
 - **PR #86 머지 (squash `03eb0b0`, 2026-12-20)**: 계획의 PR 1. 주석 검사 `comment-check.py`, 결과 기록 `sos_results.py`, COMMENT-LEDGER 보호, ship 5단계, 스텔스 관문과 되짚기 장치 연결. 리뷰 기록은 계획 문서 「PR 나누기」 절
-- **다음**: 계획의 PR 2(언어별 린터 설정, `tests/enforcement-comments.bats`). 범위를 승인받고 시작한다
+- **PR #87 머지 (squash `cd6a30a`, 2026-12-20)**: 계획의 PR 2. 언어 10개 린터 템플릿과 `tests/enforcement-comments.bats`. 칸별 결과와 한계는 계획 문서 「PR 2. 언어별 린터 설정」 절. 항상 실패하던 Java 로컬 훅 3종도 고쳤다
+- **시험 도구**: `~/.cache/sos-test-tools` 에 golangci-lint, TypeScript 도구(`ts/`), 컨테이너로 도는 SwiftLint(`swift/bin/`)가 있다. 쓰려면 `PATH=~/.cache/sos-test-tools/swift/bin:~/.cache/sos-test-tools/bin:$PATH TS_TOOLS_DIR=~/.cache/sos-test-tools/ts ASDF_DOTNET_VERSION=8.0.404 LINUX_SOURCEKIT_LIB_PATH=/usr/lib` 를 붙이고 샌드박스 밖에서 돌린다
+- **다음**: 계획의 PR 3(`ast-grep` 규칙 자리와 승격 고리). 범위를 승인받고 시작한다
 - **PR #88 머지 (squash `bb75dfd`, 2026-12-20)**: 이 계획과 별개. 훅이 실행할 때마다 `settings.json` 의 옵션을 읽어 열린 창도 바뀐 설정을 따른다. 0.10.0 에 들어갔다
 - **릴리스 0.10.0 (PR #89, squash `2236a20`, 2026-12-20)**: 사용자 결정으로 앞당겨 냈다. #86 과 #88 이 들어갔다. 계획의 남은 PR(#87 부터)은 다음 버전으로 낸다
 - **주의**: 이 저장소는 `# noqa: E402` 를 사유 없이 써 왔다. 새로 쓰는 줄에는 `# noqa: E402  # <사유>` 처럼 사유를 붙여야 주석 검사를 통과한다

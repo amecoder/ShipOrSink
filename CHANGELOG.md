@@ -7,6 +7,13 @@
 
 ## 다음 릴리스
 
+- **#87** `cd6a30a` 기능: 언어별 린터가 임시방편·억제 주석을 막게 설정
+  - 언어 10개 템플릿이 `TODO`·`FIXME` 류 주석, 대상이나 사유가 없는 억제, 쓸모없는 억제를 막는다. 언어별로 막는 칸과 통과하는 형식은 `standards/README.md` 「주석 기준」. 이미 있던 주석도 걸린다
+  - TypeScript 는 개발 의존성 `@eslint-community/eslint-plugin-eslint-comments` 4.8.1 이 늘고, Ruby 는 RuboCop 1.92 이상이 필요하다
+  - Java 로컬 훅 `checkstyle`·`google-java-format`·`spotbugs` 가 셸 문법 오류로 항상 실패하던 것을 고쳤다. Dart 템플릿에서 현재 SDK 에 없는 규칙을 지웠다
+  - 나쁜 예시 60개 가운데 막는 수 13 → 60(리뷰 뒤 늘려 64/64), 좋은 예시 26/26. codex 리뷰 두 번, 마지막 [필수] 0건. 머지 전 검사: 셸 26개, bats 451개 실패 0(19개 건너뜀)
+  - 후속: 주석 검사의 빈틈(Ruby `disable all`, Dart `type=lint`, Rust·Ruby `TODO`, 따옴표가 겹친 셸 줄 뒤의 오탐), 계획의 PR 3
+
 ## 0.10.0 (2026-12-20)
 
 두 가지가 바뀐다. 첫째, sos 설정을 바꾸면 이미 열려 있는 창에도 다음 글부터 적용된다. `danger_guard` 를 끄는 것만 새로 연 창부터 적용된다. 둘째, `sos:ship` 이 새로 더한 줄의 임시방편 주석과 사유 없는 억제 표시를 막는다. 꼭 필요한 예외는 `docs/COMMENT-LEDGER.md` 에서 사람이 승인한다.
