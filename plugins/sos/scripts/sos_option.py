@@ -10,7 +10,6 @@ read here: a run can write that file, so they come from the environment alone.
 
 from __future__ import annotations
 
-import getpass
 import json
 import os
 import shutil
@@ -27,6 +26,13 @@ MANAGED = (
 )
 
 
+def account() -> str:
+    """The account's name, as option.sh finds it: USER, else what `id -un` says."""
+    import pwd  # not on Windows: saved() then leaves the environment's value
+
+    return os.environ.get("USER") or pwd.getpwuid(os.geteuid()).pw_name
+
+
 def saved(name: str) -> str | None:
     """The option in the user's settings.json, spelled as the environment spells it."""
     config = os.environ.get("CLAUDE_CONFIG_DIR", "")
@@ -34,7 +40,7 @@ def saved(name: str) -> str | None:
         return None
     try:
         base = Path(config) if config else Path.home() / ".claude"
-        own = Path("/Library/Managed Preferences", getpass.getuser(), PROFILE)
+        own = Path("/Library/Managed Preferences", account(), PROFILE)
         if any(p.exists() for p in (base / "remote-settings.json", own, *MANAGED)):
             return None
         settings = json.loads((base / "settings.json").read_text(encoding="utf-8"))

@@ -76,7 +76,7 @@ both "not managed" false danger_guard true
 
 # A person's own profile is found by account name, also where USER is not set.
 name="$(id -un)"
-got="$(env -u USER -u LOGNAME -u LNAME -u USERNAME python3 -c '
+got="$(env -u USER LOGNAME=someone-else python3 -c '
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
