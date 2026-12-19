@@ -43,7 +43,11 @@ def saved(name: str) -> str | None:
     try:
         base = Path(config) if config else Path.home() / ".claude"
         own = Path("/Library/Managed Preferences", account(), PROFILE)
-        if any(p.exists() for p in (base / "remote-settings.json", own, *MANAGED)):
+        remote = base / "remote-settings.json"
+        # Claude Code leaves an empty object there for an account without an organization policy.
+        if remote.exists() and json.loads(remote.read_text(encoding="utf-8")) != {}:
+            return None
+        if any(p.exists() for p in (own, *MANAGED)):
             return None
         settings = json.loads((base / "settings.json").read_text(encoding="utf-8"))
         value = settings["pluginConfigs"][PLUGIN_ID]["options"][name]
