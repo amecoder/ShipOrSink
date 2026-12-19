@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit: tell the model how to ask when the user has several things to decide.
-# The plugin option decision_mode (/plugin configure sos@shiporsink) reaches this hook as
-# CLAUDE_PLUGIN_OPTION_DECISION_MODE. An output style cannot read plugin options, so this notice carries it.
+# The plugin option decision_mode (/plugin configure sos@shiporsink) is read from settings.json on every run
+# (option.sh). An output style cannot read plugin options, so this notice carries it.
 #   one   (default) one decision block per reply; the rest wait in the open-tasks list as (결정 대기)
 #   batch all decision blocks in one reply, numbered
 # Empty, unset, an unsubstituted placeholder or any other value means one. A run nobody can answer
@@ -9,7 +9,9 @@
 # Plain bash: it runs on every prompt. Never blocks: always exit 0.
 cat >/dev/null 2>&1 # read stdin so the writer never meets a closed pipe
 # trim ASCII whitespace at both ends only (decision_shape.py reads it the same way)
-mode=$(printf '%s' "${CLAUDE_PLUGIN_OPTION_DECISION_MODE:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
+# shellcheck source=SCRIPTDIR/option.sh
+. "$(dirname "$0")/option.sh" 2>/dev/null
+mode=$(sos_option decision_mode "${CLAUDE_PLUGIN_OPTION_DECISION_MODE:-}" 2>/dev/null | LC_ALL=C tr '[:upper:]' '[:lower:]' |
   LC_ALL=C sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 case "$mode" in one | batch) ;; *) mode=one ;; esac
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) mode='batch' ;; esac

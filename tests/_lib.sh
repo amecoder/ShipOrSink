@@ -4,6 +4,8 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC2034  # read by the test scripts that source this file
 PLUGIN="$ROOT/plugins/sos"
+# The hooks read options from the user's settings.json: a test must not meet the developer's own.
+export CLAUDE_CONFIG_DIR="/nonexistent/sos-test-config"
 PASS=0
 FAIL=0
 

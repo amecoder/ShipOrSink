@@ -20,6 +20,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+
 OFF = {"false", "0", "no", "off"}
 NOTIFICATION = "<task-notification>"  # a background task's report, not something the user wrote
 SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")  # no "." either: "." or ".." would name a folder
@@ -130,7 +133,7 @@ def suggestion(payload: dict[str, Any]) -> str | None:
 
 
 def main() -> None:
-    if os.environ.get("CLAUDE_PLUGIN_OPTION_CYCLE_SUGGEST", "").strip().lower() in OFF:
+    if option("cycle_suggest").strip().lower() in OFF:
         return
     try:
         payload = json.load(sys.stdin)

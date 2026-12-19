@@ -20,6 +20,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+
 TAIL_BYTES = 256 * 1024  # the last assistant message is near the end of the transcript
 WINDOW_200K = 200_000
 WINDOW_1M = 1_000_000
@@ -72,9 +75,9 @@ def first_value(key: str, chain: list[dict[str, Any]]) -> Any:
     return next((d[key] for d in chain if key in d), None)
 
 
-def window_size(option: str, tokens: int, chain: list[dict[str, Any]]) -> int:
-    if option in WINDOWS:
-        return WINDOWS[option]
+def window_size(window: str, tokens: int, chain: list[dict[str, Any]]) -> int:
+    if window in WINDOWS:
+        return WINDOWS[window]
     if tokens > WINDOW_200K:
         return WINDOW_1M
     model = os.environ.get("ANTHROPIC_MODEL") or first_value("model", chain)
@@ -188,10 +191,8 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     chain = settings_chain(
         Path(project) if isinstance(project, str) else None, user_settings
     )
-    option = (
-        os.environ.get("CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW", "auto").strip().lower()
-    )
-    percent = tokens * 100 / window_size(option, tokens, chain)
+    window = option("context_window", "auto").strip().lower()
+    percent = tokens * 100 / window_size(window, tokens, chain)
     above = percent >= threshold
     if above and stealth_drives(payload):
         return None  # checked only above the threshold: git runs on every tool call otherwise
@@ -203,6 +204,7 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
 
 
 def main() -> None:
+    # context-guard.sh resolved it and hands it over here
     threshold = int(os.environ.get("CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT", ""))
     if not 1 <= threshold <= 95:
         return
