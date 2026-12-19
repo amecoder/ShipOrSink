@@ -95,12 +95,17 @@ export default defineConfig([
       "@eslint-community/eslint-comments/no-unlimited-disable": "error",
       "@eslint-community/eslint-comments/require-description": [
         "error",
-        { ignore: ["eslint-enable"] },
+        // these declare names or end a suppression — they silence nothing
+        { ignore: ["eslint-enable", "exported", "global", "globals"] },
       ],
       // A comment that starts with one of these words — move the work to an issue
       "no-warning-comments": [
         "error",
-        { terms: ["todo", "fixme", "hack", "xxx"], location: "start" },
+        {
+          terms: ["todo", "fixme", "hack", "xxx"],
+          location: "start",
+          decoration: ["*"], // JSDoc: the word may follow a leading `*`
+        },
       ],
     },
   },

@@ -96,7 +96,7 @@ Rust 의 함수 길이는 예외로 더 길게 허용한다. 그 숫자와 이�
 | 언어 | 임시방편 주석 | 대상 없는 억제 | 사유 없는 억제 | 쓸모없는 억제 | 통과하는 형식 |
 |---|---|---|---|---|---|
 | Python | `FIX001`~`FIX004` | `PGH003`, `PGH004` | — | `RUF100` | `# noqa: F401  # <사유>` |
-| TypeScript | `no-warning-comments` | `no-unlimited-disable`, `ban-ts-comment` | `require-description`, `ban-ts-comment` | `reportUnusedDisableDirectives` | `// eslint-disable-next-line no-x -- <사유>` |
+| TypeScript | `no-warning-comments` | `no-unlimited-disable`, `ban-ts-comment` | `require-description`, `ban-ts-comment` | `reportUnusedDisableDirectives` | `// eslint-disable-next-line @typescript-eslint/no-explicit-any -- <사유>` |
 | Go | `godox` | `nolintlint` | `nolintlint` | `nolintlint` | `//nolint:errcheck // <사유>` |
 | Rust | — | `allow_attributes` | `allow_attributes_without_reason` | `unfulfilled_lint_expectations` | `#[expect(dead_code, reason = "<사유>")]` |
 | Kotlin | `ForbiddenComment` | — | — | — | `@Suppress("X") // <사유>` |
@@ -105,6 +105,13 @@ Rust 의 함수 길이는 예외로 더 길게 허용한다. 그 숫자와 이�
 | Ruby | — | `Lint/CopDirectiveSyntax` | `Style/DisableCopsWithinSourceCodeDirective` | `Lint/RedundantCopDisableDirective` | `# rubocop:disable Rails/Output -- <사유>` |
 | Swift | `todo`(TODO, FIXME) | `invalid_swiftlint_command`, `blanket_disable_command` | — | `superfluous_disable_command` | `// swiftlint:disable:this rule - <사유>` |
 | Dart | `todo`, `fixme`, `hack` | — | `document_ignores` | `unnecessary_ignore` | 윗줄에 `// <사유>`, 다음 줄에 `// ignore: rule` |
+
+사유를 써도, 그 줄에서 실제로 나는 경고가 아니면 쓸모없는 억제로 걸린다. Rust 에서 테스트만 부르는 함수는 일반 빌드에서만 `dead_code` 가 나므로 조건을 붙인다.
+
+```rust
+#[cfg_attr(not(test), expect(dead_code, reason = "<사유>"))]
+fn helper() {}
+```
 
 이미 있던 주석도 걸린다. 처음 적용한 프로젝트에서 한꺼번에 고치기 어려우면 그 규칙만 잠시 끄고, 끈 이유를 설정 파일에 적는다. RuboCop 은 1.92 이상이어야 사유가 있는 억제를 통과시킨다.
 

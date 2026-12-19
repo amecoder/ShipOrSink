@@ -85,6 +85,12 @@ ts_cells() { # template-config
         bad "$w" no-warning-comments run_ts "$c" <<< "// $w: later
 export const a = 1;" || return 1
     done
+    bad jsdoc-line no-warning-comments run_ts "$c" <<< '/** TODO: later */
+export const a = 1;' || return 1
+    bad jsdoc-block no-warning-comments run_ts "$c" <<< '/**
+ * TODO: validate the response
+ */
+export const a = 1;' || return 1
     bad disable-target no-unlimited-disable run_ts "$c" <<< '// eslint-disable-next-line -- the API returns any
 export const a: any = 1;' || return 1
     bad ts-ignore ban-ts-comment run_ts "$c" <<< '// @ts-ignore the stub is wrong here
@@ -97,6 +103,8 @@ export const a: number = "x";' || return 1
 export const a = 1;' || return 1
     good word run_ts "$c" <<< '// Renders the todo list.
 export const a = 1;' || return 1
+    good global run_ts "$c" <<< '/* global APP_VERSION */
+export const a = typeof APP_VERSION === "string";' || return 1
     good disable run_ts "$c" <<< '// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the API returns any
 export const a: any = 1;' || return 1
     good disable-enable run_ts "$c" <<< '/* eslint-disable @typescript-eslint/no-explicit-any -- the API returns any */
@@ -175,12 +183,20 @@ run_rs() {
     require_tool cargo
     require_tool pre-commit
     cargo clippy --version >/dev/null 2>&1 || require_tool cargo-clippy
-    bad target allow-attributes run_rs <<< '#[allow(dead_code)]
+    # with a reason: only allow_attributes can reject it, not allow_attributes_without_reason
+    bad target "#[allow] attribute found" run_rs <<< '#[allow(dead_code, reason = "the next module calls it")]
 fn f() {}'
     bad reason allow-attributes-without-reason run_rs <<< '#[expect(dead_code)]
 fn f() {}'
     bad unused unfulfilled-lint-expectations run_rs <<< '#[expect(dead_code, reason = "nothing to silence")]
 pub fn f() {}'
+    good test-only run_rs <<< '#[cfg_attr(not(test), expect(dead_code, reason = "only the tests call it"))]
+fn helper() {}
+
+#[test]
+fn calls() {
+    helper();
+}'
     good expect run_rs <<< '#[expect(dead_code, reason = "the next module calls it")]
 fn f() {}'
 }
@@ -233,6 +249,23 @@ run_java() {
         bad "$w" "[TodoComment]" run_java <<< "// $w"
     done
     good word run_java <<< '// Sorts the todo list by date.'
+}
+
+@test "java: checkstyle 커밋 훅이 테스트 소스까지 검사하고, Gradle 실패를 그대로 전한다" {
+    require_tool pre-commit
+    local d
+    d="$(proj)"; git -C "$d" init -q; mkdir -p "$d/src/test/java"
+    echo 'class A {}' > "$d/src/test/java/A.java"
+    printf '#!/usr/bin/env bash\necho "$@" > ran\nexit "$(cat rc)"\n' > "$d/gradlew"; chmod +x "$d/gradlew"
+    yq '{"repos": [{"repo": "local", "hooks": [.repos[].hooks[] | select(.id == "checkstyle")]}]}' \
+        "$REPO_ROOT/java-spring/templates/.pre-commit-config.yaml" > "$d/.pre-commit-config.yaml"
+    cd "$d" && git add -A
+    export PRE_COMMIT_HOME="$d/.cache/pre-commit"
+    echo 0 > rc; run pre-commit run checkstyle --all-files
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    grep -qw checkstyleMain ran && grep -qw checkstyleTest ran || { cat ran; return 1; }
+    echo 1 > rc; run pre-commit run checkstyle --all-files
+    [ "$status" -ne 0 ] || { echo "Gradle failure swallowed: $output"; return 1; }
 }
 
 # ── C# (Sonar · StyleCop analyzers in dotnet build) ──────────────────────────
@@ -331,8 +364,7 @@ run_dart() {
     d="$(proj)"; mkdir "$d/lib"
     printf 'name: fixture\nenvironment:\n  sdk: ^3.10.0\n' > "$d/pubspec.yaml"
     # The included package and the custom_lint plugin need a download; every rule under test is in the file itself.
-    # use_if_null_to_conditional_assignment is not a rule of the current SDK (an undefined_lint warning of its own).
-    yq 'del(.include) | del(.analyzer.plugins) | del(.linter.rules.use_if_null_to_conditional_assignment)' \
+    yq 'del(.include) | del(.analyzer.plugins)' \
         "$REPO_ROOT/flutter-dart/templates/analysis_options.yaml" > "$d/analysis_options.yaml"
     cat > "$d/lib/fixture.dart"
     (cd "$d" && "${DART:-dart}" pub get --offline >/dev/null 2>&1; "${DART:-dart}" analyze --fatal-infos --fatal-warnings 2>&1)
