@@ -7,11 +7,15 @@ from __future__ import annotations
 # human; the test-lock hook refuses edits by the agent that would add them.
 
 import fnmatch
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 LEDGER_REL = "docs/TEST-LEDGER.md"
+# comment-check.py exceptions: one row per (file, exact line text) a human approved
+COMMENT_LEDGER_REL = "docs/COMMENT-LEDGER.md"
+COMMENT_HEADERS = ("file", "line_text")
 LOCK_REL = "sos/test-lock"  # relative to the absolute git dir
 EMPTY_CELLS = frozenset({"", "-", "—"})
 DEFAULT_TEST_GLOBS = (
@@ -54,16 +58,20 @@ class LedgerRow:
 
 
 def _split_row(line: str) -> list[str]:
+    """Cells of a table row; a `\\|` inside a cell is a literal `|`."""
     inner = line.strip()
     if inner.startswith("|"):
         inner = inner[1:]
-    if inner.endswith("|"):
+    if inner.endswith("|") and not inner.endswith("\\|"):
         inner = inner[:-1]
-    return [c.strip() for c in inner.split("|")]
+    cells = re.split(r"(?<!\\)\|", inner)
+    return [c.strip().replace("\\|", "|") for c in cells]
 
 
-def parse_ledger(text: str) -> tuple[LedgerRow, ...]:
-    """Parse every table whose header has `test_id` and `file` columns."""
+def parse_ledger(
+    text: str, required: tuple[str, ...] = ("test_id", "file")
+) -> tuple[LedgerRow, ...]:
+    """Parse every table whose header has all `required` columns."""
     rows: list[LedgerRow] = []
     header: list[str] | None = None
     for line in text.splitlines():
@@ -72,7 +80,7 @@ def parse_ledger(text: str) -> tuple[LedgerRow, ...]:
             continue
         cells = _split_row(line)
         if header is None:
-            if "test_id" in cells and "file" in cells:
+            if all(r in cells for r in required):
                 header = cells
             continue
         if all(set(c) <= set("-: ") for c in cells):
@@ -103,10 +111,12 @@ def approved_rows(text: str) -> tuple[LedgerRow, ...]:
     return tuple(r for r in parse_ledger(text) if r.approved)
 
 
-def approved_row_keys(text: str) -> frozenset[tuple[str, ...]]:
+def approved_row_keys(
+    text: str, required: tuple[str, ...] = ("test_id", "file")
+) -> frozenset[tuple[str, ...]]:
     """Identity of approved rows, used to detect newly added approvals."""
     return frozenset(
-        tuple(v for _, v in r.cells) for r in parse_ledger(text) if r.approved
+        tuple(v for _, v in r.cells) for r in parse_ledger(text, required) if r.approved
     )
 
 

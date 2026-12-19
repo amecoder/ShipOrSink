@@ -13,7 +13,10 @@ from __future__ import annotations
 #   the hook lets such a merge through only with option stealth_wait_ci,
 # - the PR head is that HEAD,
 # - the saved review has no [필수] finding and ends its count with a
-#   「[필수] 0건」 line (a review without the count line is no review).
+#   「[필수] 0건」 line (a review without the count line is no review),
+# - the comment check and the overlap check, run here by the gate itself on
+#   that HEAD against the default base, leave a PASS (or N/A) result for that
+#   HEAD and base (sos_results): a result file written by hand is overwritten.
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
 # (`sos_stealth.py review-path --pr N`), so saving one changes no commit. The
 # file name carries the reviewed HEAD: after a new push the old review no longer
@@ -24,11 +27,23 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
+from sos_results import (  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+    default_base,
+    result_path,
+    result_problem,
+    review_path,
+    sos_root,
+)
 from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
+
+HERE = Path(__file__).resolve().parent
+GATE_CHECKS = ("comment-check", "stale-branch")
+CHECK_TIMEOUT = 60  # each; both read only git history and finish in seconds
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FINDING_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?\[필수\]")
@@ -36,10 +51,6 @@ COUNT_RE = re.compile(
     r"^\s*(?:[-*+]\s+|#+\s+)?(?:총\s*)?\[필수\]\s*(?:개수|건수|합계|count)?\s*[:：]?\s*(\d+)\s*(?:건|개)?\s*\.?\s*$",
     re.IGNORECASE,
 )
-
-
-def review_path(state_root: Path, pr: int, head: str) -> Path:
-    return state_root.parent / "stealth-reviews" / f"pr-{pr}-{head[:12]}.md"
 
 
 def review_problem(review: Path) -> str | None:
@@ -72,6 +83,36 @@ def review_problem(review: Path) -> str | None:
     return None
 
 
+def check_problems(root: Path, head: str, git: Any) -> tuple[list[str], float]:
+    """(why the comment and overlap checks do not pass at `head`, seconds spent).
+
+    The gate runs both checks itself so their result is for this HEAD and the
+    default base, then reads the results they recorded."""
+    started = time.monotonic()
+    base_ref = default_base(root)
+    base = git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}") if base_ref else None
+    store = sos_root(root)
+    if not head or not base or store is None:
+        return ["기준 브랜치를 찾지 못해 주석·겹침 검사를 돌리지 못했어."], 0.0
+    runs = {
+        "comment-check": [sys.executable, str(HERE / "comment-check.py"), base, "--head", head],
+        "stale-branch": ["bash", str(HERE / "stale-branch.sh"), "--repo", str(root), "--base", base],
+    }
+    problems: list[str] = []
+    for check in GATE_CHECKS:
+        # an earlier result must not stand in for this run when this run breaks
+        result_path(store, check, head, base).unlink(missing_ok=True)
+        rc, out = run(runs[check], root, CHECK_TIMEOUT)
+        if rc not in (0, 1):
+            tail = out.strip().splitlines()[-1:] or [""]
+            problems.append(f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {tail[0]}).")
+            continue
+        why = result_problem(store, check, head, base)
+        if why:
+            problems.append(why)
+    return problems, time.monotonic() - started
+
+
 def done_timeout() -> int:
     try:
         return max(30, int(os.environ.get("SOS_STEALTH_DONE_TIMEOUT", "540")))
@@ -81,6 +122,11 @@ def done_timeout() -> int:
 
 # The model runs merge-ok in the foreground under the Bash tool's 600 s cap.
 BASH_BUDGET = 570
+
+
+def done_limit(spent: float) -> int:
+    """Seconds done.sh may take: done_timeout(), cut to what the checks before it left of the budget."""
+    return max(30, min(done_timeout(), int(BASH_BUDGET - spent)))
 
 
 def ci_timeout(spent: float) -> int:
@@ -216,13 +262,15 @@ def gate(
         problems.append(
             "작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."
         )
+    found, spent = check_problems(root, head, git)
+    problems += found
     done = fd / "done.sh"
     if not copies_match(fd):
         problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
     else:
         started = time.monotonic()
-        rc, out = run(["bash", str(done)], root, done_timeout(), tail=None)
-        spent = time.monotonic() - started
+        rc, out = run(["bash", str(done)], root, done_limit(spent), tail=None)
+        spent += time.monotonic() - started
         checks = done_acs(done.read_text(encoding="utf-8", errors="replace"))[0]
         code, why_done, _ = judge(rc, out, required, checks)
         if code:

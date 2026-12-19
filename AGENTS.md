@@ -22,6 +22,7 @@
 - 중첩은 4단계를 넘기지 않는다.
 - 하드코딩된 시크릿을 금지한다.
 - 테스트를 약하게 만들어 통과시키지 않는다. 테스트 파일 삭제, skip 추가, 단언 감소는 `docs/TEST-LEDGER.md` 의 사람 승인이 있어야 한다(`plugins/sos/scripts/test-diff-check.py`).
+- 임시방편 주석(hack, 임시 등)을 남기지 않는다. 억제 주석·속성(`# noqa`, `eslint-disable`, `@SuppressWarnings` 등)에는 대상 규칙과 사유를 함께 적는다. 예외는 `docs/COMMENT-LEDGER.md` 의 사람 승인이 있어야 한다(`plugins/sos/scripts/comment-check.py`).
 
 ## 리팩터링 기준
 

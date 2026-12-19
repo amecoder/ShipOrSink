@@ -453,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "start":
         return cmd_start(cwd, a)
     if a.cmd == "review-path":
-        from sos_stealth_merge import review_path  # pyright: ignore[reportMissingImports]
+        from sos_results import review_path  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
         sr = state_root(cwd)
         head = git(cwd, "rev-parse", "HEAD")

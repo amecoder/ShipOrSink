@@ -173,6 +173,33 @@ expect "git add locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_in "$R" "git a
 expect "sub: git add locked 2>&1 | tail allowed" 0 "$(run_hook "$(bash_in "$S" "git add tests/x.test.js 2>&1 | tail -1")")"
 printf 'tests/\n' > "$GITDIR/sos/test-lock"
 
+echo "T18 COMMENT-LEDGER approvals are a human's, with or without a test lock"
+for locked in yes no; do
+  CR="$(mk_repo)"; mkdir -p "$CR/docs"
+  CL_HEAD='| file | line_text | reason | approved_by | approved_at |
+|---|---|---|---|---|'
+  printf '%s\n' "$CL_HEAD" > "$CR/docs/COMMENT-LEDGER.md"
+  git -C "$CR" add -A && git -C "$CR" commit -qm init
+  if [ "$locked" = yes ]; then mkdir -p "$(git -C "$CR" rev-parse --absolute-git-dir)/sos" && echo 'tests/' > "$(git -C "$CR" rev-parse --absolute-git-dir)/sos/test-lock"; fi
+  cl_write() {  # cl_write <row> -> Write JSON replacing the ledger with header + row
+    python3 -c 'import json,sys; print(json.dumps({"tool_name":"Write","cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[1]+"/docs/COMMENT-LEDGER.md","content":sys.argv[2]+"\n"+sys.argv[3]+"\n"}}))' "$CR" "$CL_HEAD" "$1"
+  }
+  cl_edit() {  # cl_edit <new row> -> Edit JSON appending a row after the separator
+    python3 -c 'import json,sys; print(json.dumps({"tool_name":"Edit","cwd":sys.argv[1],"tool_input":{"file_path":sys.argv[1]+"/docs/COMMENT-LEDGER.md","old_string":"|---|---|---|---|---|","new_string":"|---|---|---|---|---|\n"+sys.argv[2]}}))' "$CR" "$1"
+  }
+  cl_bash() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","cwd":sys.argv[1],"tool_input":{"command":sys.argv[2]}}))' "$CR" "$1"; }
+  expect "lock=$locked: Write adding an approved row blocked" 2 "$(run_hook "$(cl_write '| a.py | x = 1  # HACK | why | me | 2026-12-19 |')")"
+  expect "lock=$locked: Edit adding an approved row blocked" 2 "$(run_hook "$(cl_edit '| a.py | x = 1  # HACK | why | me | 2026-12-19 |')")"
+  expect "lock=$locked: a pending row is allowed" 0 "$(run_hook "$(cl_edit '| a.py | x = 1  # HACK | why |  |  |')")"
+  expect "lock=$locked: shell write to the ledger blocked" 2 "$(run_hook "$(cl_bash "echo '| a.py | x | y | me | 2026-12-19 |' >> docs/COMMENT-LEDGER.md")")"
+  expect "lock=$locked: reading the ledger allowed" 0 "$(run_hook "$(cl_bash "cat docs/COMMENT-LEDGER.md")")"
+  expect "lock=$locked: extracting into the ledger's folder blocked" 2 "$(run_hook "$(cl_bash "tar -xf /tmp/docs.tar -C docs")")"
+  expect "lock=$locked: removing the ledger's folder blocked" 2 "$(run_hook "$(cl_bash "rm -rf docs")")"
+  expect "lock=$locked: a patch from stdin blocked while a ledger exists" 2 "$(run_hook "$(cl_bash "patch -p1 < /tmp/x.patch")")"
+  expect "lock=$locked: extracting elsewhere allowed" 0 "$(run_hook "$(cl_bash "mkdir -p out && tar -xf /tmp/a.tar -C out")")"
+  rm -rf "$CR"
+done
+
 echo "T8 malformed input"
 printf 'not json' | python3 "$HOOK" >/dev/null 2>&1
 expect "garbage stdin passes (no repo to check)" 0 "$?"

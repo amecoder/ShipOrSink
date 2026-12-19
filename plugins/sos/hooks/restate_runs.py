@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run-only commands the restate gate lets through in a locked turn: pytest and sos setup status (E2),
-mypy, sos's own test-diff-check.py and a frozen quick done.sh (E3).
+mypy, sos's own test-diff-check.py and comment-check.py, and a frozen quick done.sh (E3).
+comment-check.py also records its result under the git dir (sos_results), outside the work tree.
 
 Split from restate_gate.py to keep that file under the 800-line limit.
 """
@@ -188,17 +189,27 @@ def mypy_reads(argv: list[str]) -> bool:
     return tool_reads(argv, "mypy", MYPY_CMD, mypy_args_safe)
 
 
-def diff_check_reads(argv: list[str]) -> bool:
-    """python|python3 <sos test-diff-check.py> <base>: the real script, found by realpath (E3)."""
+SHA_RE = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def sos_script_reads(argv: list[str]) -> bool:
+    """python|python3 <sos script> <base> ...: the real script of the plugin, found by realpath (E3).
+    test-diff-check.py takes <base>; comment-check.py takes <base> [--head <sha>]."""
     root = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
-    if argv[0] not in ("python", "python3") or len(argv) != 3 or not root:
+    if argv[0] not in ("python", "python3") or len(argv) < 3 or not root:
         return False
     if any("$" in a for a in argv):
         return False  # the shell would expand it; the hook does not
-    script, base = argv[1], argv[2]
-    real = os.path.realpath(os.path.join(root, "scripts", "test-diff-check.py"))
+    script, base, rest = argv[1], argv[2], argv[3:]
     # a base starting with "-" would reach git diff as an option (--output=FILE)
-    return os.path.realpath(script) == real and not base.startswith("-")
+    if base.startswith("-"):
+        return False
+    real = os.path.realpath(script)
+    if real == os.path.realpath(os.path.join(root, "scripts", "test-diff-check.py")):
+        return not rest
+    if real == os.path.realpath(os.path.join(root, "scripts", "comment-check.py")):
+        return not rest or (len(rest) == 2 and rest[0] == "--head" and bool(SHA_RE.fullmatch(rest[1])))
+    return False
 
 
 def git_out(*args: str) -> str:
@@ -242,7 +253,7 @@ def done_reads(argv: list[str]) -> bool:
 
 
 def runs_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -> bool:
-    """A run-only command from this module: pytest (E2), mypy, test-diff-check.py, done.sh (E3).
+    """A run-only command from this module: pytest (E2), mypy, test-diff-check.py, comment-check.py, done.sh (E3).
     moved: the command line changes directory, so relative paths cannot be resolved here.
     plugin_env: SOS_*= or CLAUDE_PLUGIN_*= stands before the command."""
     if pytest_reads(argv):
@@ -251,7 +262,7 @@ def runs_only(argv: list[str], moved: bool = False, plugin_env: bool = False) ->
         return False
     if mypy_reads(argv):
         return True
-    return not moved and (diff_check_reads(argv) or done_reads(argv))
+    return not moved and (sos_script_reads(argv) or done_reads(argv))
 
 
 def apply_reads(args: list[str]) -> bool:

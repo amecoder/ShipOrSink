@@ -15,6 +15,11 @@ from __future__ import annotations
 #   (or the ledger, or the repo root) -> exit 2.
 # - A command that changes files the reader cannot name (patch from stdin,
 #   an unreadable patch file, an unknown extract directory) -> exit 2.
+# - docs/COMMENT-LEDGER.md (comment-check.py exceptions), with or without a
+#   lock: an Edit/Write that adds an approved row, or any shell write to it,
+#   -> exit 2. While the ledger exists, removing, moving or extracting into a
+#   folder above it, and writes the reader cannot name, are refused too.
+#   A pending row (approval columns empty) may be added.
 # - Any agent edit that adds an approved row to the ledger -> exit 2.
 #   Approval columns are filled by a human outside the agent. The one
 #   exception: filling only the empty `commit` cell of an approved row with
@@ -32,6 +37,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from sos_ledger import (  # noqa: E402  # pyright: ignore[reportMissingImports]
+    COMMENT_HEADERS,
+    COMMENT_LEDGER_REL,
     EMPTY_CELLS,
     LEDGER_REL,
     LedgerRow,
@@ -149,6 +156,14 @@ class Repos:
                 self._tops[d] = None if d.parent == d else self._top(d.parent)
         return self._tops[d]
 
+    def root_of(self, path: Path) -> Path | None:
+        """The work tree root that `path` lies in, locked or not."""
+        d = path
+        while not d.is_dir() and d.parent != d:
+            d = d.parent
+        top = self._top(d)
+        return top.resolve() if top else None
+
     def of(self, path: Path) -> Repo | None:
         """The locked repo that `path` lies in, or None (no repo or no lock)."""
         d = path
@@ -212,6 +227,42 @@ def check_ledger_edit(tool: str, inp: dict[str, Any], ledger: Path) -> None:
         )
 
 
+def is_comment_ledger(path: Path, repos: Repos) -> bool:
+    top = repos.root_of(path)
+    return top is not None and path == top / COMMENT_LEDGER_REL
+
+
+def comment_ledger_below(t: Target, repos: Repos) -> Path | None:
+    """The existing COMMENT-LEDGER that a folder-wide or unnamed write at `t` could change."""
+    if not (t.ancestor or t.unknown):
+        return None
+    top = repos.root_of(t.path)
+    if top is None:
+        return None
+    ledger = top / COMMENT_LEDGER_REL
+    if not ledger.is_file() or not ledger.is_relative_to(t.path):
+        return None
+    if t.glob and not fnmatch.fnmatch(str(ledger), t.glob):
+        return None
+    return ledger
+
+
+def check_comment_ledger_edit(tool: str, inp: dict[str, Any], cwd: Path, repos: Repos) -> None:
+    raw = str(inp.get("file_path") or inp.get("notebook_path") or "").split("\0", 1)[0]
+    if not raw:
+        return
+    path = (Path(raw) if Path(raw).is_absolute() else cwd / raw).resolve()
+    if not is_comment_ledger(path, repos):
+        return
+    current = read_text(path)
+    after = new_content(tool, inp, current)
+    if approved_row_keys(after, COMMENT_HEADERS) - approved_row_keys(current, COMMENT_HEADERS):
+        block(
+            "COMMENT-LEDGER.md 의 approved_by·approved_at 칸은 사람이 채운다. "
+            "승인 칸을 비운 채로 줄을 추가하고 사람에게 승인을 요청해."
+        )
+
+
 def where(repo: Repo, rel: str, home: Repo | None) -> str:
     """`rel`, prefixed with the repo root when it is not the shell's repo."""
     return rel if home is not None and repo.root == home.root else f"{repo.root}/{rel}"
@@ -242,6 +293,14 @@ def check_shell_target(t: Target, repos: Repos, home: Repo | None) -> None:
 
     if t.source:
         return  # a file the command only reads (sos_shell flags it when also written)
+    if is_comment_ledger(t.path, repos):
+        deny("COMMENT-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해.")
+    covered = comment_ledger_below(t, repos)
+    if covered:
+        deny(
+            f"{t.path} 를 통째로 바꾸거나 바꿀 파일을 알 수 없는 명령은 {covered} 까지 바꿀 수 있어. "
+            "승인 칸은 사람이 채우니, 그 파일을 비켜 가는 명령으로 바꿔."
+        )
     if t.ancestor and home is not None and home.root.is_relative_to(t.path):
         if t.path != home.root:
             deny(f"{t.path} 는 잠긴 테스트가 있는 저장소를 품고 있어 지울 수 없어.")
@@ -288,6 +347,7 @@ def judge(event: dict[str, Any]) -> None:
     cwd = Path(event.get("cwd") or ".").resolve()
     repos = Repos()
     if tool in FILE_TOOLS:
+        check_comment_ledger_edit(tool, inp, cwd, repos)
         check_file_tool(tool, inp, cwd, repos)
     elif tool == "Bash":
         found = repo_paths(cwd)

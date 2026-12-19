@@ -287,6 +287,27 @@ Ledger 파싱, 승인 파일 추출, 저장소 탐색, 잠금 패턴 매칭을 �
 같은 권한의 셸로 가드를 우회할 수도 있다.
 PR에서 사람이 ledger diff와 테스트 변경을 읽는 것이 마지막 관문이다.
 
+### PR 직전 주석 검사
+
+`scripts/comment-check.py`는 `<base>...<head>`에서 새로 더한 줄 가운데 주석과 억제 표시를 읽는다.
+줄이 주석인지는 `<head>`의 파일 전체를 언어별 렉서로 읽어 정한다(`sos_comment_lex.py`, C 계열은 `sos_comment_lex_c.py`).
+그래서 블록 주석 가운데에 더한 줄은 잡고, 문자열·heredoc·JS 정규식 안의 같은 글자는 잡지 않는다.
+
+막는 것은 두 가지다. 하나는 임시방편 낱말이 든 주석이고, 다른 하나는 대상 규칙이나 사유가 없는 억제 표시다.
+억제 표시에는 `# noqa` 같은 주석 지시와 `@SuppressWarnings`·`#[allow]` 같은 속성이 함께 들어간다.
+낱말 목록과 언어별 형식 표는 `sos_comment_rules.py` 한 곳에 있고, 테스트가 표의 모든 줄을 돈다.
+
+예외는 `docs/COMMENT-LEDGER.md`에 파일과 줄 내용 조합으로 사람이 승인한다.
+잠금 훅은 테스트 잠금과 상관없이 이 파일의 승인 칸을 에이전트가 채우거나 셸로 고치는 것을 막는다.
+Markdown과 `linguist-generated` 파일은 읽지 않고, 렉서가 없는 형식은 `SKIP`으로 적고 막지 않는다.
+
+### 검사 결과 기록
+
+`scripts/sos_results.py`는 검사 결과를 `<common git dir>/sos/results/<HEAD>/<검사>@<기준 커밋>.json`에 남긴다.
+값은 `PASS`, `FAIL`, `SKIP`, `ERROR`, `N/A` 가운데 하나이고, 관문은 `PASS`와 `N/A`만 통과로 본다.
+주석 검사와 겹침 검사(`stale-branch.sh`)가 결과를 남긴다. 겹침 검사를 건너뛰면 종료 코드는 0이지만 결과는 `SKIP`이다.
+스텔스 머지 관문은 두 검사를 그 HEAD와 기본 브랜치로 직접 다시 돌린 뒤 결과를 읽는다. 그래서 손으로 쓴 결과 파일은 통과 근거가 되지 못한다.
+
 ## 번들된 sos 표준
 
 표준은 `plugins/sos/standards/`에서 관리한다.

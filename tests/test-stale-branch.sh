@@ -186,13 +186,33 @@ git -C "$R" checkout -q feature
 run
 [ "$RC" = 1 ] && grep -q 'origin/main' <<<"$OUT" && ok "stale origin/HEAD falls back to origin/main" || bad "stale origin/HEAD not handled rc=$RC: $OUT"
 
+echo "B8b every outcome is recorded for the commit: PASS, FAIL, SKIP"
+RESULTS="$PLUGIN/scripts/sos_results.py"
+status_of() { sed -n 's/.*"status": "\([^"]*\)".*/\1/p' "$(python3 "$RESULTS" --cwd "$R" path stale-branch "$@")" 2>/dev/null; }
+repo
+git -C "$R" checkout -qb feature
+printf 'f\n' >>"$R/a.txt" && git -C "$R" commit -qam "feature: a"
+run --base main
+[ "$(status_of --base main)" = PASS ] && ok "no overlap: PASS recorded" || bad "status: $(status_of --base main)"
+git -C "$R" checkout -q main
+printf 'm\n' >>"$R/a.txt" && git -C "$R" commit -qam "main: a"
+git -C "$R" checkout -q feature
+run --base main
+[ "$(status_of --base main)" = FAIL ] && ok "overlap: FAIL recorded" || bad "status: $(status_of --base main)"
+run --base nonexistent
+[ "$(status_of)" = SKIP ] && ok "cannot check: SKIP recorded" || bad "status: $(status_of)"
+[ "$RC" = 0 ] && ok "a SKIP still exits 0" || bad "skip rc=$RC"
+
 echo "B9 sos:ship runs it before pushing; cycle stealth and the Stop hook carry the boundaries"
 SHIP="$PLUGIN/skills/ship/SKILL.md"
 CYCLE="$PLUGIN/skills/cycle/SKILL.md"
 grep -q 'stale-branch.sh' "$SHIP" && ok "ship names stale-branch.sh" || bad "ship does not run the check"
 grep -q 'rebase' "$SHIP" && ok "ship says rebase on overlap" || bad "ship has no rebase step"
-grep -q '1~5단계' "$SHIP" && ok "ship reruns steps 1-5 (review included) after rebase" || bad "ship does not rerun the review"
-grep -q '6단계를 다시' "$SHIP" && ok "ship reruns the overlap check before pushing" || bad "ship does not recheck the overlap"
+grep -q '1~6단계' "$SHIP" && ok "ship reruns steps 1-6 (comment check and review included) after rebase" || bad "ship does not rerun the review"
+grep -q '7단계를 다시' "$SHIP" && ok "ship reruns the overlap check before pushing" || bad "ship does not recheck the overlap"
+grep -q '^5\. \*\*주석 검사' "$SHIP" && grep -q '^6\. \*\*독립 리뷰' "$SHIP" && grep -q '^7\. \*\*겹침 검사' "$SHIP" \
+  && ok "ship order: test weakening, comment check, review, overlap" || bad "ship step order changed"
+grep -q 'comment-check.py' "$SHIP" && ok "ship names comment-check.py" || bad "ship does not run the comment check"
 grep -q 'rebase --abort' "$SHIP" && grep -q 'merge --abort' "$SHIP" && ok "ship aborts a conflicted rebase/merge" || bad "ship leaves a conflicted rebase"
 grep -q -- '--abort' "$CYCLE" && ok "cycle stealth aborts on conflict" || bad "cycle stealth does not abort"
 grep -q 'stale-branch.sh\|겹침' "$CYCLE" && ok "cycle stealth mentions the overlap check" || bad "cycle stealth silent on overlap"
