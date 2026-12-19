@@ -37,6 +37,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "scripts"))
+from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 from restate_runs import (  # noqa: E402
     APPLY_SCRIPT,
     DIR_CHANGE,
@@ -389,7 +391,7 @@ def tokens_of(text: str) -> list[str]:
 
 def custom_words() -> list[list[str]]:
     """Approval words from the plugin option approval_words, each as its tokens. Empty means built-in."""
-    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS", "")
+    raw = option("approval_words")
     return [
         words
         for words in (tokens_of(entry.lower()) for entry in re.split(r"[,\n]", raw))

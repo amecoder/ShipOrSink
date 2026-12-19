@@ -158,10 +158,10 @@ TC는 AC를 검증하기 위한 테스트 케이스다.
 - 오래 도는 스텔스는 터미널에서 시작 명령으로 연다. 그 세션에만 자동 압축이 켜지고, 컨텍스트가 `stealth_compact_pct`(기본 60%, 1M 모델은 1M 기준)에 닿으면 대화를 압축한다. 압축 직후 훅이 지금 작업·단계·남은 AC 를 다시 넣어 같은 일을 이어 간다. 사용자 설정 파일은 바꾸지 않는다
 
 ```bash
-bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.9.0/scripts/sos-stealth.sh
+bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.10.0/scripts/sos-stealth.sh
 ```
 
-기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.9.0` 은 설치한 판으로 바꾼다.
+기준을 이 세션에만 바꾸려면 끝에 `--pct 50` 처럼 붙인다. 경로의 `0.10.0` 은 설치한 판으로 바꾼다.
 
 - 터미널이 닫히면 스텔스는 끊긴 세션에 묶인 채 선다. 같은 자리에서 새 세션을 열면 첫 답에서 알려 주고, 사람이 「이어서 진행」이라고 쓰면 새 세션이 넘겨받는다. `claude --resume` 으로 같은 대화를 다시 열어도 된다
 
@@ -208,6 +208,11 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.9.0/scripts/sos
 /plugin configure sos@shiporsink
 ```
 
+바꾼 값은 이미 열려 있는 다른 창에도 다음 글부터 적용된다. 훅이 실행될 때마다 사용자 `settings.json` 의 값을 읽기 때문이다. 파일을 읽지 못하거나 `jq` 가 없거나 조직의 관리 설정이 있으면 창을 열 때 받은 값을 쓴다. 실행 중인 AI 도 그 파일을 고칠 수 있어서 아래 값은 다르게 읽는다.
+
+- `danger_guard`: 켜면 열린 창에 바로 적용된다. 끄면 새로 연 창부터 적용되어, 가드를 켠 채 연 창은 파일만 고쳐서는 풀리지 않는다. 가드를 끈 채 연 창은 이 보호를 받지 못하니 다시 켰으면 새 창을 연다
+- `stealth_deny`·`stealth_wait_ci`: 창을 열 때 받은 값만 쓴다
+
 | 설정 | 값 | 하는 일 |
 |---|---|---|
 | `danger_guard` | `true`/`false` (기본 `true`) | 위험 명령 가드. 받은 코드를 셸로 바로 실행하는 명령(받아서 `sh` 로 넘기는 꼴, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(`main`·`master`·`dev`·`develop`·`staging`·`production`) 삭제(`gh pr merge -d` 는 지울 브랜치를 `gh pr view` 로 조회해서 본다), 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, `ai-ready` 라벨 스스로 붙이기를 막는다. `sos:setup` 을 하지 않은 저장소에서도 돈다 |
@@ -226,11 +231,11 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.9.0/scripts/sos
 | `stealth_compact_pct` | 1~95 의 정수 (기본 `60`) | `sos-stealth.sh` 로 연 스텔스 세션의 자동 압축 기준. 스텔스 중에는 컨텍스트 가드가 알리지 않는다 |
 | `context_window` | `auto`/`200k`/`1m` (기본 `auto`) | 컨텍스트 가드가 쓰는 창 크기. `auto` 는 모델 이름에 `[1m]` 이 있으면 1M 으로 본다. 세션 중 `/model` 로 1M 모델을 골랐다면 `1m` 으로 적는다 |
 
-어렵다는 말이 주마다 몇 번 잡혔는지는 터미널에서 이렇게 센다. 기록 폴더를 `CLAUDE_PLUGIN_DATA` 로 알려 줘야 한다. 빠뜨리면 기록이 있어도 0건으로 나온다. 경로의 `0.9.0` 은 설치한 판으로 바꾼다.
+어렵다는 말이 주마다 몇 번 잡혔는지는 터미널에서 이렇게 센다. 기록 폴더를 `CLAUDE_PLUGIN_DATA` 로 알려 줘야 한다. 빠뜨리면 기록이 있어도 0건으로 나온다. 경로의 `0.10.0` 은 설치한 판으로 바꾼다.
 
 ```bash
 C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-CLAUDE_PLUGIN_DATA="$C/plugins/data/sos-shiporsink" python3 "$C"/plugins/cache/*/sos/0.9.0/hooks/confusion_watch.py --report
+CLAUDE_PLUGIN_DATA="$C/plugins/data/sos-shiporsink" python3 "$C"/plugins/cache/*/sos/0.10.0/hooks/confusion_watch.py --report
 ```
 
 되짚기 장치는 `claude -p` 와 SDK 세션에서는 동작하지 않는다. 승인할 사람이 없기 때문이다.
