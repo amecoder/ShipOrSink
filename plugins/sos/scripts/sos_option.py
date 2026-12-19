@@ -28,9 +28,11 @@ MANAGED = (
 
 def account() -> str:
     """The account's name, as option.sh finds it: USER, else what `id -un` says."""
+    if os.environ.get("USER"):
+        return os.environ["USER"]
     import pwd  # not on Windows: saved() then leaves the environment's value
 
-    return os.environ.get("USER") or pwd.getpwuid(os.geteuid()).pw_name
+    return pwd.getpwuid(os.geteuid()).pw_name
 
 
 def saved(name: str) -> str | None:
