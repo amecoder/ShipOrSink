@@ -22,6 +22,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+
 SCAN_CHARS = 600  # long pastes: only the user's own opening words matter
 # "the answer/word/explanation is hard": the subject, an optional particle and degree word, then 어렵/헷갈.
 # A verb in between ("설명을 넣기 어려워서") or another subject ("변수명이 헷갈리니까") is not about the answer.
@@ -55,7 +58,7 @@ def log_path() -> Path | None:
 
 
 def extra_words() -> list[str]:
-    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_CONFUSION_WORDS", "")
+    raw = option("confusion_words")
     return [w.strip() for w in re.split(r"[,\n]", raw) if w.strip()]
 
 
@@ -129,7 +132,7 @@ def main() -> None:
     if "--report" in sys.argv[1:]:  # counting past events works with the hook off too
         report()
         return
-    if os.environ.get("CLAUDE_PLUGIN_OPTION_CONFUSION_WATCH", "").strip().lower() in OFF:
+    if option("confusion_watch").strip().lower() in OFF:
         return
     try:
         on_prompt()

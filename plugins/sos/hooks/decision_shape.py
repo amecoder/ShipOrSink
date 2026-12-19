@@ -19,6 +19,9 @@ import re
 import sys
 from typing import Any
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+
 TAIL_BYTES = (
     4 * 1024 * 1024
 )  # transcripts reach tens of MB; the last reply is near the end
@@ -130,11 +133,7 @@ def decision_mode() -> str:
     if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk-"):
         return "batch"  # nobody can answer one question at a time
     # trim ASCII whitespace only, as decision-mode.sh does: "ba tch" or a no-break space stays unknown
-    raw = (
-        os.environ.get("CLAUDE_PLUGIN_OPTION_DECISION_MODE", "")
-        .strip(" \t\n\r\f\v")
-        .lower()
-    )
+    raw = option("decision_mode").strip(" \t\n\r\f\v").lower()
     return raw if raw in ("one", "batch") else "one"
 
 

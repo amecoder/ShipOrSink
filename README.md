@@ -208,6 +208,8 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.9.0/scripts/sos
 /plugin configure sos@shiporsink
 ```
 
+바꾼 값은 이미 열려 있는 다른 창에도 다음 글부터 적용된다. 훅이 실행될 때마다 사용자 `settings.json` 의 값을 읽기 때문이다. 파일을 읽지 못하거나 조직의 관리 설정이 있으면 창을 열 때 받은 값을 쓴다.
+
 | 설정 | 값 | 하는 일 |
 |---|---|---|
 | `danger_guard` | `true`/`false` (기본 `true`) | 위험 명령 가드. 받은 코드를 셸로 바로 실행하는 명령(받아서 `sh` 로 넘기는 꼴, 사람이 보는 대화면 묻고 무인 실행이면 막음), 보호 브랜치(`main`·`master`·`dev`·`develop`·`staging`·`production`) 삭제(`gh pr merge -d` 는 지울 브랜치를 `gh pr view` 로 조회해서 본다), 시스템·홈·자격증명·Claude 설정 폴더 재귀 삭제, `ai-ready` 라벨 스스로 붙이기를 막는다. `sos:setup` 을 하지 않은 저장소에서도 돈다 |

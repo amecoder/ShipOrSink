@@ -3,12 +3,14 @@
 #   prompt — UserPromptSubmit: lock the turn until the user approves.
 #   tool   — PreToolUse (every tool) and PreSkillShellCommand: deny non-reading tools while locked.
 # On by default; off only when the plugin option restate_gate is false (/plugin configure sos@shiporsink).
-# Claude Code passes it as CLAUDE_PLUGIN_OPTION_RESTATE_GATE; empty or unset means the default (on).
+# option.sh reads it from settings.json on every run; empty or unset means the default (on).
 # When off this exits before Python starts.
 # Skipped in `claude -p` and SDK sessions (CLAUDE_CODE_ENTRYPOINT=sdk-*): nobody is there to approve.
 # Never blocks on its own failure: always exit 0; restate_gate.py logs errors and passes, except a state
 # file that is there but unreadable, which denies in tool mode (a locked turn must not open on it).
-case "${CLAUDE_PLUGIN_OPTION_RESTATE_GATE:-}" in
+# shellcheck source=SCRIPTDIR/option.sh
+. "$(dirname "$0")/option.sh" 2>/dev/null
+case "$(sos_option restate_gate "${CLAUDE_PLUGIN_OPTION_RESTATE_GATE:-}" 2>/dev/null)" in
   [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) exit 0 ;;
 esac
 case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) exit 0 ;; esac

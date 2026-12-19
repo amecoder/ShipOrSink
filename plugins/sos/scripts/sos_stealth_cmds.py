@@ -12,11 +12,11 @@ from __future__ import annotations
 # Limits: a command built at run time (`$CMD push`), or a program that writes
 # by itself (`python3 -c ...`), is not read as a deploy.
 
-import os
 import re
 from pathlib import Path
 from typing import Any
 
+from sos_option import option  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 from sos_shell import (  # pyright: ignore[reportMissingImports]
     command_index,
     segments,
@@ -343,7 +343,7 @@ def wait_ci_on() -> bool:
     """Plugin option stealth_wait_ci. Read here, in the hook process: Claude Code
     exports options to hooks only, so a script run from Bash cannot be trusted
     with it (the run could set the variable itself)."""
-    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_STEALTH_WAIT_CI", "")
+    raw = option("stealth_wait_ci")
     return raw.strip().lower() in ("true", "1", "yes", "on")
 
 
