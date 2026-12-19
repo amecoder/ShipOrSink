@@ -251,21 +251,40 @@ run_java() {
     good word run_java <<< '// Sorts the todo list by date.'
 }
 
-@test "java: checkstyle 커밋 훅이 테스트 소스까지 검사하고, Gradle 실패를 그대로 전한다" {
+# Runs one template hook on a test source, with fakes for the tool it calls: they log their arguments to `ran`
+# and exit with the number in `rc`.
+java_hook() { # dir hook-id tool-exit-code
+    H="$2" yq '{"repos": [{"repo": "local", "hooks": [.repos[].hooks[] | select(.id == strenv(H))]}]}' \
+        "$REPO_ROOT/java-spring/templates/.pre-commit-config.yaml" > "$1/.pre-commit-config.yaml"
+    rm -f "$1/ran"; echo "$3" > "$1/rc"
+    (cd "$1" && git add -A && PATH="$1/bin:$PATH" PRE_COMMIT_HOME="$1/.cache/pre-commit" \
+        pre-commit run "$2" --all-files --hook-stage "${4:-pre-commit}" 2>&1)
+}
+
+@test "java: 로컬 훅 3종이 도구를 정확한 인자로 부르고, 실패를 그대로 전하고, 도구가 없으면 건너뛴다" {
     require_tool pre-commit
-    local d
-    d="$(proj)"; git -C "$d" init -q; mkdir -p "$d/src/test/java"
+    local d f id want stage
+    d="$(proj)"; git -C "$d" init -q; mkdir -p "$d/src/test/java" "$d/bin"
+    printf '.cache/\nran\nrc\n' > "$d/.gitignore"
     echo 'class A {}' > "$d/src/test/java/A.java"
-    printf '#!/usr/bin/env bash\necho "$@" > ran\nexit "$(cat rc)"\n' > "$d/gradlew"; chmod +x "$d/gradlew"
-    yq '{"repos": [{"repo": "local", "hooks": [.repos[].hooks[] | select(.id == "checkstyle")]}]}' \
-        "$REPO_ROOT/java-spring/templates/.pre-commit-config.yaml" > "$d/.pre-commit-config.yaml"
-    cd "$d" && git add -A
-    export PRE_COMMIT_HOME="$d/.cache/pre-commit"
-    echo 0 > rc; run pre-commit run checkstyle --all-files
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    grep -qw checkstyleMain ran && grep -qw checkstyleTest ran || { cat ran; return 1; }
-    echo 1 > rc; run pre-commit run checkstyle --all-files
-    [ "$status" -ne 0 ] || { echo "Gradle failure swallowed: $output"; return 1; }
+    while IFS='|' read -r id stage want; do
+        for f in gradlew bin/google-java-format; do
+            printf '#!/usr/bin/env bash\necho "$@" > ran\nexit "$(cat rc)"\n' > "$d/$f"; chmod +x "$d/$f"
+        done
+        run java_hook "$d" "$id" 0 "$stage"
+        [ "$status" -eq 0 ] || { echo "[$id] $output"; return 1; }
+        [ "$(cat "$d/ran")" = "$want" ] || { echo "[$id] ran: $(cat "$d/ran")"; return 1; }
+        run java_hook "$d" "$id" 1 "$stage"
+        [ "$status" -ne 0 ] && [ -f "$d/ran" ] || { echo "[$id] tool failure swallowed: $output"; return 1; }
+        rm "$d/gradlew" "$d/bin/google-java-format"
+        command -v google-java-format >/dev/null 2>&1 && [ "$id" = google-java-format ] && continue
+        run java_hook "$d" "$id" 1 "$stage"
+        [ "$status" -eq 0 ] || { echo "[$id] missing tool did not skip: $output"; return 1; }
+    done <<'EOF'
+checkstyle|pre-commit|checkstyleMain checkstyleTest --daemon -q
+google-java-format|pre-commit|--replace --aosp src/test/java/A.java
+spotbugs|pre-push|spotbugsMain --daemon -q
+EOF
 }
 
 # ── C# (Sonar · StyleCop analyzers in dotnet build) ──────────────────────────
