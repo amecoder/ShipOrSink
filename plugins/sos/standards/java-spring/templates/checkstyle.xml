@@ -236,6 +236,10 @@
         <module name="UpperEll"/>
         <module name="OuterTypeFilename"/>
         <module name="CommentsIndentation"/>
+        <!-- TODO · FIXME · HACK · XXX comments: move the work to an issue -->
+        <module name="TodoComment">
+            <property name="format" value="\b(TODO|FIXME|HACK|XXX)\b"/>
+        </module>
 
         <!-- ── Suppression (for generated / special cases) ───────────── -->
         <module name="SuppressionCommentFilter"/>

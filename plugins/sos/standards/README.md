@@ -89,6 +89,25 @@ bash "$SOS_STANDARDS/apply.sh" --only github                                 # �
 
 Rust 의 함수 길이는 예외로 더 길게 허용한다. 그 숫자와 이유는 위 파일의 `rust` 항목에 있다.
 
+### 주석 기준
+
+`TODO`·`FIXME` 같은 임시방편 주석은 이슈로 옮기고, 린터를 끄는 주석에는 대상 규칙과 사유를 함께 쓴다. 언어별 린터가 아래 칸을 막는다. `—` 는 그 린터에 해당 기능이 없는 칸이다. 그 가운데 사유와 대상, `HACK`·`XXX` 는 PR 을 만들 때 `sos:ship` 의 주석 검사가 본다.
+
+| 언어 | 임시방편 주석 | 대상 없는 억제 | 사유 없는 억제 | 쓸모없는 억제 | 통과하는 형식 |
+|---|---|---|---|---|---|
+| Python | `FIX001`~`FIX004` | `PGH003`, `PGH004` | — | `RUF100` | `# noqa: F401  # <사유>` |
+| TypeScript | `no-warning-comments` | `no-unlimited-disable`, `ban-ts-comment` | `require-description`, `ban-ts-comment` | `reportUnusedDisableDirectives` | `// eslint-disable-next-line no-x -- <사유>` |
+| Go | `godox` | `nolintlint` | `nolintlint` | `nolintlint` | `//nolint:errcheck // <사유>` |
+| Rust | — | `allow_attributes` | `allow_attributes_without_reason` | `unfulfilled_lint_expectations` | `#[expect(dead_code, reason = "<사유>")]` |
+| Kotlin | `ForbiddenComment` | — | — | — | `@Suppress("X") // <사유>` |
+| Java | `TodoComment` | — | — | — | `@SuppressWarnings("x") // <사유>` |
+| C# | `S1134`(FIXME), `S1135`(TODO) | — | `SA1404`(`SuppressMessage` 만) | — | `Justification = "<사유>"` |
+| Ruby | — | `Lint/CopDirectiveSyntax` | `Style/DisableCopsWithinSourceCodeDirective` | `Lint/RedundantCopDisableDirective` | `# rubocop:disable Rails/Output -- <사유>` |
+| Swift | `todo`(TODO, FIXME) | `invalid_swiftlint_command`, `blanket_disable_command` | — | `superfluous_disable_command` | `// swiftlint:disable:this rule - <사유>` |
+| Dart | `todo`, `fixme`, `hack` | — | `document_ignores` | `unnecessary_ignore` | 윗줄에 `// <사유>`, 다음 줄에 `// ignore: rule` |
+
+이미 있던 주석도 걸린다. 처음 적용한 프로젝트에서 한꺼번에 고치기 어려우면 그 규칙만 잠시 끄고, 끈 이유를 설정 파일에 적는다. RuboCop 은 1.92 이상이어야 사유가 있는 억제를 통과시킨다.
+
 ## 상태 확인과 업데이트
 
 적용하면 대상 프로젝트에 `.dev-standards.manifest` 가 생긴다. 어떤 파일을 어느 원본에서 깔았는지와 그때의 해시를 적은 적용 기록이다. 이 이름은 sos 이전부터 쓰던 것이라, 이미 적용한 프로젝트와 호환되도록 그대로 둔다.

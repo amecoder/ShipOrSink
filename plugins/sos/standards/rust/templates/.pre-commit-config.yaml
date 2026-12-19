@@ -26,11 +26,12 @@ repos:
 
   # ── cargo clippy — lint (correctness + suspicious = deny) ──────────────────
   # cognitive_complexity(nursery)·too_many_lines(pedantic) 는 기본 꺼짐 — 켜야 clippy.toml 의 한도(15 · 100)가 적용된다
+  # allow_attributes(_without_reason)(restriction) 는 #[allow] 대신 #[expect(<린트>, reason = "<사유>")] 를 쓰게 한다 — 쓸모없어지면 컴파일러가 알린다
   - repo: local
     hooks:
       - id: cargo-clippy
         name: cargo clippy
-        entry: cargo clippy --all-targets --all-features -- -D warnings -W clippy::cognitive_complexity -W clippy::too_many_lines
+        entry: cargo clippy --all-targets --all-features -- -D warnings -W clippy::cognitive_complexity -W clippy::too_many_lines -W clippy::allow_attributes -W clippy::allow_attributes_without_reason
         language: system
         types: [rust]
         pass_filenames: false

@@ -236,10 +236,8 @@ style:
   ForbiddenComment:
     active: true
     comments:
-      - reason: "FIXME 코멘트는 이슈 트래커 등록 후 제거하세요"
-        value: "FIXME:"
-      - reason: "HACK 코멘트는 기술 부채 이슈로 등록하세요"
-        value: "HACK:"
+      - reason: "남은 일은 이슈 트래커에 등록하고 주석은 지우세요"
+        value: '\b(TODO|FIXME|HACK|XXX)\b'
     allowedPatterns: ""
 
   ForbiddenMethodCall:

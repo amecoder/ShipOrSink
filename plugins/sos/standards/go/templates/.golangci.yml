@@ -44,6 +44,10 @@ linters:
     - nestif         # nested if depth limit
     - dupl           # code duplication detection
 
+    # --- Tier 5: Comments that hide work or silence a linter ---
+    - godox          # work markers in comments (keywords below)
+    - nolintlint     # a suppression needs a linter name and a reason, and must silence something
+
   # ── Linter Settings ─────────────────────────────────────────────────────────
   settings:
     errcheck:
@@ -114,6 +118,15 @@ linters:
 
     testifylint:
       enable-all: true
+
+    godox:
+      keywords: [TODO, FIXME, HACK, XXX]
+
+    # Form: //nolint:errcheck // <reason>
+    nolintlint:
+      require-specific: true
+      require-explanation: true
+      allow-unused: false
 
   # ── Exclusions (v2: issues.exclude-rules → linters.exclusions.rules) ────────
   exclusions:

@@ -4,6 +4,7 @@
   "private": true,
   "description": "Pinned tools for tests/enforcement.bats (TypeScript): every line of typescript-react/templates/dev-dependencies.txt (except tailwind) plus next/react/react-dom, which a Next.js project already has (eslint-config-next loads next's parser).",
   "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@eslint/js": "9.39.5",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",

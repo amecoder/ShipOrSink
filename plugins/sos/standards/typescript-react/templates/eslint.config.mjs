@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig, globalIgnores } from "eslint/config";
+import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import js from "@eslint/js";
 import prettierConfig from "eslint-config-prettier";
 import nextVitals from "eslint-config-next/core-web-vitals";
@@ -89,6 +90,26 @@ export default defineConfig([
       ],
       "import-x/no-duplicates": "error",
       "import-x/no-unresolved": "off", // TypeScript handles this
+    },
+  },
+
+  // ── Suppression comments: name the rule, give a reason, remove when unused ─
+  // Form: // eslint-disable-next-line <rule> -- <reason>. @ts-expect-error needs a reason too (ban-ts-comment in
+  // typescript-eslint strict). Verified by ShipOrSink tests/enforcement-comments.bats.
+  {
+    linterOptions: { reportUnusedDisableDirectives: "error" },
+    plugins: { "@eslint-community/eslint-comments": eslintComments },
+    rules: {
+      "@eslint-community/eslint-comments/no-unlimited-disable": "error",
+      "@eslint-community/eslint-comments/require-description": [
+        "error",
+        { ignore: ["eslint-enable"] },
+      ],
+      // A comment that starts with one of these words — move the work to an issue
+      "no-warning-comments": [
+        "error",
+        { terms: ["todo", "fixme", "hack", "xxx"], location: "start" },
+      ],
     },
   },
 

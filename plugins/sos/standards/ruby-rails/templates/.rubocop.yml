@@ -143,6 +143,19 @@ Lint/MissingSuper:
 Lint/EmptyClass:
   AllowComments: true
 
+# ── 억제 주석 ─────────────────────────────────────────────────────────────
+# 형식: # rubocop:disable Rails/Output -- <사유>
+# 아래 cop 은 omakase 가 꺼 두므로 Enabled: true 가 필요하다 (AllowWithReason 은 RuboCop 1.92+)
+Lint/CopDirectiveSyntax:
+  Enabled: true  # cop 이름 없는 disable
+
+Style/DisableCopsWithinSourceCodeDirective:
+  Enabled: true
+  AllowWithReason: true  # 사유가 있으면 허용
+
+Lint/RedundantCopDisableDirective:
+  Enabled: true  # 아무것도 막지 않는 disable
+
 # ── Rails ─────────────────────────────────────────────────────────────────
 Rails/ApplicationController:
   Enabled: true
