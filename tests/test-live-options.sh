@@ -65,9 +65,18 @@ is "no jq (py)" one "$(CLAUDE_PLUGIN_OPTION_DECISION_MODE=one PATH="$W/nojq" pyt
 
 echo "L3 managed settings: the file does not override what the organization set"
 saved '{"danger_guard":false}'
-: >"$CLAUDE_CONFIG_DIR/remote-settings.json"
-both "managed" true danger_guard true
-rm -f "$CLAUDE_CONFIG_DIR/remote-settings.json"
+REMOTE="$CLAUDE_CONFIG_DIR/remote-settings.json"
+printf '{"model":"x"}' >"$REMOTE"; both "managed" true danger_guard true
+# Claude Code leaves an empty object there for an account with no organization policy (2.1.353).
+printf '{}' >"$REMOTE";   both "an empty remote file is no policy" false danger_guard true
+printf '{ }\n' >"$REMOTE"; both "an empty remote file, spaced" false danger_guard true
+for shape in '' '{' '[]' 'null' '3'; do
+  printf '%s' "$shape" >"$REMOTE"; both "a remote file that cannot be judged ('$shape')" true danger_guard true
+done
+printf '{}{"model":"x"' >"$REMOTE"; both "an empty object and more" true danger_guard true
+printf '\357\273\277{}' >"$REMOTE"; both "an empty object after a byte order mark" true danger_guard true
+printf '{}\000' >"$REMOTE"; both "an empty object and a NUL" true danger_guard true
+rm -f "$REMOTE"
 # The system paths cannot be written here, so only that both readers know the same ones.
 for p in managed-settings.json managed-settings.d 'Library/Managed Preferences' com.anthropic.claudecode.plist; do
   grep -qF "$p" "$H/option.sh" && grep -qF "$p" "$PLUGIN/scripts/sos_option.py" && ok "both look for $p" || bad "both look for $p"
