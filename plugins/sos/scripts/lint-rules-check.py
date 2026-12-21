@@ -5,7 +5,7 @@ from __future__ import annotations
 #
 # Usage (from the repo root): lint-rules-check.py <base-ref> [--head <commit>]
 #
-# The tree at <head> is exported to a temporary folder (git archive), so the
+# The tree at <head> is exported (git archive) to a folder removed afterwards, so the
 # result belongs to that commit and not to whatever the work tree holds. There
 # the check reads sgconfig.yml's ruleDirs and counts the rule files (*.yml,
 # *.yaml) under them:
