@@ -7,19 +7,18 @@
 ### 세션 5fea50cb · 2026-12-20 00:21 에 쓴 목록 · 2026-12-20 00:21 저장 (/clear)
 
 열린 작업 (이 세션)
-  1. 지금 — 남은 옛 로컬 브랜치 8개(`build/`·`doc/`·`fix/`·`refac/` 5개, `worktree-agent-*` 3개)도 머지 여부를 확인하고 지울지 정하기. `feat/sos-*` 7개는 PR 머리와 대조한 뒤 2026-12-21 지웠다 (결정 대기)
-  2. 지금 — 별도 PR 판정 엔진의 검사 ID 를 sos 주석 검사 목록에 맞추기. 그쪽 폴더 세션에서 해 (자기야)
-  3. 지금 — scv 플러그인 오류 고치기. `claude plugin install scv-dashboard@scv-claude-code` 로 빠진 부품을 깔면 돼 (자기야)
-  4. 지금 — 개인 `CLAUDE.md` 의 「번호 붙인 평문 질문으로 한 번에 모으고」 문장을 「`decision_mode` 를 따른다」로 고치기. 개인 설정 세션에서 해 (자기야)
-  5. 지금 — 설정 저장소 `config/settings.json` 의 sos 설정에도 `decision_mode: one` 넣기. 설정 저장소 세션에서 해 (자기야)
-  6. 지금 — 질문 54 답변의 「실제로 확인한 것」 부분을 자기야 경험으로 채우기 (자기야)
-  7. 지금 — 맥에서 sos 를 0.9.0 으로 올리고 설정 값 확인하기 (자기야)
-  8. 지금 — 스텔스 비공개 시험 저장소 지우기. 설정이 저장소 삭제를 막아서 직접 지워야 해 (자기야)
-  9. 지금 — 개인 설정의 되짚기 훅과 이어하기 안내문을 sos 에 맞추고, `rules/bound.md` 의 `--delete-branch` 문장 고치기. 설정 저장소 세션에서 해 (자기야)
-  10. 지금 — 시험 폴더 `desc/config` 에서 로그아웃하기 (자기야)
-  11. 지금 — 설정 저장소 import 하기 (자기야)
-  12. PR 4 착수 전 — 이 머신의 `gh` 를 2.99.0 이상으로 올리기. 화면 증거를 PR 에 붙이는 `--attach` 가 그 판부터 있어 (자기야)
-  13. PR 5 착수 전 — 백엔드 증거 PR 의 가설·기준선·판정 기준을 계획에 채우고 승인받기 (예정)
+  1. 지금 — 별도 PR 판정 엔진의 검사 ID 를 sos 주석 검사 목록에 맞추기. 그쪽 폴더 세션에서 해 (자기야)
+  2. 지금 — scv 플러그인 오류 고치기. `claude plugin install scv-dashboard@scv-claude-code` 로 빠진 부품을 깔면 돼 (자기야)
+  3. 지금 — 개인 `CLAUDE.md` 의 「번호 붙인 평문 질문으로 한 번에 모으고」 문장을 「`decision_mode` 를 따른다」로 고치기. 개인 설정 세션에서 해 (자기야)
+  4. 지금 — 설정 저장소 `config/settings.json` 의 sos 설정에도 `decision_mode: one` 넣기. 설정 저장소 세션에서 해 (자기야)
+  5. 지금 — 질문 54 답변의 「실제로 확인한 것」 부분을 자기야 경험으로 채우기 (자기야)
+  6. 지금 — 맥에서 sos 를 0.9.0 으로 올리고 설정 값 확인하기 (자기야)
+  7. 지금 — 스텔스 비공개 시험 저장소 지우기. 설정이 저장소 삭제를 막아서 직접 지워야 해 (자기야)
+  8. 지금 — 개인 설정의 되짚기 훅과 이어하기 안내문을 sos 에 맞추고, `rules/bound.md` 의 `--delete-branch` 문장 고치기. 설정 저장소 세션에서 해 (자기야)
+  9. 지금 — 시험 폴더 `desc/config` 에서 로그아웃하기 (자기야)
+  10. 지금 — 설정 저장소 import 하기 (자기야)
+  11. PR 4 착수 전 — 이 머신의 `gh` 를 2.99.0 이상으로 올리기. 화면 증거를 PR 에 붙이는 `--attach` 가 그 판부터 있어 (자기야)
+  12. PR 5 착수 전 — 백엔드 증거 PR 의 가설·기준선·판정 기준을 계획에 채우고 승인받기 (예정)
 
 <!-- open-tasks:end -->
 
@@ -32,6 +31,7 @@
 - **시험 도구**: `~/.cache/sos-test-tools` 에 golangci-lint, TypeScript 도구(`ts/`), 컨테이너로 도는 SwiftLint(`swift/bin/`)가 있다. 쓰려면 `PATH=~/.cache/sos-test-tools/swift/bin:~/.cache/sos-test-tools/bin:$PATH TS_TOOLS_DIR=~/.cache/sos-test-tools/ts ASDF_DOTNET_VERSION=8.0.404 LINUX_SOURCEKIT_LIB_PATH=/usr/lib` 를 붙이고 샌드박스 밖에서 돌린다
 - **PR #92 머지 (squash `b9d66bd`, 2026-12-21)**: 계획의 PR 3. 브랜치 `feat/lint-rules`. `standards/common/lint-rules/`(규칙 8개, Dart 포함 — 사용자 「확인 생략」으로 추천안), `apply_lint_rules()`, `lint-rules-check.py`(ship 1단계·스텔스 관문), 되짚기 허용, `sos_learning.py record|promote`, doctor, CI 템플릿 `ci-lint-rules.yml`. 가설 ①② 모두 채택(계획 문서 「PR 3 구현 결과」). codex 1차 [필수] 1건 반영, 2차 [필수] 0건. 사용자 승인으로 머지했다
 - **시험 환경**: ast-grep 은 0.51.4 이상이 필요하다. PATH 의 brew 판은 0.41.1 이라 `PATH=~/.cache/sos-test-tools/bin:$PATH` 를 붙인다. `test-danger-guard.sh`·`test-stealth-compact.sh` 는 python3 가 asdf 바로가기라 가짜 `HOME` 에서 실패한다(main 도 같음). 실제 python3 폴더를 PATH 맨 앞에 두면 통과한다
+- **브랜치 정리 (2026-12-21)**: 옛 로컬 브랜치 15개를 머지된 PR 머리(또는 main 포함)와 대조한 뒤 지웠다. 로컬에는 main 만 남았다
 - **다음**: 계획의 PR 4(`gh` 2.99.0 이상 필요, 시험 저장소 승인). 다음 릴리스는 0.11.0(#87·#90·#92)
 - **PR #88 머지 (squash `bb75dfd`, 2026-12-20)**: 이 계획과 별개. 훅이 실행할 때마다 `settings.json` 의 옵션을 읽어 열린 창도 바뀐 설정을 따른다. 0.10.0 에 들어갔다
 - **릴리스 0.10.0 (PR #89, squash `2236a20`, 2026-12-20)**: 사용자 결정으로 앞당겨 냈다. #86 과 #88 이 들어갔다. 계획의 남은 PR(#87 부터)은 다음 버전으로 낸다
