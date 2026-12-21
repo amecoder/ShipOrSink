@@ -1,0 +1,13 @@
+# coding-convention.md "Never swallow errors silently", as a machine check.
+id: no-bare-except-pass
+language: Python
+severity: error
+message: An except clause whose body is only pass swallows the error silently.
+note: |
+  Handle the error (log it with context, re-raise, or return a failure), or keep
+  pass with a comment that says why ignoring it is safe: pass  # <reason>
+rule:
+  kind: except_clause
+  has:
+    kind: block
+    regex: '^pass$'

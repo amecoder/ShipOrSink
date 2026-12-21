@@ -1,0 +1,7 @@
+id: no-empty-catch-typescript
+valid:
+  - "try { run(); } catch (e: unknown) { report(e); }"
+  - "try { run(); } catch {\n  /* optional cache: a miss is fine */\n}"
+invalid:
+  - "try { run(); } catch (e: unknown) {}"
+  - "try { run(); } catch {  }"

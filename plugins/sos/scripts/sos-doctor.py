@@ -2,7 +2,7 @@
 """Check the command-line tools sos needs and print how to install the missing ones.
 
 Required tools (exit 1 when one is missing): git, bash, python3, jq.
-Optional tools (reported, exit 0): gh, codex, agy, playwright.
+Optional tools (reported, exit 0): gh, codex, agy, playwright, ast-grep.
 The script never installs anything; the sos:doctor skill shows the commands and runs them
 only after the user approves. `--json` is read by the stealth start check.
 SOS_DOCTOR_OS (darwin | linux-apt | linux-dnf | other) overrides OS detection, and SOS_DOCTOR_TIMEOUT
@@ -98,6 +98,15 @@ TOOLS: tuple[Tool, ...] = (
         ("stealth debate",),
         ("--version",),
         "the Antigravity CLI install guide from its publisher",
+    ),
+    Tool(
+        "ast-grep",
+        False,
+        ("ship lint rules", "stealth merge"),
+        ("--version",),
+        "https://ast-grep.github.io/guide/quick-start.html",
+        brew="brew install ast-grep",
+        any_os="npm install -g @ast-grep/cli  # needs Node.js and npm; or: pipx install ast-grep-cli",
     ),
     Tool(
         "playwright",

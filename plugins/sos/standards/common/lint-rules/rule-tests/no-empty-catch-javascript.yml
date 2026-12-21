@@ -1,0 +1,8 @@
+id: no-empty-catch-javascript
+valid:
+  - "try { run(); } catch (e) { console.error(e); }"
+  - "try { run(); } catch (e) {\n  // already reported by run(); nothing left to do\n}"
+  - "try { run(); } finally {}"
+invalid:
+  - "try { run(); } catch (e) {}"
+  - "try { run(); } catch {\n}"

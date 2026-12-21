@@ -42,8 +42,8 @@ from sos_results import (  # pyright: ignore[reportMissingImports]  # a sibling 
 from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
 
 HERE = Path(__file__).resolve().parent
-GATE_CHECKS = ("comment-check", "stale-branch")
-CHECK_TIMEOUT = 60  # each; both read only git history and finish in seconds
+GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch")
+CHECK_TIMEOUT = 60  # each; they read git history (lint-rules: an exported tree) and finish in seconds
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FINDING_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?\[필수\]")
@@ -84,7 +84,7 @@ def review_problem(review: Path) -> str | None:
 
 
 def check_problems(root: Path, head: str, git: Any) -> tuple[list[str], float]:
-    """(why the comment and overlap checks do not pass at `head`, seconds spent).
+    """(why the comment, lint-rule and overlap checks do not pass at `head`, seconds spent).
 
     The gate runs both checks itself so their result is for this HEAD and the
     default base, then reads the results they recorded."""
@@ -93,9 +93,10 @@ def check_problems(root: Path, head: str, git: Any) -> tuple[list[str], float]:
     base = git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}") if base_ref else None
     store = sos_root(root)
     if not head or not base or store is None:
-        return ["기준 브랜치를 찾지 못해 주석·겹침 검사를 돌리지 못했어."], 0.0
+        return ["기준 브랜치를 찾지 못해 주석·린트 규칙·겹침 검사를 돌리지 못했어."], 0.0
     runs = {
         "comment-check": [sys.executable, str(HERE / "comment-check.py"), base, "--head", head],
+        "lint-rules": [sys.executable, str(HERE / "lint-rules-check.py"), base, "--head", head],
         "stale-branch": ["bash", str(HERE / "stale-branch.sh"), "--repo", str(root), "--base", base],
     }
     problems: list[str] = []

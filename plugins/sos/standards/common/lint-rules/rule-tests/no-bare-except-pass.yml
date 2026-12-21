@@ -1,0 +1,9 @@
+id: no-bare-except-pass
+valid:
+  - "try:\n    run()\nexcept ValueError:\n    log.warning(\"bad value\")"
+  - "try:\n    run()\nexcept ValueError:\n    pass  # optional field: a bad value means no value"
+  - "try:\n    run()\nexcept ValueError:\n    pass\n    cleanup()"
+invalid:
+  - "try:\n    run()\nexcept ValueError:\n    pass"
+  - "try:\n    run()\nexcept:\n    pass"
+  - "try:\n    run()\nexcept* OSError:\n    pass"

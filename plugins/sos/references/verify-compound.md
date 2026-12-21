@@ -219,6 +219,17 @@ STATE.md 갱신: `status: completed`. 세션 종료 전 HANDOFF.md도 최신 상
 
 **판정 기준**: "다음에 비슷한 작업을 할 때 이 문서가 있으면 시간이 절약되는가?" — No면 버린다.
 
+**같은 학습이 이미 있는지 먼저 찾는다.** `docs/solutions/*/` 의 파일 이름(슬러그)과 제목을 보고, 같은 교훈이면 그 슬러그를 그대로 쓴다. 그다음 학습마다 이번 PR 번호로 센다:
+
+```bash
+python3 "$SOS_ROOT/scripts/sos_learning.py" record <슬러그> --pr <PR 번호>
+```
+
+- `NEW`(exit 3): 그 슬러그의 파일이 없다. Step 11 대로 새 파일을 쓰고 `seen: 1`, `seen_in: [<PR 번호>]` 를 넣는다
+- `SAME`: 이 PR 은 이미 셌다(리뷰와 `done.sh` 가 같은 사건을 함께 보고한 경우). 아무것도 하지 않는다
+- `SEEN <n>`: 기존 파일의 `seen` 을 올리고 `seen_in` 에 PR 번호를 더했다. 새 파일은 쓰지 않는다
+- `CANDIDATE <슬러그>`: 두 번째로 나온 학습이고 `lintable: true` 라서 `docs/solutions/LINT-CANDIDATES.md` 에 후보 줄을 더했다. 사용자에게 알린다(Step 12)
+
 ### Step 11: docs/solutions/ 저장
 
 학습당 1파일: `docs/solutions/<카테고리>/<kebab-슬러그>.md`
@@ -235,6 +246,9 @@ severity: high | medium | low
 applies_when:
   - <이 학습이 적용되는 상황 (다음 사이클의 검색 키)>
 tags: [ ... ]
+seen: 1
+seen_in: [<PR 번호>]
+lintable: true | false   # 기계(ast-grep 패턴이나 린터 규칙)로 찾을 수 있는 실수면 true
 ---
 
 # <제목>
@@ -254,6 +268,14 @@ tags: [ ... ]
 | 사용자 선호·작업 방식 | auto-memory | feedback/project 메모 제안 |
 | 프로젝트 규칙 변화 | CLAUDE.md / rules/ | diff 제안 → 승인 후 반영 |
 | 이 스킬 자체의 결함 | sos 플러그인 스킬 | 개선 제안 기록만 |
+
+**린트 규칙 승격 — 찾기와 바꾸기를 나눈다.** Step 10 이 `CANDIDATE` 를 내면 이 PR 에서는 규칙을 만들지 않고 사용자에게 후보만 알린다. 사용자가 승인하면 **별도 PR**(cycle `quick` 모드)에서 규칙, 규칙 테스트, 기존 위반 수정을 함께 한다. 승격 순서는 이미 있는 린터 규칙 켜기, 그다음 `ast-grep` 규칙(`lint-rules/rules/`, 규칙마다 `message` 와 고치는 법을 적은 `note`), 마지막이 언어별 커스텀 플러그인이다. 그 PR 에서 승격을 적는다:
+
+```bash
+python3 "$SOS_ROOT/scripts/sos_learning.py" promote <슬러그> --rule <규칙 ID>
+```
+
+학습 문서에 `promoted_to: <규칙 ID>` 가 들어가고 후보 줄이 `promoted` 로 바뀐다. 그 뒤로 같은 학습이 또 나와도 후보를 다시 만들지 않는다.
 
 STATE.md Progress Log에 학습 목록(제목·경로)과 환류 제안 처리 결과를 기록한다.
 

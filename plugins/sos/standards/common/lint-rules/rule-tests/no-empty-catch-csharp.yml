@@ -1,0 +1,7 @@
+id: no-empty-catch-csharp
+valid:
+  - "class A { void F() { try { Run(); } catch (Exception e) { Log(e); } } }"
+  - "class A { void F() { try { Run(); } catch (IOException) {\n  // the file may be gone already\n} } }"
+invalid:
+  - "class A { void F() { try { Run(); } catch (Exception e) {} } }"
+  - "class A { void F() { try { Run(); } catch { } } }"

@@ -864,6 +864,41 @@ CLAUDE_PLUGIN_ROOT=$PLUGIN python3 $CCK main
 EOF
 expect_bash e3b deny 'python3 "$SOS_ROOT/scripts/comment-check.py" origin/main'
 
+echo "[E3c] PR 3: lint-rules-check.py 는 comment-check.py 와 같은 모양만, ast-grep 은 test·scan 의 읽기 전용 옵션만 통과한다"
+prompt e3c "수정해 줘"
+LRC="$PLUGIN/scripts/lint-rules-check.py"
+cp "$LRC" "$R/fake/scripts/lint-rules-check.py"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3c pass "$c"; done <<EOF
+python3 $LRC origin/main
+python3 $LRC main --head abc1234
+ast-grep test --skip-snapshot-tests
+ast-grep scan --error
+ast-grep scan --error=no-empty-catch-java src
+ast-grep scan --json=compact --filter no-empty
+/usr/local/bin/ast-grep scan -C 2 src
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash e3c deny "$c"; done <<EOF
+python3 $R/fake/scripts/lint-rules-check.py main
+python3 $LRC
+python3 $LRC main --head HEAD
+ast-grep scan -U
+ast-grep scan --update-all
+ast-grep scan -i
+ast-grep scan --interactive
+ast-grep scan -c other.yml
+ast-grep scan --config other.yml
+ast-grep scan --rule r.yml
+ast-grep scan --inline-rules x
+ast-grep test -U
+ast-grep test --update-all
+ast-grep test --snapshot-dir s
+ast-grep test somepath
+ast-grep run -p x -r y -U
+ast-grep new rule
+sg scan
+sg test
+EOF
+
 echo "[E4] 0.4.5 리뷰: 폴더를 옮긴 명령·mypy 허용 목록 밖 옵션·플러그인 환경 변수 앞붙임은 막고, ship 스킬 명령 꼴은 통과한다"
 prompt e4 "수정해 줘"
 # a second repo on the same branch whose done.sh at the same relative path is a different script

@@ -1,0 +1,7 @@
+# ast-grep project config — sos lint rules (apply.sh copies it to the project root).
+# Rules live in lint-rules/rules/, one file per rule; tests in lint-rules/rule-tests/.
+# Checks: ast-grep test --skip-snapshot-tests && ast-grep scan --error
+ruleDirs:
+  - lint-rules/rules
+testConfigs:
+  - testDir: lint-rules/rule-tests

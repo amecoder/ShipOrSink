@@ -1,0 +1,7 @@
+id: no-empty-catch-kotlin
+valid:
+  - "fun f() { try { run() } catch (e: Exception) { log(e) } }"
+  - "fun f() { try { run() } catch (e: Exception) {\n  // best effort: the cache rebuilds on the next call\n} }"
+invalid:
+  - "fun f() { try { run() } catch (e: Exception) {} }"
+  - "fun f() { try { run() } catch (e: IOException) {\n} }"

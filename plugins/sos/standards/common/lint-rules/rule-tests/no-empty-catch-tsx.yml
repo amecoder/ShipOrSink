@@ -1,0 +1,5 @@
+id: no-empty-catch-tsx
+valid:
+  - "const A = () => { try { run(); } catch (e) { report(e); } return <div />; };"
+invalid:
+  - "const A = () => { try { run(); } catch (e) {} return <div />; };"

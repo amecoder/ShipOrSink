@@ -22,7 +22,7 @@ Code should be readable, easy to review, and hard to misuse.
 - Handle errors at user-facing and I/O boundaries with clear messages.
 - Let shared error handlers manage internal propagation where the framework supports it.
 - Include enough diagnostic context in logs without exposing secrets or personal data.
-- Never swallow errors silently.
+- Never swallow errors silently. Empty blocks are caught by the lint rules `no-empty-catch-<language>` and `no-bare-except-pass` (`lint-rules/`); logging and then dropping an error is still a judgment call.
 
 ## Naming And Comments
 

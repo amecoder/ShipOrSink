@@ -1,0 +1,10 @@
+id: no-empty-catch-dart
+valid:
+  - "void f() { try { run(); } catch (e) { log(e); } }"
+  - "void f() { try { run(); } catch (e) {\n  // the socket may already be closed\n} }"
+  - "void f() { try { run(); } finally {} }"
+  - "void f() { try {} catch (e) { log(e); } }"
+invalid:
+  - "void f() { try { run(); } catch (e) {} }"
+  - "void f() { try { run(); } on FormatException catch (e, s) {\n} }"
+  - "void f() { try { run(); } on Exception {} }"
