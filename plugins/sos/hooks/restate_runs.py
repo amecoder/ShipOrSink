@@ -150,6 +150,7 @@ AST_GREP_SCAN = OptSpec(
             "--before",
             "--threads",
             "--inspect",
+            "--no-ignore",
         }
     ),
 )

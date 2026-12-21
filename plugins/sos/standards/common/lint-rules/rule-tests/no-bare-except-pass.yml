@@ -7,3 +7,4 @@ invalid:
   - "try:\n    run()\nexcept ValueError:\n    pass"
   - "try:\n    run()\nexcept:\n    pass"
   - "try:\n    run()\nexcept* OSError:\n    pass"
+  - "try:\n    run()\nexcept ValueError:\n    pass;"

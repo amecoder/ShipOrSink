@@ -148,6 +148,40 @@ commit_file() { # rel content
     grep -q '"status": "FAIL"' "$f"
 }
 
+@test "lint-rules-check: 리뷰 — 숨김 폴더와 export-ignore 경로의 위반도 잡는다" {
+    need_ast_grep
+    commit_file ".github/scripts/a.py" "try:\n    run()\nexcept ValueError:\n    pass\n"
+    run bash -c "cd '$T' && python3 '$CHECK' '$BASE'"
+    [ "$status" -eq 1 ] || { echo "hidden: $output"; return 1; }
+    [[ "$output" == *".github/scripts/a.py"* ]]
+    git -C "$T" rm -q .github/scripts/a.py
+    printf 'vendor/** export-ignore\n' > "$T/.gitattributes"
+    commit_file "vendor/b.py" "try:\n    run()\nexcept ValueError:\n    pass;\n"
+    run bash -c "cd '$T' && python3 '$CHECK' '$BASE'"
+    [ "$status" -eq 1 ] || { echo "export-ignore: $output"; return 1; }
+    [[ "$output" == *"vendor/b.py"* ]]
+}
+
+@test "lint-rules-check: 리뷰 — 읽지 못하는 ruleDirs 는 N/A 가 아니라 ERROR(exit 2)" {
+    printf 'ruleDirs: [\n  lint-rules/rules,\n]\n' > "$T/sgconfig.yml"
+    git -C "$T" commit -qam "flow list over lines"
+    run bash -c "cd '$T' && python3 '$CHECK' '$BASE'"
+    [ "$status" -eq 2 ] || { echo "$output"; return 1; }
+    local f
+    f="$(python3 "$PROJECT_ROOT/plugins/sos/scripts/sos_results.py" --cwd "$T" path lint-rules --base "$BASE")"
+    grep -q '"status": "ERROR"' "$f"
+}
+
+@test "lint-rules: 리뷰 — 기존 sgconfig.yml 에 lint-rules/rules 가 없으면 경고한다" {
+    local D
+    D="$(mktemp -d)"
+    printf 'ruleDirs:\n  - my-rules\n' > "$D/sgconfig.yml"
+    run bash "$REPO_ROOT/apply.sh" --only lint-rules --yes --target "$D"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"lint-rules/rules 가 없다"* ]]
+    rm -rf "$D"
+}
+
 @test "lint-rules-check: 규칙 파일을 다 지운 프로젝트는 N/A(exit 0)이고 ast-grep 이 없어도 된다" {
     git -C "$T" rm -q -r lint-rules/rules && git -C "$T" commit -q -m "no rules"
     local P
@@ -186,9 +220,10 @@ commit_file() { # rel content
     local ci="$REPO_ROOT/common/ci-templates/ci-lint-rules.yml"
     grep -q 'pip install "ast-grep-cli==${{ env.AST_GREP_VERSION }}"' "$ci"
     grep -q 'ast-grep test --skip-snapshot-tests' "$ci"
-    grep -q 'ast-grep scan --error' "$ci"
+    grep -q 'ast-grep scan --error --no-ignore hidden --no-ignore dot --no-ignore exclude --no-ignore global --no-ignore vcs' "$ci"
     grep -q '"test", "--skip-snapshot-tests"' "$CHECK"
-    grep -q '"scan", "--error"' "$CHECK"
+    grep -q '"scan", "--error", \*SCAN_ALL' "$CHECK"
+    grep -q 'for k in ("hidden", "dot", "exclude", "global", "vcs")' "$CHECK"
     local pinned
     pinned="$(sed -n 's/^  AST_GREP_VERSION: "\(.*\)"/\1/p' "$ci")"
     grep -q "AST_GREP_MIN = (${pinned//./, })" "$CHECK"

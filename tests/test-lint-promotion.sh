@@ -84,5 +84,19 @@ mkdir -p docs/solutions/best-practices && cp "$DOC" docs/solutions/best-practice
 rec record empty-catch-hides-timeout --pr 14
 expect "slug in two places" 2 "$RC"
 [ "$(seen)" = "3" ] && ok "nothing written on error" || bad "seen: $(seen)"
+rm docs/solutions/best-practices/empty-catch-hides-timeout.md
+
+echo "L7 review: a block-list seen_in is refused before anything is written; an indented --- is not the end"
+BL="docs/solutions/debugging/block-list.md"
+printf -- '---\ntitle: x\nseen: 1\nseen_in:\n  - 11\nlintable: true\n---\nbody\n' >"$BL"
+cp "$BL" "$W/block-list.before"
+rec record block-list --pr 11
+expect "block list refused" 2 "$RC"
+cmp -s "$BL" "$W/block-list.before" && ok "file untouched" || bad "file changed: $(cat "$BL")"
+IND="docs/solutions/debugging/indented.md"
+printf -- '---\ntitle: x\nnote: |\n  a\n  ---\n  b\nseen: 1\nseen_in: [30]\nlintable: false\n---\nbody\n' >"$IND"
+rec record indented --pr 31
+[ "$OUT" = "SEEN 2" ] && ok "fields after an indented --- are read" || bad "output: $OUT"
+[ "$(grep -c '^seen:' "$IND")" = 1 ] && ok "no duplicate seen line" || bad "doc: $(cat "$IND")"
 
 summary

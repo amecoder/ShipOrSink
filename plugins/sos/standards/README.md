@@ -129,8 +129,10 @@ fn helper() {}
 
 ```bash
 ast-grep test --skip-snapshot-tests   # 규칙 테스트: valid 는 통과, invalid 는 잡혀야 한다
-ast-grep scan --error                 # 위반이 하나라도 있으면 exit 1
+ast-grep scan --error --no-ignore hidden   # 위반이 하나라도 있으면 exit 1
 ```
+
+`--no-ignore hidden` 이 없으면 `.github/` 처럼 점으로 시작하는 폴더를 건너뛴다. sos 의 검사는 커밋에 든 파일을 꺼내 무시 설정 없이 모두 본다.
 
 같은 학습이 두 PR 에서 나오면 `sos:ship` 이 규칙 후보로 알린다(`docs/solutions/LINT-CANDIDATES.md`). 규칙은 사람이 승인한 뒤 별도 PR 에서 만든다.
 

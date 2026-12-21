@@ -57,7 +57,8 @@ jobs:
           ast-grep test --skip-snapshot-tests
 
       # 규칙 위반이 하나라도 있으면 실패 — 출력의 note 가 고치는 법을 말한다
+      # --no-ignore: 기본값은 .github/ 같은 숨김 폴더를 건너뛴다. 체크아웃에는 추적하는 파일만 있다
       - name: Scan
         run: |
           if [ ! -f sgconfig.yml ]; then exit 0; fi
-          ast-grep scan --error
+          ast-grep scan --error --no-ignore hidden --no-ignore dot --no-ignore exclude --no-ignore global --no-ignore vcs

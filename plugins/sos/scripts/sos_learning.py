@@ -53,7 +53,9 @@ def split_front(text: str) -> tuple[list[str], str]:
     if not lines or lines[0].strip() != "---":
         raise LearningError("frontmatter(--- ... ---)가 없어.")
     for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
+        if (
+            lines[i].rstrip() == "---"
+        ):  # unindented only: an indented --- belongs to a block value
             return lines[1:i], "\n".join(lines[i:])
     raise LearningError("frontmatter 가 닫히지 않았어.")
 
@@ -78,10 +80,12 @@ def put(front: list[str], key: str, value: str) -> list[str]:
 
 
 def pr_list(raw: str | None) -> list[int]:
-    if not raw:
+    if raw is None:
         return []
     inner = raw.strip()
-    if not (inner.startswith("[") and inner.endswith("]")):
+    if not (
+        inner.startswith("[") and inner.endswith("]")
+    ):  # also a block list (seen_in: then - 11)
         raise LearningError(f"seen_in 은 [1, 2] 꼴이어야 해: {raw}")
     try:
         return [int(x.strip().lstrip("#")) for x in inner[1:-1].split(",") if x.strip()]
@@ -141,17 +145,18 @@ def record(slug: str, pr: int) -> str:
     front = put(
         put(front, "seen", str(seen)), "seen_in", "[" + ", ".join(map(str, prs)) + "]"
     )
-    path.write_text("---\n" + "\n".join(front) + "\n" + rest, encoding="utf-8")
     promoted = (get(front, "promoted_to") or "").strip("'\"")
-    if (
+    offer = (
         seen >= CANDIDATE_AT
         and get(front, "lintable") == "true"
         and not promoted
         and slug not in candidate_rows()
-    ):
+    )
+    # the row first: if the learning file then fails to write, a retry counts the PR again and finds the row
+    if offer:
         add_candidate(slug, path, prs)
-        return f"CANDIDATE {slug}"
-    return f"SEEN {seen}"
+    path.write_text("---\n" + "\n".join(front) + "\n" + rest, encoding="utf-8")
+    return f"CANDIDATE {slug}" if offer else f"SEEN {seen}"
 
 
 def promote(slug: str, rule: str) -> str:
@@ -159,11 +164,11 @@ def promote(slug: str, rule: str) -> str:
     if path is None:
         raise LearningError(f"학습 {slug} 가 없어.")
     front, rest = split_front(path.read_text(encoding="utf-8"))
+    mark_promoted(slug, rule)  # the row first, as in record
     path.write_text(
         "---\n" + "\n".join(put(front, "promoted_to", rule)) + "\n" + rest,
         encoding="utf-8",
     )
-    mark_promoted(slug, rule)
     return f"PROMOTED {slug} {rule}"
 
 

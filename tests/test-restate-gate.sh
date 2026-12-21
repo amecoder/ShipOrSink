@@ -876,6 +876,7 @@ ast-grep scan --error
 ast-grep scan --error=no-empty-catch-java src
 ast-grep scan --json=compact --filter no-empty
 /usr/local/bin/ast-grep scan -C 2 src
+ast-grep scan --error --no-ignore hidden --no-ignore vcs
 EOF
 while IFS= read -r c; do [ -n "$c" ] && expect_bash e3c deny "$c"; done <<EOF
 python3 $R/fake/scripts/lint-rules-check.py main

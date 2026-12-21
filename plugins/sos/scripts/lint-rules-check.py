@@ -5,7 +5,7 @@ from __future__ import annotations
 #
 # Usage (from the repo root): lint-rules-check.py <base-ref> [--head <commit>]
 #
-# The tree at <head> is exported (git archive) to a folder removed afterwards, so the
+# The tree at <head> is checked out (a private index) to a folder removed afterwards, so the
 # result belongs to that commit and not to whatever the work tree holds. There
 # the check reads sgconfig.yml's ruleDirs and counts the rule files (*.yml,
 # *.yaml) under them:
@@ -15,18 +15,18 @@ from __future__ import annotations
 #          (ast-grep test --skip-snapshot-tests), or a rule matches
 #          (ast-grep scan --error)
 #   PASS   the rule tests and the scan both pass
-#   ERROR  the check broke (git, archive, ast-grep crashed)
+#   ERROR  the check broke (git, export, ast-grep crashed), or sgconfig.yml
+#          names ruleDirs in a form this reader does not know
 # <base> only keys the result (sos_results.py) the way the other gate checks
 # do; the scan reads the whole tree, not the diff.
 # Exit 0 = PASS or N/A, 1 = FAIL, 2 = error.
 
 import argparse
-import io
+import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 from pathlib import Path
 
@@ -40,6 +40,10 @@ AST_GREP_MIN = (0, 51, 4)
 INSTALL = (
     "brew install ast-grep | npm install -g @ast-grep/cli | "
     "pipx install ast-grep-cli  (ast-grep {min} or newer)"
+)
+# the tree holds tracked files only: scan all of them, .github/ and .claude/ included
+SCAN_ALL = tuple(
+    a for k in ("hidden", "dot", "exclude", "global", "vcs") for a in ("--no-ignore", k)
 )
 RUN_TIMEOUT = 50  # each ast-grep call; the stealth gate gives the whole check 60 s
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -57,28 +61,24 @@ def git(root: Path, *args: str) -> str | None:
 
 
 def export_tree(root: Path, head: str, dest: Path) -> None:
-    """Write the tracked files of <head> into dest (no links outside dest)."""
-    done = subprocess.run(
-        ("git", "-C", str(root), "archive", "--format=tar", head),
-        capture_output=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        raise RuntimeError(
-            f"git archive failed: {done.stderr.decode(errors='replace').strip()}"
+    """Write every tracked file of <head> into dest.
+
+    Not git archive: it drops paths marked export-ignore in .gitattributes, and
+    a violation there would pass. A private index file leaves the real one alone."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(dest.parent / f".{dest.name}.index")}
+    for args in (
+        ("read-tree", head),
+        ("checkout-index", "--all", "--force", f"--prefix={dest}{os.sep}"),
+    ):
+        done = subprocess.run(
+            ("git", "-C", str(root), *args),
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
         )
-    with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
-        if hasattr(tarfile, "data_filter"):
-            tar.extractall(dest, filter="data")
-            return
-        # Python without extraction filters (before 3.11.4): regular files and folders only
-        for m in tar.getmembers():
-            if (
-                (m.isfile() or m.isdir())
-                and not m.name.startswith("/")
-                and ".." not in Path(m.name).parts
-            ):
-                tar.extract(m, dest)
+        if done.returncode != 0:
+            raise RuntimeError(f"git {args[0]} failed: {done.stderr.strip()}")
 
 
 def unquote(v: str) -> str:
@@ -114,8 +114,14 @@ def count_rules(tree: Path) -> int:
     cfg = tree / CONFIG
     if not cfg.is_file():
         return 0
+    text = cfg.read_text(encoding="utf-8", errors="replace")
+    dirs = rule_dirs(text)
+    if not dirs and re.search(r"^[\"']?ruleDirs", text, re.MULTILINE):
+        raise RuntimeError(
+            f"{CONFIG} 의 ruleDirs 를 읽지 못했어. 한 줄에 하나씩 '- <폴더>' 꼴이나 한 줄 [a, b] 꼴로 쓴다."
+        )
     n = 0
-    for d in rule_dirs(cfg.read_text(encoding="utf-8", errors="replace")):
+    for d in dirs:
         base = (tree / d).resolve()
         if base.is_dir() and base.is_relative_to(tree.resolve()):
             n += sum(
@@ -170,7 +176,7 @@ def judge(exe: str | None, tree: Path) -> tuple[str, list[str]]:
             f"ast-grep test exit {rc}",
             *out.splitlines()[-20:],
         ]
-    rc, out = run(exe, tree, "scan", "--error")
+    rc, out = run(exe, tree, "scan", "--error", *SCAN_ALL)
     if rc == 0:
         return "PASS", [f"규칙 {rules}개 통과"]
     if rc == 1:
@@ -201,7 +207,7 @@ def main(argv: list[str]) -> int:
         with tempfile.TemporaryDirectory(prefix="sos-lint-rules-") as tmp:
             export_tree(root, head, Path(tmp))
             status, details = judge(shutil.which("ast-grep"), Path(tmp))
-    except (RuntimeError, OSError, tarfile.TarError) as e:
+    except (RuntimeError, OSError) as e:
         status, details = "ERROR", [str(e)]
     if store:
         write_result(store, CHECK, head, base, status, details)
