@@ -7,6 +7,11 @@
 
 ## 다음 릴리스
 
+- **#92** `b9d66bd` 기능: ast-grep 린트 규칙 자리와 승격 고리 (계획 PR 3)
+  - 표준을 적용하면 모든 레벨에 `sgconfig.yml` 과 `lint-rules/` 가 깔린다. 규칙 8개가 언어 7개의 빈 `catch` 와 Python 의 `except: pass` 를 막고, 규칙마다 고치는 법(`note`)이 나온다. `--only lint-rules` 로 따로 깔 수 있다
+  - `sos:ship` 1단계와 스텔스 머지 관문이 `lint-rules-check.py` 로 그 커밋의 파일을 검사한다. 규칙이 있으면 ast-grep 0.51.4 이상이 필요하고, 없으면 설치 명령을 낸다. 규칙이 없으면 N/A
+  - 같은 학습이 두 PR 에서 나오면 `sos_learning.py` 가 `docs/solutions/LINT-CANDIDATES.md` 에 규칙 후보를 한 번 올린다. 규칙은 사람이 승인한 뒤 별도 PR 에서 만든다
+  - `sos:doctor` 에 ast-grep(선택), CI 템플릿 `ci-lint-rules.yml`. codex 리뷰 1차 [필수] 1건 반영, 2차 [필수] 0건
 - **#90** `e84e89f` 수정: 빈 조직 설정 파일을 관리 설정으로 보지 않음
   - 0.10.0 은 조직 설정이 없어도 `remote-settings.json` 이 있기만 하면(내용 `{}`) 관리 설정으로 봐서, 바뀐 설정을 열린 창에 바로 적용하지 않았다. 공백을 뺀 내용이 정확히 `{}` 면 정책 없음으로 본다
   - 실제 창에서 확인했다: 기준을 5% 로 바꾸면 다음 글에 알림, 60% 로 올리면 멈춤. `test-live-options.sh` 89개. codex 리뷰 세 번, 마지막 [필수] 0건
