@@ -172,6 +172,28 @@ commit_file() { # rel content
     grep -q '"status": "ERROR"' "$f"
 }
 
+@test "lint-rules-check: 2차 리뷰 — 빈 ruleDirs 는 N/A, 링크 sgconfig.yml 은 ERROR, 임시 파일을 남기지 않는다" {
+    printf 'ruleDirs: []\n' > "$T/sgconfig.yml"
+    git -C "$T" commit -qam "empty list"
+    local TD
+    TD="$(mktemp -d)"
+    run bash -c "cd '$T' && TMPDIR='$TD' python3 '$CHECK' '$BASE'"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"N/A"* ]]
+    [ -z "$(ls -A "$TD")" ] || { echo "left: $(ls -A "$TD")"; return 1; }
+    rm -rf "$TD"
+    printf 'ruleDirs: [missing,\n  lint-rules/rules]\n' > "$T/sgconfig.yml"
+    git -C "$T" commit -qam "flow list over lines"
+    run bash -c "cd '$T' && python3 '$CHECK' '$BASE'"
+    [ "$status" -eq 2 ] || { echo "multi-line flow: $output"; return 1; }
+    printf 'ruleDirs:\n  - nowhere\n' > "$T/other.yml"
+    rm "$T/sgconfig.yml" && ln -s other.yml "$T/sgconfig.yml"
+    git -C "$T" add -A && git -C "$T" commit -qm "link"
+    run bash -c "cd '$T' && python3 '$CHECK' '$BASE'"
+    [ "$status" -eq 2 ] || { echo "link: $output"; return 1; }
+    [[ "$output" == *"링크"* ]]
+}
+
 @test "lint-rules: 리뷰 — 기존 sgconfig.yml 에 lint-rules/rules 가 없으면 경고한다" {
     local D
     D="$(mktemp -d)"

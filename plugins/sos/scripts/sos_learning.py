@@ -18,8 +18,10 @@ from __future__ import annotations
 # seen: 1 and seen_in: [n]. Exit 2 = usage error or a broken file.
 
 import argparse
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 SOLUTIONS = Path("docs/solutions")
@@ -93,14 +95,26 @@ def pr_list(raw: str | None) -> list[int]:
         raise LearningError(f"seen_in 에 PR 번호가 아닌 값이 있어: {raw}") from e
 
 
-def candidate_rows() -> list[str]:
+def write_atomic(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def seen_in_cell(prs: list[int]) -> str:
+    return ", ".join(f"#{n}" for n in prs)
+
+
+def candidate_rows() -> dict[str, str]:
+    """slug -> its seen_in cell, for each row of the candidate table."""
     if not CANDIDATES.is_file():
-        return []
-    rows = []
+        return {}
+    rows: dict[str, str] = {}
     for line in CANDIDATES.read_text(encoding="utf-8").splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("|") and cells and SLUG_RE.fullmatch(cells[0]):
-            rows.append(cells[0])
+        if line.startswith("|") and len(cells) >= 3 and SLUG_RE.fullmatch(cells[0]):
+            rows[cells[0]] = cells[2]
     return rows
 
 
@@ -112,11 +126,11 @@ def add_candidate(slug: str, path: Path, prs: list[int]) -> None:
     )
     if not text.endswith("\n"):
         text += "\n"
-    seen_in = ", ".join(f"#{n}" for n in prs)
+    seen_in = seen_in_cell(prs)
     CANDIDATES.parent.mkdir(parents=True, exist_ok=True)
-    CANDIDATES.write_text(
+    write_atomic(
+        CANDIDATES,
         text + f"| {slug} | {path.as_posix()} | {seen_in} | candidate | |\n",
-        encoding="utf-8",
     )
 
 
@@ -129,7 +143,7 @@ def mark_promoted(slug: str, rule: str) -> None:
         if line.startswith("|") and len(cells) == 5 and cells[0] == slug:
             line = f"| {cells[0]} | {cells[1]} | {cells[2]} | promoted | {rule} |"
         out.append(line)
-    CANDIDATES.write_text("\n".join(out), encoding="utf-8")
+    write_atomic(CANDIDATES, "\n".join(out))
 
 
 def record(slug: str, pr: int) -> str:
@@ -146,17 +160,17 @@ def record(slug: str, pr: int) -> str:
         put(front, "seen", str(seen)), "seen_in", "[" + ", ".join(map(str, prs)) + "]"
     )
     promoted = (get(front, "promoted_to") or "").strip("'\"")
-    offer = (
-        seen >= CANDIDATE_AT
-        and get(front, "lintable") == "true"
-        and not promoted
-        and slug not in candidate_rows()
-    )
-    # the row first: if the learning file then fails to write, a retry counts the PR again and finds the row
-    if offer:
+    offer = seen >= CANDIDATE_AT and get(front, "lintable") == "true" and not promoted
+    # the row first: if the learning file then fails to write, a retry counts the PR again,
+    # finds its own row (same seen_in) and still reports the candidate
+    rows = candidate_rows()
+    fresh = offer and slug not in rows
+    if fresh:
         add_candidate(slug, path, prs)
-    path.write_text("---\n" + "\n".join(front) + "\n" + rest, encoding="utf-8")
-    return f"CANDIDATE {slug}" if offer else f"SEEN {seen}"
+    write_atomic(path, "---\n" + "\n".join(front) + "\n" + rest)
+    if fresh or (offer and rows.get(slug) == seen_in_cell(prs)):
+        return f"CANDIDATE {slug}"
+    return f"SEEN {seen}"
 
 
 def promote(slug: str, rule: str) -> str:
@@ -165,9 +179,8 @@ def promote(slug: str, rule: str) -> str:
         raise LearningError(f"학습 {slug} 가 없어.")
     front, rest = split_front(path.read_text(encoding="utf-8"))
     mark_promoted(slug, rule)  # the row first, as in record
-    path.write_text(
-        "---\n" + "\n".join(put(front, "promoted_to", rule)) + "\n" + rest,
-        encoding="utf-8",
+    write_atomic(
+        path, "---\n" + "\n".join(put(front, "promoted_to", rule)) + "\n" + rest
     )
     return f"PROMOTED {slug} {rule}"
 

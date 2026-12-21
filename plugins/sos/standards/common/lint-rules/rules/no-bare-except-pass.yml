@@ -10,4 +10,4 @@ rule:
   kind: except_clause
   has:
     kind: block
-    regex: '^pass;?$'
+    regex: '^pass[ \t]*;?$'

@@ -748,7 +748,7 @@ apply_lint_rules() {
 
     header "Lint rules (ast-grep)"
     safe_copy "$src/sgconfig.yml" "$TARGET_DIR/sgconfig.yml"
-    if [[ "$DRY_RUN" != true ]] && ! grep -q 'lint-rules/rules' "$TARGET_DIR/sgconfig.yml"; then
+    if [[ "$DRY_RUN" != true ]] && ! grep -qE '^[[:space:]]*(-[[:space:]]+|ruleDirs:.*[[,][[:space:]]*)["'"'"']?lint-rules/rules["'"'"']?[[:space:]]*([],#]|$)' "$TARGET_DIR/sgconfig.yml"; then
         warn "기존 sgconfig.yml 의 ruleDirs 에 lint-rules/rules 가 없다 — 더하지 않으면 sos 규칙이 돌지 않는다"
     fi
     for sub in rules rule-tests; do

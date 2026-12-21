@@ -60,12 +60,12 @@ def git(root: Path, *args: str) -> str | None:
     return done.stdout.strip()
 
 
-def export_tree(root: Path, head: str, dest: Path) -> None:
+def export_tree(root: Path, head: str, dest: Path, index: Path) -> None:
     """Write every tracked file of <head> into dest.
 
     Not git archive: it drops paths marked export-ignore in .gitattributes, and
     a violation there would pass. A private index file leaves the real one alone."""
-    env = {**os.environ, "GIT_INDEX_FILE": str(dest.parent / f".{dest.name}.index")}
+    env = {**os.environ, "GIT_INDEX_FILE": str(index)}
     for args in (
         ("read-tree", head),
         ("checkout-index", "--all", "--force", f"--prefix={dest}{os.sep}"),
@@ -88,9 +88,9 @@ def unquote(v: str) -> str:
     return v
 
 
-def rule_dirs(config: str) -> list[str]:
-    """ruleDirs of an sgconfig.yml: a block list (- a) or a flow list ([a, b])."""
-    dirs: list[str] = []
+def rule_dirs(config: str) -> list[str] | None:
+    """ruleDirs of an sgconfig.yml: a block list (- a) or a one-line flow list ([a, b]).
+    [] when there is no ruleDirs key; None when ruleDirs is written in another form."""
     lines = config.splitlines()
     for i, line in enumerate(lines):
         m = LIST_KEY_RE.match(line)
@@ -98,7 +98,12 @@ def rule_dirs(config: str) -> list[str]:
             continue
         rest = m.group(1).split(" #", 1)[0].strip()
         if rest.startswith("["):
-            return [unquote(x) for x in rest.strip("[]").split(",") if x.strip()]
+            if not rest.endswith("]"):
+                return None  # a flow list over several lines
+            return [unquote(x) for x in rest[1:-1].split(",") if x.strip()]
+        if rest:
+            return None
+        dirs: list[str] = []
         for item in lines[i + 1 :]:
             s = item.strip()
             if not s or s.startswith("#"):
@@ -106,24 +111,30 @@ def rule_dirs(config: str) -> list[str]:
             if not s.startswith("- "):
                 break
             dirs.append(unquote(s[2:]))
-        return dirs
-    return dirs
+        return dirs or None
+    return None if "ruleDirs" in config else []
 
 
 def count_rules(tree: Path) -> int:
     cfg = tree / CONFIG
+    if cfg.is_symlink():
+        raise RuntimeError(
+            f"{CONFIG} 가 링크야. 커밋에 든 파일이어야 그 커밋을 판정할 수 있어."
+        )
     if not cfg.is_file():
         return 0
-    text = cfg.read_text(encoding="utf-8", errors="replace")
-    dirs = rule_dirs(text)
-    if not dirs and re.search(r"^[\"']?ruleDirs", text, re.MULTILINE):
+    dirs = rule_dirs(cfg.read_text(encoding="utf-8", errors="replace"))
+    if dirs is None:
         raise RuntimeError(
             f"{CONFIG} 의 ruleDirs 를 읽지 못했어. 한 줄에 하나씩 '- <폴더>' 꼴이나 한 줄 [a, b] 꼴로 쓴다."
         )
     n = 0
+    top = tree.resolve()
     for d in dirs:
         base = (tree / d).resolve()
-        if base.is_dir() and base.is_relative_to(tree.resolve()):
+        if not base.is_relative_to(top):
+            raise RuntimeError(f"ruleDirs 의 {d} 가 저장소 밖을 가리켜.")
+        if base.is_dir():
             n += sum(
                 1
                 for p in base.rglob("*")
@@ -205,8 +216,9 @@ def main(argv: list[str]) -> int:
     store = sos_root(root)
     try:
         with tempfile.TemporaryDirectory(prefix="sos-lint-rules-") as tmp:
-            export_tree(root, head, Path(tmp))
-            status, details = judge(shutil.which("ast-grep"), Path(tmp))
+            tree = Path(tmp) / "tree"
+            export_tree(root, head, tree, Path(tmp) / "index")
+            status, details = judge(shutil.which("ast-grep"), tree)
     except (RuntimeError, OSError) as e:
         status, details = "ERROR", [str(e)]
     if store:
