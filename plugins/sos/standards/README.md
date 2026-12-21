@@ -57,6 +57,7 @@ bash "$SOS_STANDARDS/apply.sh" --only hooks                                  # �
 bash "$SOS_STANDARDS/apply.sh" --only rules --pick "docker,kubernetes"       # 특정 Claude 규칙만
 bash "$SOS_STANDARDS/apply.sh" --only guides --pick "rest-api-design"        # 가이드 문서 하나만
 bash "$SOS_STANDARDS/apply.sh" --only github                                 # 이슈 폼·라벨·ruleset·PR 검사
+bash "$SOS_STANDARDS/apply.sh" --only lint-rules                             # ast-grep 린트 규칙 자리
 ```
 
 ## 언어별 설정
@@ -114,6 +115,26 @@ fn helper() {}
 ```
 
 이미 있던 주석도 걸린다. 처음 적용한 프로젝트에서 한꺼번에 고치기 어려우면 그 규칙만 잠시 끄고, 끈 이유를 설정 파일에 적는다. RuboCop 은 1.92 이상이어야 사유가 있는 억제를 통과시킨다.
+
+### 린트 규칙 자리
+
+반복되는 실수를 기계 검사로 옮기는 자리다. 언어를 가리지 않는 구조 검색 도구 [ast-grep](https://ast-grep.github.io/) 로 10개 언어에 한 벌을 쓴다. 모든 레벨에서 프로젝트 루트에 `sgconfig.yml`, `lint-rules/rules/`, `lint-rules/rule-tests/` 가 깔린다.
+
+| 규칙 | 언어 | 막는 것 |
+|---|---|---|
+| `no-empty-catch-<언어>` | JavaScript, TypeScript, TSX, Java, Kotlin, C#, Dart | 빈 `catch` 블록. 안에 이유를 적은 주석이 있으면 통과한다 |
+| `no-bare-except-pass` | Python | 본문이 `pass` 뿐인 `except`. `pass  # <이유>` 는 통과한다 |
+
+둘 다 `rules/coding-convention.md` 의 「Never swallow errors silently」를 옮긴 것이다. 규칙마다 `message`(무엇이 틀렸나)와 `note`(어떻게 고치나)를 쓴다. `sos:ship` 1단계와 스텔스 관문이 `lint-rules-check.py` 로, CI 는 `common/ci-templates/ci-lint-rules.yml` 로 같은 두 명령을 돌린다. ast-grep 은 0.51.4 이상이 필요하다(그보다 낮으면 Dart 규칙을 읽지 못한다).
+
+```bash
+ast-grep test --skip-snapshot-tests   # 규칙 테스트: valid 는 통과, invalid 는 잡혀야 한다
+ast-grep scan --error --no-ignore hidden   # 위반이 하나라도 있으면 exit 1
+```
+
+`--no-ignore hidden` 이 없으면 `.github/` 처럼 점으로 시작하는 폴더를 건너뛴다. sos 의 검사는 커밋에 든 파일을 꺼내 무시 설정 없이 모두 본다.
+
+같은 학습이 두 PR 에서 나오면 `sos:ship` 이 규칙 후보로 알린다(`docs/solutions/LINT-CANDIDATES.md`). 규칙은 사람이 승인한 뒤 별도 PR 에서 만든다.
 
 ## 상태 확인과 업데이트
 

@@ -12,7 +12,11 @@ description: >-
 
 ## 순서
 
-1. **검증 묶음**: 빌드, 타입 검사, 린트, 전체 테스트를 돌린다. 하나라도 실패하면 `sos:done` 루프로 돌아간다.
+1. **검증 묶음**: 빌드, 타입 검사, 린트, 전체 테스트를 돌린다. 프로젝트의 `ast-grep` 린트 규칙(`sgconfig.yml`, `lint-rules/`)도 돌린다:
+   ```bash
+   python3 "$SOS_ROOT/scripts/lint-rules-check.py" origin/main   # 기준 브랜치에 맞춘다
+   ```
+   지금 커밋의 파일을 임시 폴더로 꺼내 `ast-grep test --skip-snapshot-tests` 와 `ast-grep scan --error` 를 돌린다. 규칙 파일이 없으면 `N/A` 로 넘어간다. 규칙이 있는데 `ast-grep` 이 없거나 낮은 버전이면 FAIL 이고 출력의 설치 명령을 사용자에게 보인다. 걸린 줄마다 `note` 가 고치는 법을 말한다. 하나라도 실패하면 `sos:done` 루프로 돌아간다.
 2. **완료 조건**: `bash <done.sh 절대 경로>` 로 다시 돌려 exit 0 을 확인한다. 스텔스 중이면 대신 `python3 "$SOS_ROOT/scripts/sos_stealth.py" done-check` 를 돌려 exit 0 을 확인한다 — 이 작업과 이미 머지한 작업의 AC 만 보고, 아직 하지 않은 작업의 FAIL 은 뺀다.
 3. **회귀**: `sos:regress` 묶음 모드를 부른다.
 4. **테스트 약화 검사**:
@@ -44,14 +48,15 @@ description: >-
    | 완료 조건 | `bash <done.sh 절대 경로>` | DONE 5/5, exit 0 |
    | 테스트 약화 | `test-diff-check.py origin/main` | OK |
    | 주석 검사 | `comment-check.py origin/main` | OK |
+   | 린트 규칙 | `lint-rules-check.py origin/main` | PASS (규칙 8개) 또는 N/A |
    | 리뷰 | 독립 서브에이전트 | 지적 0건 |
    | 겹침 | `stale-branch.sh --base origin/main` | exit 0 |
 
 9. **잠금 풀기**: PR 이 열리면 `bash "$SOS_ROOT/scripts/sos-lock.sh" off`. 리뷰 반영으로 다시 고칠 때는 `sos:build` 가 다시 잠근다.
-10. **학습 남기기**(선택): [verify-compound.md Phase 4](../../references/verify-compound.md#phase-4-compound-학습-환류) 대로 `docs/solutions/` 에 배운 것을 남긴다.
+10. **학습 남기기**(선택): [verify-compound.md Phase 4](../../references/verify-compound.md#phase-4-compound-학습-환류) 대로 `docs/solutions/` 에 배운 것을 남긴다. 같은 학습이 이미 있으면 새 파일 대신 그 파일의 `seen` 을 올리고, 두 번째로 나온 기계로 찾을 수 있는 실수는 린트 규칙 후보로 알린다(같은 절 Step 10·12). 규칙은 이 PR 에서 만들지 않는다.
 
 머지는 하지 않는다. 머지는 사용자가 한다.
 
 ## 끝나는 조건
 
-PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사와 주석 검사가 OK 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다).
+PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사와 주석 검사가 OK 이고, 린트 규칙 검사가 PASS 나 N/A 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다).

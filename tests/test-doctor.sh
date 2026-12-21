@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # D: sos-doctor.py finds missing command-line tools and prints how to install them.
-# Required: git bash python3 jq (exit 1 when one is missing). Optional: gh codex agy playwright (exit 0).
+# Required: git bash python3 jq (exit 1 when one is missing). Optional: gh codex agy playwright ast-grep (exit 0).
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
 DOCTOR="$PLUGIN/scripts/sos-doctor.py"
@@ -28,7 +28,7 @@ run() { # path os [args...] — prints output, sets RC
 }
 
 echo "D1 everything present: exit 0, nothing missing"
-P="$(fake_path git bash python3 jq gh codex agy playwright)"
+P="$(fake_path git bash python3 jq gh codex agy playwright ast-grep)"
 run "$P" linux-apt
 expect "all present" 0 "$RC"
 printf '%s\n' "$OUT" | grep -q '없음' && bad "reports a missing tool: $OUT" || ok "no tool reported missing"
@@ -46,7 +46,7 @@ echo "D3 only optional tools missing: exit 0, still reported with the feature th
 P="$(fake_path git bash python3 jq)"
 run "$P" linux-apt
 expect "optional missing" 0 "$RC"
-for t in gh codex agy playwright; do
+for t in gh codex agy playwright ast-grep; do
   printf '%s\n' "$OUT" | grep "$t" | grep -q '없음' && ok "$t reported missing" || bad "$t not reported"
 done
 printf '%s\n' "$OUT" | grep -q 'npm install -g @openai/codex' && ok "codex hint" || bad "no codex hint"

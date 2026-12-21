@@ -77,7 +77,7 @@ show_help() {
                      csharp-dotnet, ruby-rails
   --target <경로>    대상 프로젝트 경로 (기본: 현재 디렉토리)
   --only <컴포넌트>  특정 컴포넌트만 적용
-                     가능한 값: rules, hooks, settings, templates, security, guides, lang
+                     가능한 값: rules, hooks, settings, templates, security, guides, lang, lint-rules
   --pick <항목들>    쉼표로 구분한 특정 항목만 적용 (--only와 함께 사용)
   --include-docs     가이드 문서를 프로젝트 docs/에 복사
   --upgrade          기존 레벨에서 상위 레벨의 추가 항목만 적용
@@ -108,6 +108,7 @@ ${GREEN}${BOLD}slim${NC} ${DIM}(1~3명 소규모 팀)${NC}
     ${GREEN}+${NC} .claude/hooks/       자동 포맷팅 + 위험 명령 차단 (2개)
     ${GREEN}+${NC} .claude/settings.json 팀 공유 권한 설정
     ${GREEN}+${NC} .gitignore           공통 무시 패턴 추가
+    ${GREEN}+${NC} lint-rules/          ast-grep 린트 규칙 (빈 catch · except: pass)
     ${GREEN}+${NC} 언어 린터/포매터     bootstrap.sh로 설정 복사
 
   적용되지 않는 것:
@@ -202,6 +203,10 @@ ${BOLD}═══ 컴포넌트 설명 (--only 옵션) ═══${NC}
 
   ${BOLD}guides${NC}     가이드 문서 (docs/guides/에 복사)
              --pick으로 특정 가이드만 선택 가능
+
+  ${BOLD}lint-rules${NC} ast-grep 구조 규칙 (sgconfig.yml + lint-rules/rules · rule-tests)
+             반복되는 실수를 기계 검사로 옮긴 자리. 모든 레벨에 들어간다
+             검사: ast-grep test --skip-snapshot-tests && ast-grep scan --error
 
   ${BOLD}lang${NC}       언어별 린터/포매터/테스트 설정 (해당 언어 bootstrap.sh 실행)
   ${BOLD}meetings${NC}   회의록 관리 스캐폴드 (meetings/ 디렉토리 + 용어집 + 템플릿)
@@ -732,6 +737,28 @@ apply_skills() {
         count=$((count + 1))
     done
     success "Skills ${count}개 적용 완료 → .claude/skills/"
+}
+
+# ─── Component: Lint rules ───────────────────────────────────────────────
+# ast-grep 구조 규칙: 반복되는 실수를 기계 검사로 옮긴 자리. 언어를 가리지 않아 10개 언어에 한 벌로 쓴다.
+#   sgconfig.yml (프로젝트 루트) · lint-rules/rules/<id>.yml · lint-rules/rule-tests/<id>.yml
+# sos:ship 1단계와 스텔스 관문이 lint-rules-check.py 로 돌린다(ast-grep test · scan --error).
+apply_lint_rules() {
+    local src="$SCRIPT_DIR/common/lint-rules" sub f count=0
+
+    header "Lint rules (ast-grep)"
+    safe_copy "$src/sgconfig.yml" "$TARGET_DIR/sgconfig.yml"
+    if [[ "$DRY_RUN" != true ]] && ! grep -qE '^[[:space:]]*(-[[:space:]]+|ruleDirs:.*[[,][[:space:]]*)["'"'"']?lint-rules/rules["'"'"']?[[:space:]]*([],#]|$)' "$TARGET_DIR/sgconfig.yml"; then
+        warn "기존 sgconfig.yml 의 ruleDirs 에 lint-rules/rules 가 없다 — 더하지 않으면 sos 규칙이 돌지 않는다"
+    fi
+    for sub in rules rule-tests; do
+        ensure_dir "$TARGET_DIR/lint-rules/$sub"
+        for f in "$src/$sub"/*.yml; do
+            safe_copy "$f" "$TARGET_DIR/lint-rules/$sub/$(basename "$f")"
+            [[ "$sub" == rules ]] && count=$((count + 1))
+        done
+    done
+    success "규칙 ${count}개 적용 완료 → lint-rules/ (검사: ast-grep test --skip-snapshot-tests && ast-grep scan --error)"
 }
 
 # ─── Component: Hooks ────────────────────────────────────────────────────
@@ -1749,9 +1776,10 @@ if [[ -n "$ONLY" ]]; then
         guides)    apply_guides "${LEVEL:-standard}" "$PICK" ;;
         lang)      apply_lang ;;
         meetings)  apply_meetings ;;
+        lint-rules) apply_lint_rules ;;
         *)
             error "알 수 없는 컴포넌트: $ONLY"
-            info "사용 가능: rules, hooks, skills, settings, templates, security, github, guides, lang, meetings"
+            info "사용 가능: rules, hooks, skills, settings, templates, security, github, guides, lang, meetings, lint-rules"
             exit 1 ;;
     esac
     echo ""
@@ -1811,6 +1839,7 @@ apply_rules "$LEVEL" ""
 apply_hooks
 apply_skills
 apply_settings
+apply_lint_rules
 
 if [[ "$LEVEL" != "slim" ]]; then
     apply_templates "$LEVEL" ""
@@ -1846,6 +1875,7 @@ echo "  .claude/rules/           Claude Code 규칙"
 echo "  .claude/hooks/           자동 포맷팅 + 위험 차단 + 테스트 영수증"
 echo "  .claude/skills/          워크플로우 스킬 5개"
 echo "  .claude/settings.json    팀 권한 설정"
+echo "  sgconfig.yml · lint-rules/  ast-grep 린트 규칙과 규칙 테스트"
 [[ "$LEVEL" == "standard" ]] && echo "  .github/                  PR 템플릿, 이슈 폼, 라벨, ruleset, PR 체크·보안 게이트 워크플로우"
 [[ "$LEVEL" == "full" || "$LEVEL" == "enterprise" ]] && echo "  .github/                  PR 템플릿, CODEOWNERS, 이슈 폼, 라벨, ruleset, PR 체크·보안 게이트 워크플로우"
 [[ "$LEVEL" != "slim" ]] && echo "  docs/                     PRD, SPEC, AI 작업 명세, DoD, Refactoring, 리뷰 체크리스트"

@@ -2,7 +2,7 @@
 name: doctor
 description: >-
   Check the command-line tools sos needs (git, bash, python3, jq required; gh,
-  codex, agy, playwright optional), show install commands for the missing ones,
+  codex, agy, playwright, ast-grep optional), show install commands for the missing ones,
   and run them only after the user approves. Use on /sos:doctor, "sos 점검",
   "도구 확인", or when a sos step fails because a tool is missing.
 ---
@@ -21,8 +21,9 @@ description: >-
 | `codex` | 선택 | 스텔스 토론, 독립 리뷰 |
 | `agy` | 선택 | 스텔스 토론 |
 | `playwright` | 선택 | 시안 먼저(as-is·to-be 스크린샷) |
+| `ast-grep` | 선택 | `sos:ship`·스텔스 관문의 린트 규칙 검사(`lint-rules/`) |
 
-`codex`·`agy` 가 없으면 스텔스 토론은 Claude 하위 에이전트끼리 한다. `playwright` 가 없으면 시안은 HTML 경로와 텍스트로만 보여 준다.
+`codex`·`agy` 가 없으면 스텔스 토론은 Claude 하위 에이전트끼리 한다. `playwright` 가 없으면 시안은 HTML 경로와 텍스트로만 보여 준다. `ast-grep` 이 없으면 프로젝트에 린트 규칙이 있을 때 린트 규칙 검사가 FAIL 이다(규칙이 없으면 N/A).
 
 ## 순서
 

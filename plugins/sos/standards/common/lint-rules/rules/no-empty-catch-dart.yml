@@ -1,0 +1,18 @@
+# coding-convention.md "Never swallow errors silently", as a machine check.
+id: no-empty-catch-dart
+language: Dart
+severity: error
+message: Empty catch block swallows the error silently.
+note: |
+  Handle the error (log it with context, rethrow, or return a failure), or say
+  why ignoring it is safe in a comment inside the block.
+rule:
+  # Dart keeps the catch body beside catch_clause, not inside it
+  kind: block
+  regex: '^\{\s*\}$'
+  inside:
+    kind: try_statement
+  follows:
+    any:
+      - kind: catch_clause
+      - kind: type

@@ -1,0 +1,7 @@
+id: no-empty-catch-java
+valid:
+  - "class A { void f() { try { run(); } catch (Exception e) { log.warn(\"run\", e); } } }"
+  - "class A { void f() { try { run(); } catch (Exception e) {\n  // interrupted on shutdown; the caller retries\n} } }"
+invalid:
+  - "class A { void f() { try { run(); } catch (Exception e) {} } }"
+  - "class A { void f() { try { run(); } catch (IOException | RuntimeException e) {\n} } }"

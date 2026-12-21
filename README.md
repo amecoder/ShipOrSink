@@ -32,6 +32,7 @@ claude plugin install sos@shiporsink
 | `codex` | 선택 | 스텔스 토론, 독립 리뷰. 없으면 Claude 하위 에이전트가 대신한다 |
 | `agy` | 선택 | 스텔스 토론. 없으면 Claude 하위 에이전트가 대신한다 |
 | `playwright` | 선택 | 시안 먼저의 스크린샷. 없으면 HTML 경로와 텍스트로만 보여 준다 |
+| `ast-grep` | 선택 | `sos:ship`·스텔스 관문의 린트 규칙 검사. 프로젝트에 규칙(`lint-rules/`)이 있는데 없으면 그 검사가 실패한다 |
 
 언어 설정을 검사하려면 Ruff, ESLint 등 해당 언어의 도구가 설치돼 있어야 한다.
 

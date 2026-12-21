@@ -7,8 +7,8 @@
 ### 세션 5fea50cb · 2026-12-20 00:21 에 쓴 목록 · 2026-12-20 00:21 저장 (/clear)
 
 열린 작업 (이 세션)
-  1. 지금 — PR 2(언어별 린터 설정) 구현. 브랜치 `feat/comment-linters` 에서 시험 도구 준비부터 (진행 중) — `/clear` 뒤에 시작, 계획 docs/plans/2026-12-19_사람-PR-검토-줄이기-계획.md 「PR 2 착수 승인」
-  2. 지금 — 비공개 이름이 든 로컬 백업 브랜치 `backup/pr-review-reduction-local` 과 머지가 끝난 `feat/pr-review-reduction` 을 지울지 정하기 (결정 대기)
+  1. 지금 — PR #92(계획 PR 3) 머지할지 정하기 (결정 대기)
+  2. 지금 — 머지가 끝난 옛 로컬 브랜치 7개(`feat/sos-*`)를 지울지 정하기 (결정 대기)
   3. 지금 — 별도 PR 판정 엔진의 검사 ID 를 sos 주석 검사 목록에 맞추기. 그쪽 폴더 세션에서 해 (자기야)
   4. 지금 — scv 플러그인 오류 고치기. `claude plugin install scv-dashboard@scv-claude-code` 로 빠진 부품을 깔면 돼 (자기야)
   5. 지금 — 개인 `CLAUDE.md` 의 「번호 붙인 평문 질문으로 한 번에 모으고」 문장을 「`decision_mode` 를 따른다」로 고치기. 개인 설정 세션에서 해 (자기야)
@@ -31,7 +31,9 @@
 - **PR #86 머지 (squash `03eb0b0`, 2026-12-20)**: 계획의 PR 1. 주석 검사 `comment-check.py`, 결과 기록 `sos_results.py`, COMMENT-LEDGER 보호, ship 5단계, 스텔스 관문과 되짚기 장치 연결. 리뷰 기록은 계획 문서 「PR 나누기」 절
 - **PR #87 머지 (squash `cd6a30a`, 2026-12-20)**: 계획의 PR 2. 언어 10개 린터 템플릿과 `tests/enforcement-comments.bats`. 칸별 결과와 한계는 계획 문서 「PR 2. 언어별 린터 설정」 절. 항상 실패하던 Java 로컬 훅 3종도 고쳤다
 - **시험 도구**: `~/.cache/sos-test-tools` 에 golangci-lint, TypeScript 도구(`ts/`), 컨테이너로 도는 SwiftLint(`swift/bin/`)가 있다. 쓰려면 `PATH=~/.cache/sos-test-tools/swift/bin:~/.cache/sos-test-tools/bin:$PATH TS_TOOLS_DIR=~/.cache/sos-test-tools/ts ASDF_DOTNET_VERSION=8.0.404 LINUX_SOURCEKIT_LIB_PATH=/usr/lib` 를 붙이고 샌드박스 밖에서 돌린다
-- **다음**: 계획의 PR 3(`ast-grep` 규칙 자리와 승격 고리). 범위를 승인받고 시작한다
+- **PR #92 열림 (2026-12-21, 머지 전)**: 계획의 PR 3. 브랜치 `feat/lint-rules`. `standards/common/lint-rules/`(규칙 8개, Dart 포함 — 사용자 「확인 생략」으로 추천안), `apply_lint_rules()`, `lint-rules-check.py`(ship 1단계·스텔스 관문), 되짚기 허용, `sos_learning.py record|promote`, doctor, CI 템플릿 `ci-lint-rules.yml`. 가설 ①② 모두 채택(계획 문서 「PR 3 구현 결과」). codex 1차 [필수] 1건 반영, 2차 [필수] 0건. 머지는 사용자에게 묻는다
+- **시험 환경**: ast-grep 은 0.51.4 이상이 필요하다. PATH 의 brew 판은 0.41.1 이라 `PATH=~/.cache/sos-test-tools/bin:$PATH` 를 붙인다. `test-danger-guard.sh`·`test-stealth-compact.sh` 는 python3 가 asdf 바로가기라 가짜 `HOME` 에서 실패한다(main 도 같음). 실제 python3 폴더를 PATH 맨 앞에 두면 통과한다
+- **다음**: PR #92 머지 뒤 CHANGELOG·HANDOFF 갱신, 그다음 계획의 PR 4(`gh` 2.99.0 이상 필요)
 - **PR #88 머지 (squash `bb75dfd`, 2026-12-20)**: 이 계획과 별개. 훅이 실행할 때마다 `settings.json` 의 옵션을 읽어 열린 창도 바뀐 설정을 따른다. 0.10.0 에 들어갔다
 - **릴리스 0.10.0 (PR #89, squash `2236a20`, 2026-12-20)**: 사용자 결정으로 앞당겨 냈다. #86 과 #88 이 들어갔다. 계획의 남은 PR(#87 부터)은 다음 버전으로 낸다
 - **PR #90 머지 (squash `e84e89f`, 2026-12-20)**: 0.10.0 의 #88 이 `remote-settings.json` 이 `{}` 인 컴퓨터에서 효과가 없던 것을 고쳤다. **아직 배포 전**이다. 설치는 main 을 따르므로 버전을 올리면 #87 도 함께 나간다. 언제 낼지는 사용자가 정한다(결정 대기)

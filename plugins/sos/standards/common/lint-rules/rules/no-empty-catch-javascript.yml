@@ -1,0 +1,13 @@
+# coding-convention.md "Never swallow errors silently", as a machine check.
+id: no-empty-catch-javascript
+language: JavaScript
+severity: error
+message: Empty catch block swallows the error silently.
+note: |
+  Handle the error (log it with context, rethrow, or return a failure), or say
+  why ignoring it is safe in a comment inside the block.
+rule:
+  kind: catch_clause
+  has:
+    field: body
+    regex: '^\{\s*\}$'

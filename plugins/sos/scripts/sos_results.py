@@ -33,7 +33,7 @@ from typing import Any
 
 STATUSES = ("PASS", "FAIL", "SKIP", "ERROR", "N/A")
 GATE_OK = frozenset({"PASS", "N/A"})
-CHECK_NAMES = frozenset({"comment-check", "stale-branch"})
+CHECK_NAMES = frozenset({"comment-check", "lint-rules", "stale-branch"})
 
 
 def git(cwd: Path, *args: str) -> str | None:
