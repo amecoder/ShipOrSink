@@ -191,5 +191,5 @@ commit_file() { # rel content
     grep -q '"scan", "--error"' "$CHECK"
     local pinned
     pinned="$(sed -n 's/^  AST_GREP_VERSION: "\(.*\)"/\1/p' "$ci")"
-    grep -q "AST_GREP_MIN = ($(echo "$pinned" | sed 's/\./, /g'))" "$CHECK"
+    grep -q "AST_GREP_MIN = (${pinned//./, })" "$CHECK"
 }
