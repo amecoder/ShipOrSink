@@ -186,7 +186,9 @@ READ_TOOLS = frozenset(
         "ListAgents",
     }
 )
-READ_TOOL_PREFIXES = ("mcp__context7__",)
+# mcp__ccd_turn__ is the desktop app's task list and next-step box: they draw on screen and change
+# no file, and the app asks for the box in the very turn that asks for approval
+READ_TOOL_PREFIXES = ("mcp__context7__", "mcp__ccd_turn__")
 PLAIN_COMMANDS = frozenset(
     {
         "cat",
