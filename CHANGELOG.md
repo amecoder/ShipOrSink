@@ -7,6 +7,20 @@
 
 ## 다음 릴리스
 
+## 0.11.0 (2026-12-22)
+
+세 가지가 바뀐다. 첫째, 표준을 적용하면 언어별 린터가 지원하는 범위에서 임시방편 주석과 사유 없는 억제 표시를 막는다(언어별 범위는 `standards/README.md` 「주석 기준」). 함께 깔리는 ast-grep 규칙으로 `sos:ship` 이 빈 `catch` 같은 코드도 막는다. 둘째, 조직 설정 파일의 내용이 빈 객체(`{}`)이면 관리 설정으로 보지 않아, 바뀐 sos 설정이 열린 창에 바로 적용된다. 셋째, 되짚기 장치가 잠근 턴에도 데스크톱 앱의 작업 목록과 다음 단계 상자를 그릴 수 있다.
+
+표준을 다시 적용한 프로젝트가 할 일은 다음과 같다.
+
+- ast-grep 0.51.4 이상을 깐다. 규칙이 있는데 ast-grep 이 없거나 낮으면 `sos:ship` 과 스텔스 머지 관문이 멈춘다
+- 이미 `sgconfig.yml` 이 있었다면 `ruleDirs` 에 `lint-rules/rules` 를, `testConfigs` 에 `- testDir: lint-rules/rule-tests` 를 더한다. 앞의 것이 없으면 sos 규칙이 돌지 않고(적용할 때 경고가 나온다), 뒤의 것이 없으면 sos 규칙의 시험만 빠진다
+- TypeScript 는 개발 의존성 `@eslint-community/eslint-plugin-eslint-comments` 4.8.1 을 더하고, Ruby 는 RuboCop 을 1.92 이상으로 올린다
+- `TODO` 류 주석을 검사하는 언어(Rust·Ruby 빼고)에서는 이미 있던 주석도 린터에 걸리니 그 주석부터 정리한다
+
+- **#93** `06e974c` 수정: 잠긴 턴에도 앱 작업 목록·다음 단계 도구 허용
+  - 되짚기 장치가 잠긴 턴에 데스크톱 앱의 `mcp__ccd_turn__update_plan`·`wrap_up` 까지 막아, 승인을 구하는 턴에 다음 단계 상자가 그려지지 않았다. 두 도구만 정확한 이름으로 연다. 같은 이름 아래 다른 도구와 다른 앱 도구는 그대로 막힌다
+  - `test-restate-gate.sh` 1195개 실패 0. 리뷰 1차 [필수] 0건(접두사 대신 정확한 이름 제안 반영), agy 2차 [필수] 0건
 - **#92** `b9d66bd` 기능: ast-grep 린트 규칙 자리와 승격 고리 (계획 PR 3)
   - 표준을 적용하면 모든 레벨에 `sgconfig.yml` 과 `lint-rules/` 가 깔린다. 규칙 8개가 언어 7개의 빈 `catch` 와 Python 의 `except: pass` 를 막고, 규칙마다 고치는 법(`note`)이 나온다. `--only lint-rules` 로 따로 깔 수 있다
   - `sos:ship` 1단계와 스텔스 머지 관문이 `lint-rules-check.py` 로 그 커밋의 파일을 검사한다. 규칙이 있으면 ast-grep 0.51.4 이상이 필요하고, 없으면 설치 명령을 낸다. 규칙이 없으면 N/A
