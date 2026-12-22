@@ -14,9 +14,9 @@
 표준을 다시 적용한 프로젝트가 할 일은 다음과 같다.
 
 - ast-grep 0.51.4 이상을 깐다. 규칙이 있는데 ast-grep 이 없거나 낮으면 `sos:ship` 과 스텔스 머지 관문이 멈춘다
-- 이미 `sgconfig.yml` 이 있었다면 `ruleDirs` 에 `lint-rules/rules` 를, `testConfigs` 에 `lint-rules/rule-tests` 를 더한다. 안 더하면 sos 규칙이 돌지 않는다(적용할 때 경고가 나온다)
+- 이미 `sgconfig.yml` 이 있었다면 `ruleDirs` 에 `lint-rules/rules` 를, `testConfigs` 에 `- testDir: lint-rules/rule-tests` 를 더한다. 앞의 것이 없으면 sos 규칙이 돌지 않고(적용할 때 경고가 나온다), 뒤의 것이 없으면 sos 규칙의 시험만 빠진다
 - TypeScript 는 개발 의존성 `@eslint-community/eslint-plugin-eslint-comments` 4.8.1 을 더하고, Ruby 는 RuboCop 을 1.92 이상으로 올린다
-- 이미 있던 `TODO` 류 주석도 린터에 걸리니 그 주석부터 정리한다
+- `TODO` 류 주석을 검사하는 언어(Rust·Ruby 빼고)에서는 이미 있던 주석도 린터에 걸리니 그 주석부터 정리한다
 
 - **#93** `06e974c` 수정: 잠긴 턴에도 앱 작업 목록·다음 단계 도구 허용
   - 되짚기 장치가 잠긴 턴에 데스크톱 앱의 `mcp__ccd_turn__update_plan`·`wrap_up` 까지 막아, 승인을 구하는 턴에 다음 단계 상자가 그려지지 않았다. 두 도구만 정확한 이름으로 연다. 같은 이름 아래 다른 도구와 다른 앱 도구는 그대로 막힌다
