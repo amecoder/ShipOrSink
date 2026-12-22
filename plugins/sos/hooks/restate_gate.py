@@ -184,6 +184,10 @@ READ_TOOLS = frozenset(
         "Skill",
         "Agent",
         "ListAgents",
+        # the desktop app's task list and next-step box: they only draw on screen. Exact names,
+        # not the mcp__ccd_turn__ prefix, so a tool added there later is not opened unseen
+        "mcp__ccd_turn__update_plan",
+        "mcp__ccd_turn__wrap_up",
     }
 )
 READ_TOOL_PREFIXES = ("mcp__context7__",)
