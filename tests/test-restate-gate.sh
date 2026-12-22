@@ -84,7 +84,9 @@ printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecisionReason | conta
 tool g1 Write '{"file_path":"/x/a.md"}'; denied && ok "Write 막힘" || bad "Write 통과" "rc=$RC out=$OUT"
 tool g1 NotebookEdit; denied && ok "NotebookEdit 막힘" || bad "NotebookEdit 통과" "rc=$RC out=$OUT"
 tool g1 mcp__playwright__browser_click; denied && ok "브라우저 조작 도구 막힘" || bad "브라우저 조작 통과" "rc=$RC out=$OUT"
-tool g1 mcp__ccd_view__show_pane; denied && ok "앱 화면 열기 도구는 여전히 막힘" || bad "앱 화면 열기 도구 통과" "rc=$RC out=$OUT"
+for t in mcp__ccd_view__show_pane mcp__ccd_turn__other_tool mcp__ccd_turnx__wrap_up; do
+  tool g1 "$t"; denied && ok "$t 막힘" || bad "$t 통과" "rc=$RC out=$OUT"
+done
 # the desktop app's task list and next-step box only draw on screen; the box is needed most in the turn that asks for approval
 for t in Read Grep Glob LSP ToolSearch WebSearch WebFetch Skill Agent mcp__context7__query-docs mcp__ccd_turn__update_plan mcp__ccd_turn__wrap_up; do
   tool g1 "$t"; passed && ok "$t 통과" || bad "$t 막힘" "rc=$RC out=$OUT"
