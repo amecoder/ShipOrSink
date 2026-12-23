@@ -11,12 +11,6 @@ const asks = (options: string[], pick: string) =>
   parseAsks(['지울지 정해야 해.', '', '고를 수 있는 건 아래와 같아.', ...options.map(o => `- ${o}`), '', `내 추천은 "${pick}"야.`, '- 이유'].join('\n'))
 const task = (text: string) => ({ when: '지금', text, state: '진행 중', note: '' })
 
-test('a recommendation that lengthens an option marks the option closest to it, not a shorter one', () => {
-  const buttons = replyFor(asks(['삭제', '삭제 취소'], '삭제 취소하기'))
-  expect(buttons.find(b => b.isPick)?.label).toBe('삭제 취소')
-  expect(buttons.find(b => b.label === '삭제')?.text).toBe('「삭제」로 하자')
-})
-
 test('a recommendation that could be two options is a button of its own', () => {
   const buttons = replyFor(asks(['배포 지금', '배포 내일'], '배포'))
   expect(buttons.filter(b => b.isPick).map(b => b.label)).toEqual(['배포'])
@@ -59,6 +53,9 @@ test('a recommendation against an option, or one that only looks like it, is a b
     [['삭제', '두기'], '삭제하지 않기'],
     [['배포 안 하기', '보류'], '배포'],
     [['배포 (하지 않기)', '보류'], '배포'],
+    [['배포 (안 함)', '보류'], '배포 (지금 실행)'],
+    [['배포 (테스트 서버)', '보류'], '배포 (운영 서버)'],
+    [['삭제', '삭제 취소'], '삭제 취소하기'],
   ] as [string[], string][]) {
     const buttons = replyFor(asks(options, pick))
     expect(buttons.map(b => b.label)).toEqual([pick, ...options])
@@ -71,6 +68,8 @@ test('an option named with 취소 in it is a choice, not a refusal', () => {
   expect(answer(asked, '배포 취소로 하자', 1).map(d => d.choice)).toEqual(['배포 취소'])
   expect(answer(asked, '배포 진행 말고 다른 거', 1)).toEqual([])
   expect(answer(asked, '배포 진행하지 않기', 1)).toEqual([])
+  expect(answer(asked, '잘못된 배포 취소로 하자', 1).map(d => d.choice)).toEqual(['배포 취소'])
+  expect(answer(asked, '배포 진행 못 하겠어', 1)).toEqual([])
 })
 
 test('a pressed button is kept as the option it shows', async ($: any, on: any) => {

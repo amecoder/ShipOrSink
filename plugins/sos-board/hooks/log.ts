@@ -93,7 +93,7 @@ export function isApproval(text: string): boolean {
 const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
 
 // Words that turn an option around where they are added to it.
-const NEGATES = /않|못/
+const NEGATES = /않|(^|\s)못\s?[하해할함한]|지\s?못/
 const turns = (text: string) => REFUSES.test(text) || NEGATES.test(text)
 
 // The one option the words name; undefined when they name none, several or turn one down. An option may hold such a
@@ -109,14 +109,9 @@ function named(options: string[], text: string): string | undefined {
   return alike.length === 1 ? alike[0] : undefined
 }
 
-// A button that says one thing must never answer for another, so an option is the recommended one only by name: a
-// note in brackets at its end and a closing 하기 aside. Likeness is not enough (배포하기, 배포 안 하기).
-const byName = (text: string) => letters(text.replace(/\s*[(（][^()（）]*[)）]\s*$/, note => (turns(note) ? note : ''))).replace(/하기$/, '')
-function optionOf(options: string[], choice: string): string | undefined {
-  if (options.includes(choice)) return choice
-  const found = options.filter(o => byName(o) === byName(choice))
-  return found.length === 1 ? found[0] : undefined
-}
+// A button that says one thing must never answer for another, so the recommended option is the one with the very
+// same name. A recommendation worded in any other way is a button of its own.
+const optionOf = (options: string[], choice: string): string | undefined => (options.includes(choice) ? choice : undefined)
 function othersOf(options: string[], choice: string): string[] {
   const same = optionOf(options, choice)
   return options.filter(o => o !== same)

@@ -98,10 +98,11 @@ test('no buttons while a turn runs', async ($: any, on: any) => {
   await ui.unmount()
 })
 
-test('a recommendation shorter than its option still fills that option', () => {
+test('a recommendation shorter than its option is a button of its own', () => {
   const ask = { kind: 'pick' as const, about: '', options: ['개수 상자 빼기 (숫자는 제목에)', '그대로 두기'], pick: '개수 상자 빼기', why: [] }
   expect(replyFor([ask])).toEqual([
-    { label: '개수 상자 빼기 (숫자는 제목에)', text: '추천대로', isPick: true },
+    { label: '개수 상자 빼기', text: '추천대로', isPick: true },
+    { label: '개수 상자 빼기 (숫자는 제목에)', text: '「개수 상자 빼기 (숫자는 제목에)」로 하자', isPick: false },
     { label: '그대로 두기', text: '「그대로 두기」로 하자', isPick: false },
   ])
 })
