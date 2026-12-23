@@ -49,6 +49,8 @@ env:
   HYPOTHESIS_VERSION: "6.170.15"
   # renovate: datasource=npm depName=markdownlint-cli2
   MARKDOWNLINT_CLI2_VERSION: "0.23.2"
+  # renovate: datasource=npm depName=@anthropic-ai/claude-code
+  CLAUDE_CODE_VERSION: "2.1.348"
   # Renovate bumps a version only — the sha256 next to it then fails `sha256sum -c` until a human verifies the new hash.
   # renovate: datasource=github-releases depName=golangci/golangci-lint extractVersion=^v(?<version>.*)$
   GOLANGCI_LINT_VERSION: "2.15.0"
@@ -212,6 +214,10 @@ jobs:
           dir="$RUNNER_TEMP/ts-tools"; mkdir -p "$dir"
           cp tests/enforcement-ts/package.json tests/enforcement-ts/package-lock.json "$dir/"
           npm ci --prefix "$dir" --no-audit --no-fund --ignore-scripts
+
+      # tests/test-mods.sh — claude plugin validate and test need the CLI, not a login
+      - name: Install Claude Code (pinned)
+        run: npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
       # tests/enforcement-python.bats — one pip step in the existing job (no new job: Actions minutes)
       - name: Install Python enforcement tools (pinned)

@@ -1,0 +1,20 @@
+{
+  "name": "sos-board",
+  "version": "0.12.0",
+  "description": "작업 현황 패널 mod — 답의 맥락 줄과 열린 작업 목록을 옆 패널에 모아 보이고(/fold), 정한 것을 저장소별로 기록하고, sos 설정을 패널에서 바꾼다",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "person_words": {
+      "type": "string",
+      "title": "내 차례로 읽을 말",
+      "description": "열린 작업의 상태 괄호에서 「결정 대기」·「사용자」 말고도 내 차례로 읽을 말. 쉼표로 나눈다. 예: 팀장",
+      "default": ""
+    },
+    "keep_own_words": {
+      "type": "boolean",
+      "title": "선택지에 없는 답도 기록",
+      "description": "정할 것을 물은 다음 글이 선택지를 고르지 않아도 앞 400자를 결정 기록에 적는다. 기록은 이 컴퓨터의 ~/.claude/plugins/store/ 에만 남는다",
+      "default": false
+    }
+  }
+}
