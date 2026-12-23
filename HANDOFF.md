@@ -49,9 +49,15 @@
 - **주의**: 이 저장소는 `# noqa: E402` 를 사유 없이 써 왔다. 새로 쓰는 줄에는 `# noqa: E402  # <사유>` 처럼 사유를 붙여야 주석 검사를 통과한다
 - **주의**: 공개 저장소라 비공개 저장소 이름을 문서와 커밋 메시지에 쓰지 않는다. 푸시 전에 `git log -p origin/main..HEAD` 로 확인한다
 
-## 화면 mod 두 개와 `/sos:mods` (0.12.0 예정)
+## 화면 mod 두 개와 `/sos:mods` (0.12.0)
 
-브랜치 `feat/sos-mods`. `sos-board`(작업 현황 패널)와 `sos-marks`(글자 색칠)를 따로 설치하는 플러그인으로 낸다. 0.11.0 이 mod 없이 먼저 나가서 0.12.0 에 담는다. 이 PR 이 머지될 때까지 계획의 PR 4 를 시작하지 않는다(2026-12-22 사용자 결정).
+**PR #95 머지 (squash `142d6d8`, 2026-12-23)**: `plugins/sos-board/`(작업 현황 패널), `plugins/sos-marks/`(글자 색칠), `/sos:mods`. 계획의 PR 4 를 막던 멈춤은 풀렸다.
+
+- 두 mod 의 `hooks/text.ts` 는 같은 내용이어야 한다. `tests/test-mods.sh` 가 다르면 실패한다
+- mod 를 바꾸면 두 `plugin.json` 과 `plugins/sos-marks/hooks/marks.ts` 의 `VERSION` 을 함께 올린다
+- 공개하면 안 되는 이름은 `SOS_PRIVATE_WORDS`(정규식)로 넣고 `tests/test-mods.sh` 를 돌려 확인한다. 이름을 시험 파일에 적지 않는다
+- 맥 전체 검사: bats 467개 중 실패 5(dart 4, shellcheck SC2337 1), `test-*.sh` 29개 중 실패 5. 모두 머지 전 main 에서도 같은 실패다
+- 확인 못 한 것: 데스크톱 앱 화면, 리눅스 동작
 
 ## 릴리스 0.11.0 (2026-12-22 끝)
 
