@@ -14,8 +14,10 @@ Claude 화면을 바꾸는 mod 두 개를 따로 설치할 수 있다. `sos-boar
 쓰려면 sos 를 올린 뒤 다음을 친다. Claude Code 2.1.348 과 2.1.353 에서 시험했다.
 
 - `/sos:mods install board` 와 `/sos:mods install marks` 로 설치한다. `/sos:mods` 만 치면 상태가 나온다
-- 설치한 뒤 `/reload-plugins` 를 치거나 새 창을 연다. `marks` 는 `/clear` 도 해야 표시 규칙이 읽힌다
-- 패널은 `/fold` 로 열고 닫는다. 끄려면 `/sos:mods off board` 를 친다. 쌓인 기록은 남는다
+- 설치하거나 켜고 끈 뒤에는 `/reload-plugins` 를 치거나 새 창을 연다. `marks` 는 그다음 `/clear` 도 해야 표시 규칙이 바뀐다
+- 패널은 `/fold` 로 열고 닫는다. 패널을 띄울 수 없는 화면에서는 답 아래의 열린 작업 목록을 펼치고 접는다
+- 색은 터미널과 데스크톱 앱에서 그린다. 모바일 앱에서는 색이나 글자로만 보일 수 있다
+- 끄려면 `/sos:mods off board` 를 친다. 쌓인 기록은 남는다
 
 - **#95** `142d6d8` 기능: 화면 mod 두 개(sos-board·sos-marks)와 /sos:mods
   - `sos-board` 는 답의 맥락 줄과 열린 작업, 끝난 세션이 `HANDOFF.md` 에 저장한 열린 작업, 결정 기록을 옆 패널에 보여 준다. `sos-marks` 는 답의 강조 표시를 색으로 그린다. 따로 설치하고 `/sos:mods` 로 끄고 켠다
