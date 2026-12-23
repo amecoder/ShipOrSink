@@ -1536,6 +1536,92 @@ for w in "do not skip restate; change the config" "don't skip restate, fix it" "
          "skip approval-flow tweaks" "explain how to skip approval" "skip approve"; do
   i=$((i+1)); prompt "s9k$i" "$w" "$R/report.jsonl"; expect_state "s9k$i" locked "잠김: $w"
 done
+echo "[G35] 잠긴 턴의 읽기: claude plugin 목록, CronList, 글자 그대로의 낱말을 도는 반복문, 비교만 하는 awk"
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 pass "$c"; done <<'EOF'
+claude plugin list
+claude plugin list --json
+claude plugin details sos@shiporsink
+for r in a b; do gh repo view "$r" --json name; done
+for r in o/a o/b; do gh repo view $r; done
+for r in o/a o/b; do gh repo view ${r} --json name,url; done
+for p in 1 2; do gh pr view "$p" --json title; done
+awk '$3 > 5' f.txt
+awk 'NR>1 && $1 < 10' f.txt
+awk '$1 >= 2 || $2 == "x" {print $1}' f.txt
+awk '{ if ($2 > max) max = $2 } END { print max }' f.txt
+awk -F, '$2 > 0 { n++ } END { print n }' f.csv
+awk '$1 > 2 { print $1 }' f.txt
+find . \( -name a -o -name b \)
+find . -type f \( -name '*.md' -o -name '*.json' \) -print
+EOF
+while IFS= read -r c; do [ -n "$c" ] && expect_bash g8 deny "$c"; done <<'EOF'
+claude plugin install x@y
+claude plugin update sos@shiporsink
+claude plugin uninstall sos@shiporsink
+claude plugin list --scope user x
+claude plugin details
+claude plugin details a b
+claude plugin list; rm x
+for r in a --web; do gh repo view $r; done
+for r in a -w; do gh repo view "$r"; done
+for r in a b; do gh pr merge "$r"; done
+for r in *; do gh repo view $r; done
+for r in "a b" c; do gh repo view $r; done
+for r in a b; do gh repo view $x; done
+for f in a b; do rm "$f"; done
+for f in a b; do gh repo view "$f"; rm "$f"; done
+awk '{print > "out"}' f.txt
+awk '{print $1 > 5}' f.txt
+awk '{ if ($1 > 2) print > "o" }' f.txt
+awk '{print >> "o"}' f.txt
+awk '{printf "%s", $1 | "sh"}' f.txt
+awk '$1 > 2 {print | "cat"}' f.txt
+awk 'BEGIN{system("rm x")}'
+awk 'BEGIN { "date" | getline d }'
+awk '{ print $1 |& "cat" }' f.txt
+awk '{ printf("%s\n", $1) > "o" }' f.txt
+awk '{ x = "a>b"; print x > "o" }' f.txt
+awk '{ print ($1 > 2 ? "big" : "small") }' f.txt
+awk '{print /;/ > "out"}' f.txt
+awk '/"/ {print > "o"} /"/' f.txt
+awk '{print $1} END {print > "o"}' f.txt
+find . \( -name a -o -name b \) -delete
+find . \( -name a \) -exec rm {} \;
+EOF
+tool g8 CronList; passed && ok "CronList 통과" || bad "CronList 막힘" "rc=$RC out=$OUT"
+for t in CronCreate CronDelete; do
+  tool g8 "$t"; denied && ok "$t 막힘" || bad "$t 통과" "rc=$RC out=$OUT"
+done
+
+echo "[G36] 다른 세션 종료·CI 감시 알림으로 열린 턴도 상태를 바꾸지 않는다 (승인으로 치지 않는다)"
+for NOTE in $'<side-sessions-event>\nA linked session finished its turn.\n</side-sessions-event>' \
+            $'<ci-monitor-event>\nCI failed on the pull request.\n</ci-monitor-event>'; do
+  tag="${NOTE%%>*}>"
+  prompt g36u "응" "$R/restate.jsonl"; prompt g36u "$NOTE" "$R/report.jsonl"
+  expect_state g36u unlocked "$tag: 풀린 세션은 알림 뒤에도 풀림"
+  prompt g36l "HANDOFF 고쳐 줘"; prompt g36l "$NOTE" "$R/restate.jsonl"
+  expect_state g36l locked "$tag: 잠긴 세션은 알림 뒤에도 잠김 (승인 아님)"
+  rm -f "$ST/g36n.json"; prompt g36n "$NOTE" "$R/restate.jsonl"
+  [ "$(state g36n)" = none ] && ok "$tag: 새 세션의 알림은 상태 파일을 만들지 않는다" || bad "$tag: 알림이 상태 파일을 만듦" "state=$(state g36n)"
+done
+prompt g36q "이 글은 <side-sessions-event> 를 말할 뿐이야" "$R/restate.jsonl"
+expect_state g36q locked "알림 이름을 글 중간에 쓴 사용자 글은 잠김"
+
+echo "[G37] 정할 것 묶음 뒤에 선택지를 고른 답(「둘다 고치자」)은 승인이다. 묶음에 없는 동작·다른 말이 섞이면 잠근다"
+CHOICE=$'고를 수 있는 건 아래와 같아.\n- 버그 A 고치기\n- 버그 B 고치기\n- 둘 다 고치기\n\n내 추천은 "둘 다 고치기"야.\n- 한 번에 끝나.'
+mk_transcript "$R/choice.jsonl" "$CHOICE"
+i=0
+for w in "둘다 고치자" "둘 다 고치자" "모두 고치자" "전부 고치자" "그럼 둘다 고치자" "둘다 고치자!"; do
+  i=$((i+1)); prompt "g37u$i" "$w" "$R/choice.jsonl"; expect_state "g37u$i" unlocked "풀림: $w"
+done
+i=0
+for w in "둘다 지우자" "둘다 고치자 그리고 README 도" "둘다 고치지 말자" "고치자" "둘다 고치고 배포하자" \
+         $'둘다 고치자\nREADME 도 고쳐' "둘다 고쳐서 머지하자" "둘다"; do
+  i=$((i+1)); prompt "g37l$i" "$w" "$R/choice.jsonl"; expect_state "g37l$i" locked "잠김: $w"
+done
+prompt g37r "둘다 고치자" "$R/report.jsonl"; expect_state g37r locked "묶음 없는 보고 뒤 「둘다 고치자」 는 잠김"
+prompt g37s "둘다 고치자" "$R/restate.jsonl"; expect_state g37s locked "되짚기만 있는 답 뒤 「둘다 고치자」 는 잠김"
+
 # the list inside "내장 목록(…)" of the option description and of the README option row must equal BUILTIN_WORDS
 listed_in() { python3 -c 'import re, sys; print("\n".join(re.findall(r"내장 목록\(([^)]*)\)", sys.stdin.read())))'; }
 GOT=$(jq -r '.userConfig.approval_words.description' "$PLUGIN/.claude-plugin/plugin.json" | listed_in)

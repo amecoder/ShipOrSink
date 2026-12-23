@@ -43,9 +43,11 @@ GIT_GREP_PAGER = "--open-files-in-pager"
 GIT_REFLOG_READ = frozenset({"show", "list", "exists"})
 # Options that only say where the repository is: --git-dir=X, --work-tree X, ...
 GIT_LOCATION = ("--git-dir", "--work-tree")
-AWK_UNSAFE = re.compile(
-    r"system|getline|[>|@]"
-)  # @load and @f() are gawk's way to more code
+# awk runs a command with system(), getline and a pipe, and gawk loads more code with @load and @f().
+AWK_UNSAFE = re.compile(r"system|getline|@")
+# One | that is not half of ||: print | "cmd", print |& "cmd" and "cmd" | getline.
+AWK_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+AWK_PRINT = re.compile(r"\bprintf?\b")
 GIT_BRANCH_FLAGS = frozenset(
     {"--show-current", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--list", "-l"}
 )
@@ -582,7 +584,18 @@ def awk_reads(args: list[str]) -> bool:
             i += 1
         else:
             return False  # -f runs a program file, -i inplace edits, the rest is not needed to read
-    return i < len(args) and not AWK_UNSAFE.search(args[i])
+    return i < len(args) and awk_program_reads(args[i])
+
+
+def awk_program_reads(program: str) -> bool:
+    """An awk program that cannot run a command or write a file: no system, getline, @ or single |, and
+    no > after the first print or printf. Only print and printf write to a file with > and >>, so a > before
+    them is a comparison. Strings and regular expressions are not taken apart: one holding ; or " could hide
+    where a print statement ends, so any > after a print counts, even in a string or within parentheses."""
+    if AWK_UNSAFE.search(program) or AWK_PIPE.search(program):
+        return False
+    first = AWK_PRINT.search(program)
+    return first is None or ">" not in program[first.end() :]
 
 
 def arith_test_safe(args: list[str]) -> bool:
