@@ -1237,33 +1237,26 @@ vim -ensc 'w tests/f' src/app.py
 vim -escw\ tests/f src/app.py
 EOF
 
-echo "T45 a word too long to be a file name is not a path (Python before 3.14 raised 'File name too long')"
+echo "T45 a word too long to be a file name is not an error (Python before 3.14 raised 'File name too long')"
 LONG="$(printf 'x%.0s' $(seq 300))"
-long_cmd="python3 - <<'PY'
-print('$LONG')
-PY"
-lock_cmd="python3 - <<'PY'
-open('tests/test_auth.py', 'w').write('$LONG')
-PY"
-n="$(PYTHONPATH="$PLUGIN/scripts" python3 -c '
-import sys
-from pathlib import Path
-from sos_shell import write_targets
-cwd = Path(sys.argv[1])
-print(sum(1 for t in write_targets(sys.argv[2], cwd, cwd) if any(len(p.encode()) > 255 for p in t.path.parts)))
-' "$R" "$long_cmd")"
-expect "write_targets drops a 300-character word" 0 "$n"
+NL=$'\n'
+long_cmd="python3 - <<'PY'${NL}print('$LONG')${NL}PY"
+lock_cmd="python3 - <<'PY'${NL}open('tests/test_auth.py', 'w').write('$LONG')${NL}PY"
 pys=(python3)
 for p in python3.12 python3.13; do command -v "$p" >/dev/null 2>&1 && pys+=("$p"); done
+hook_rc() { printf '%s' "$2" | "$1" "$HOOK" >/dev/null 2>&1; echo $?; }
 for py in "${pys[@]}"; do
   for where in "$R" "$R2"; do
-    rc="$(printf '%s' "$(bash_in "$where" "$long_cmd")" | "$py" "$HOOK" >/dev/null 2>&1; echo $?)"
-    expect "$py $(basename "$where"): allowed: heredoc with a 300-character word" 0 "$rc"
+    expect "$py $(basename "$where"): allowed: heredoc with a 300-character word" 0 "$(hook_rc "$py" "$(bash_in "$where" "$long_cmd")")"
   done
-  rc="$(printf '%s' "$(bash_in "$R" "$lock_cmd")" | "$py" "$HOOK" >/dev/null 2>&1; echo $?)"
-  expect "$py: blocked: heredoc writing a locked test with a 300-character word" 2 "$rc"
-  rc="$(printf '%s' "$(edit_in "$R" Edit "$R/src/$LONG")" | "$py" "$HOOK" >/dev/null 2>&1; echo $?)"
-  expect "$py: allowed: Edit of a path no file system can hold (the edit itself fails)" 0 "$rc"
+  expect "$py: blocked: heredoc writing a locked test with a 300-character word" 2 "$(hook_rc "$py" "$(bash_in "$R" "$lock_cmd")")"
+  expect "$py: allowed: Edit of a path no file system can hold" 0 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/src/$LONG")")"
+  expect "$py: blocked: Edit of a long part followed by .. into a locked test" 2 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/$LONG/../tests/test_auth.py")")"
+  # a cd that fails leaves the shell where it was, so the rest still reaches the locked tests
+  for c in "cd $LONG || >tests/test_auth.py" "cd $LONG; >tests/test_auth.py" "cd nosuch || >tests/test_auth.py" \
+           "cd nosuch; rm tests/test_auth.py" "cd src && echo ok || rm tests/test_auth.py" "cd $LONG; git apply -"; do
+    expect "$py: blocked: ${c:0:24}…" 2 "$(hook_rc "$py" "$(bash_in "$R" "$c")")"
+  done
 done
 rm -rf "$R" "$R2" "$O"
 summary

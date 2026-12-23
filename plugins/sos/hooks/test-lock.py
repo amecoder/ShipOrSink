@@ -26,6 +26,7 @@ from __future__ import annotations
 #   a commit hash.
 # Unparseable input passes (nothing to judge).
 
+import os
 import fnmatch
 import json
 import re
@@ -51,7 +52,7 @@ from sos_ledger import (  # noqa: E402  # pyright: ignore[reportMissingImports]
     repo_paths,
 )
 from sos_shell import write_targets  # noqa: E402  # pyright: ignore[reportMissingImports]
-from sos_shell_cmds import Target, nameable  # noqa: E402  # pyright: ignore[reportMissingImports]
+from sos_shell_cmds import Target  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 COMMIT_HASH_RE = re.compile(r"^[0-9a-f]{7,40}$")
@@ -150,7 +151,7 @@ class Repos:
 
     def _top(self, d: Path) -> Path | None:
         if d not in self._tops:
-            if (d / ".git").exists():
+            if os.path.exists(d / ".git"):
                 self._tops[d] = d
             else:
                 self._tops[d] = None if d.parent == d else self._top(d.parent)
@@ -159,7 +160,7 @@ class Repos:
     def root_of(self, path: Path) -> Path | None:
         """The work tree root that `path` lies in, locked or not."""
         d = path
-        while not d.is_dir() and d.parent != d:
+        while not os.path.isdir(d) and d.parent != d:
             d = d.parent
         top = self._top(d)
         return top.resolve() if top else None
@@ -167,7 +168,7 @@ class Repos:
     def of(self, path: Path) -> Repo | None:
         """The locked repo that `path` lies in, or None (no repo or no lock)."""
         d = path
-        while not d.is_dir() and d.parent != d:
+        while not os.path.isdir(d) and d.parent != d:
             d = d.parent
         top = self._top(d)
         if top is None:
@@ -240,7 +241,7 @@ def comment_ledger_below(t: Target, repos: Repos) -> Path | None:
     if top is None:
         return None
     ledger = top / COMMENT_LEDGER_REL
-    if not ledger.is_file() or not ledger.is_relative_to(t.path):
+    if not os.path.isfile(ledger) or not ledger.is_relative_to(t.path):
         return None
     if t.glob and not fnmatch.fnmatch(str(ledger), t.glob):
         return None
@@ -251,10 +252,7 @@ def check_comment_ledger_edit(tool: str, inp: dict[str, Any], cwd: Path, repos: 
     raw = str(inp.get("file_path") or inp.get("notebook_path") or "").split("\0", 1)[0]
     if not raw:
         return
-    path = Path(raw) if Path(raw).is_absolute() else cwd / raw
-    if not nameable(path):
-        return  # no file system holds it: the edit fails by itself
-    path = path.resolve()
+    path = (Path(raw) if Path(raw).is_absolute() else cwd / raw).resolve()
     if not is_comment_ledger(path, repos):
         return
     current = read_text(path)
@@ -276,8 +274,6 @@ def check_file_tool(tool: str, inp: dict[str, Any], cwd: Path, repos: Repos) -> 
     if not raw:
         return
     path = Path(raw) if Path(raw).is_absolute() else cwd / raw
-    if not nameable(path):
-        return  # no file system holds it: the edit fails by itself
     path = path.resolve()
     repo = repos.of(path)
     rel = repo.rel(path) if repo else None

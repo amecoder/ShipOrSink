@@ -86,8 +86,8 @@ class Finish:
         self.roots: dict[Path, set[Path]] = {}
 
     def locked(self, path: Path) -> set[Path]:
-        d = path if path.is_dir() else path.parent
-        while not d.exists() and d.parent != d:
+        d = path if os.path.isdir(path) else path.parent
+        while not os.path.exists(d) and d.parent != d:
             d = d.parent
         top, sr = git(d, "rev-parse", "--show-toplevel"), state_root(d)
         if not top or sr is None or sr.resolve() != self.state_dir:

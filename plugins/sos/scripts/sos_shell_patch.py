@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 # Patch readers for sos_shell: GNU patch, git apply and git am.
 #
 # A patch is judged by the paths inside it (---, +++, diff --git, rename and
@@ -33,7 +35,7 @@ def read_patch(name: str, bases: Sequence[Path]) -> tuple[Path, str] | None:
     for b in bases:
         p = b / name
         try:
-            if p.is_file():
+            if os.path.isfile(p):
                 with p.open("rb") as f:
                     data = f.read(PATCH_MAX_BYTES + 1)
                 if len(data) > PATCH_MAX_BYTES:

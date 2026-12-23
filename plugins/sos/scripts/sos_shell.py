@@ -12,6 +12,7 @@ from __future__ import annotations
 # interpreter code). Deciding which repository and lock a path belongs to is
 # the hook's job.
 
+import os
 import re
 import shlex
 from dataclasses import replace
@@ -25,7 +26,6 @@ from sos_shell_cmds import (
     short_flags,
     literal_dir,
     moved,
-    nameable,
     strip_grouping,
     Target,
     targets,
@@ -315,8 +315,26 @@ def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]
             elif n and not set(n) & set("$`~&|;()<>"):
                 # `cd t*`, `cd te{sts,x}`: every directory the pattern names
                 names = expand(n, b) or []
-                out += [(b / x).resolve() for x in names if (b / x).is_dir()]
+                out += [(b / x).resolve() for x in names if os.path.isdir(b / x)]
     return tuple(dict.fromkeys(out))
+
+
+def cd_must_succeed(tokens: list[str], i: int) -> bool:
+    """True when the rest of the list after the cd at tokens[i] runs only if it succeeded: "cd x && a"
+    with no || before the list ends. "cd x || a", "cd x; a" and "cd x && a || b" run on in the old directory."""
+    j = i + 1
+    while (
+        j < len(tokens) and tokens[j] not in SEPARATORS and not tokens[j].endswith(";")
+    ):
+        j += 1
+    if j >= len(tokens) or tokens[j] != "&&":
+        return False
+    for t in tokens[j + 1 :]:
+        if t == "||":
+            return False
+        if t in (";", "&", ";;", ";&", ";;&") or t.endswith(";") or "\n" in t:
+            return True
+    return True
 
 
 def token_bases(
@@ -348,7 +366,13 @@ def token_bases(
         if not seg_words and w in CD_WORDS | {"popd"} and raw.lstrip("(") == w:
             followed += 1
             target = cd_target(tokens, i) if w != "popd" else ""
-            current = moved(current, target, fallback)
+            after = moved(current, target, fallback)
+            # a cd that fails (missing or too long a name) leaves the shell where it was
+            current = (
+                after
+                if cd_must_succeed(tokens, i)
+                else tuple(dict.fromkeys((*after, *current)))
+            )
             seg_base = current
         elif w == "git":
             for step in git_moves(tokens, i):
@@ -561,7 +585,7 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
     Each way bash may read the comments and line continuations counts (E7).
     """
     out = [t for v in normalize(command) for t in read_targets(v, cwd, root, depth)]
-    return [t for t in dict.fromkeys(out) if nameable(t.path)]
+    return list(dict.fromkeys(out))
 
 
 def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target]:
