@@ -93,7 +93,7 @@ export function isApproval(text: string): boolean {
 const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
 
 // Words that turn an option around where they are added to it.
-const NEGATES = /않|(^|\s)못\s?[하해할함한]|지\s?못/
+const NEGATES = /않|(^|\s)못(\s|[하해할함한했합])|지\s?못/
 const turns = (text: string) => REFUSES.test(text) || NEGATES.test(text)
 
 // The one option the words name; undefined when they name none, several or turn one down. An option may hold such a

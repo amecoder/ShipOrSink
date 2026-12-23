@@ -69,7 +69,7 @@ test('an option named with 취소 in it is a choice, not a refusal', () => {
   expect(answer(asked, '배포 진행 말고 다른 거', 1)).toEqual([])
   expect(answer(asked, '배포 진행하지 않기', 1)).toEqual([])
   expect(answer(asked, '잘못된 배포 취소로 하자', 1).map(d => d.choice)).toEqual(['배포 취소'])
-  expect(answer(asked, '배포 진행 못 하겠어', 1)).toEqual([])
+  for (const no of ['배포 진행 못 하겠어', '배포 진행은 못 합니다', '배포 진행 못 했어', '배포 진행은 못해']) expect(answer(asked, no, 1)).toEqual([])
 })
 
 test('a pressed button is kept as the option it shows', async ($: any, on: any) => {
