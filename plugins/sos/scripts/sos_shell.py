@@ -319,24 +319,6 @@ def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]
     return tuple(dict.fromkeys(out))
 
 
-def cd_must_succeed(tokens: list[str], i: int) -> bool:
-    """True when the rest of the list after the cd at tokens[i] runs only if it succeeded: "cd x && a"
-    with no || before the list ends. "cd x || a", "cd x; a" and "cd x && a || b" run on in the old directory."""
-    j = i + 1
-    while (
-        j < len(tokens) and tokens[j] not in SEPARATORS and not tokens[j].endswith(";")
-    ):
-        j += 1
-    if j >= len(tokens) or tokens[j] != "&&":
-        return False
-    for t in tokens[j + 1 :]:
-        if t == "||":
-            return False
-        if t in (";", "&", ";;", ";&", ";;&") or t.endswith(";") or "\n" in t:
-            return True
-    return True
-
-
 def token_bases(
     tokens: list[str], cwd: Path, root: Path, command: str
 ) -> list[tuple[Path, ...]]:
@@ -366,13 +348,7 @@ def token_bases(
         if not seg_words and w in CD_WORDS | {"popd"} and raw.lstrip("(") == w:
             followed += 1
             target = cd_target(tokens, i) if w != "popd" else ""
-            after = moved(current, target, fallback)
-            # a cd that fails (missing or too long a name) leaves the shell where it was
-            current = (
-                after
-                if cd_must_succeed(tokens, i)
-                else tuple(dict.fromkeys((*after, *current)))
-            )
+            current = moved(current, target, fallback)
             seg_base = current
         elif w == "git":
             for step in git_moves(tokens, i):

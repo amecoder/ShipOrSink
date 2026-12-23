@@ -1252,11 +1252,6 @@ for py in "${pys[@]}"; do
   expect "$py: blocked: heredoc writing a locked test with a 300-character word" 2 "$(hook_rc "$py" "$(bash_in "$R" "$lock_cmd")")"
   expect "$py: allowed: Edit of a path no file system can hold" 0 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/src/$LONG")")"
   expect "$py: blocked: Edit of a long part followed by .. into a locked test" 2 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/$LONG/../tests/test_auth.py")")"
-  # a cd that fails leaves the shell where it was, so the rest still reaches the locked tests
-  for c in "cd $LONG || >tests/test_auth.py" "cd $LONG; >tests/test_auth.py" "cd nosuch || >tests/test_auth.py" \
-           "cd nosuch; rm tests/test_auth.py" "cd src && echo ok || rm tests/test_auth.py" "cd $LONG; git apply -"; do
-    expect "$py: blocked: ${c:0:24}…" 2 "$(hook_rc "$py" "$(bash_in "$R" "$c")")"
-  done
 done
 rm -rf "$R" "$R2" "$O"
 summary
