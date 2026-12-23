@@ -1,0 +1,41 @@
+// Whether the "열린 작업" list under a reply is shown where no pane can be placed (/fold).
+export type Expanded = boolean
+
+// The work board pane (hooks/board.ts).
+export type Context = { place: string; task: string; now: string; next: string }
+export type Step = { content: string; status: 'pending' | 'in_progress' | 'completed' }
+export type Task = { when: string; text: string; state: string; note: string }
+export type Board = {
+  context: Context | null
+  earlier: string[] // names of the tasks before this one, newest first
+  steps: Step[]
+  finished: string[] // steps that plans before this one completed
+  tasks: Task[]
+  dropped: string[] // tasks that left the list: done or closed, the reply does not say which
+  asks: Ask[] // what the last reply left for the person to decide
+}
+// The open tasks saved in the project's HANDOFF.md, one list per ended session (hooks/handoff.ts).
+export type Saved = { label: string; tasks: Task[] } // label: '' for the older single-list block
+export type Gauge = { percent: number; limit: number | null; tries: number } // tries: limits the slider asked for
+// The sos options of the settings screen (hooks/options.ts).
+export type Options = {
+  restate_gate: boolean; cycle_suggest: boolean; decision_shape: boolean; confusion_watch: boolean
+  merge_docs_reminder: boolean; danger_guard: boolean; decision_mode: string; grill_mode: string
+}
+
+// What was decided and how each task went, per repository (hooks/log.ts). Times are milliseconds since the epoch.
+export type Ask = { kind: 'pick' | 'plan'; about: string; options: string[]; pick: string; why: string[] }
+export type Decision = { at: number; about: string; choice: string; others: string[]; why: string[]; isOwnWords: boolean }
+export type Entry = { name: string; startedAt: number; past: { at: number; now: string }[]; docs: string[]; decisions: Decision[] }
+export type Log = { entries: Entry[]; origins: { text: string; from: string }[] } // entries: the latest first
+
+// What the person opened in the pane. `groups` outlives the conversation; the rest starts over with it.
+export type Group = 'now' | 'mine' | 'later' | 'saved' | 'done'
+export type Groups = Record<Group, boolean>
+export type Screen = { at: 'list' | 'task' | 'decisions' | 'settings'; task: string; opened: string[] } // task: '' but on its own screen
+
+declare module 'claude-code' {
+  interface PluginState {
+    'sos-board': { expanded: Expanded; board: Shaped<Board>; gauge: Shaped<Gauge | null>; saved: Shaped<Saved[]>; log: Shaped<Log>; groups: Shaped<Groups>; screen: Shaped<Screen>; options: Shaped<Options | null>; running: boolean }
+  }
+}

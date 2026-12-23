@@ -33,3 +33,6 @@ __pycache__/
 .idea
 .vscode
 /.claude/
+
+# mod 를 --plugin-dir 로 띄우면 엔진이 깔아 주는 형식 파일 (지금 빌드의 API)
+plugins/*/.claude-plugin/types/
