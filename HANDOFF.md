@@ -53,6 +53,7 @@
 
 **PR #95 머지 (squash `142d6d8`, 2026-12-23)**: `plugins/sos-board/`(작업 현황 패널), `plugins/sos-marks/`(글자 색칠), `/sos:mods`. 계획의 PR 4 를 막던 멈춤은 풀렸다.
 
+- **릴리스 0.12.0 (PR #96, squash `54cca4c`, 2026-12-23)**: 태그 `v0.12.0` 과 GitHub 릴리스가 이 커밋을 가리킨다. 빈 설정 폴더에서 공개판 sos 와 두 mod 를 설치하고 껐다 켜는 것까지 확인했다
 - 두 mod 의 `hooks/text.ts` 는 같은 내용이어야 한다. `tests/test-mods.sh` 가 다르면 실패한다
 - mod 를 바꾸면 두 `plugin.json` 과 `plugins/sos-marks/hooks/marks.ts` 의 `VERSION` 을 함께 올린다
 - 공개하면 안 되는 이름은 `SOS_PRIVATE_WORDS`(정규식)로 넣고 `tests/test-mods.sh` 를 돌려 확인한다. 이름을 시험 파일에 적지 않는다
