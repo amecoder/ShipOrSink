@@ -51,7 +51,7 @@ from sos_ledger import (  # noqa: E402  # pyright: ignore[reportMissingImports]
     repo_paths,
 )
 from sos_shell import write_targets  # noqa: E402  # pyright: ignore[reportMissingImports]
-from sos_shell_cmds import Target  # noqa: E402  # pyright: ignore[reportMissingImports]
+from sos_shell_cmds import Target, nameable  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 COMMIT_HASH_RE = re.compile(r"^[0-9a-f]{7,40}$")
@@ -251,7 +251,10 @@ def check_comment_ledger_edit(tool: str, inp: dict[str, Any], cwd: Path, repos: 
     raw = str(inp.get("file_path") or inp.get("notebook_path") or "").split("\0", 1)[0]
     if not raw:
         return
-    path = (Path(raw) if Path(raw).is_absolute() else cwd / raw).resolve()
+    path = Path(raw) if Path(raw).is_absolute() else cwd / raw
+    if not nameable(path):
+        return  # no file system holds it: the edit fails by itself
+    path = path.resolve()
     if not is_comment_ledger(path, repos):
         return
     current = read_text(path)
@@ -273,6 +276,8 @@ def check_file_tool(tool: str, inp: dict[str, Any], cwd: Path, repos: Repos) -> 
     if not raw:
         return
     path = Path(raw) if Path(raw).is_absolute() else cwd / raw
+    if not nameable(path):
+        return  # no file system holds it: the edit fails by itself
     path = path.resolve()
     repo = repos.of(path)
     rel = repo.rel(path) if repo else None

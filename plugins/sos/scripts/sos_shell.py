@@ -25,6 +25,7 @@ from sos_shell_cmds import (
     short_flags,
     literal_dir,
     moved,
+    nameable,
     strip_grouping,
     Target,
     targets,
@@ -560,7 +561,7 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
     Each way bash may read the comments and line continuations counts (E7).
     """
     out = [t for v in normalize(command) for t in read_targets(v, cwd, root, depth)]
-    return list(dict.fromkeys(out))
+    return [t for t in dict.fromkeys(out) if nameable(t.path)]
 
 
 def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target]:

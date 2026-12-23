@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import glob
 import itertools
+import os
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -50,6 +51,19 @@ READONLY_WORDS = frozenset(
 )
 GLOB_CHARS = frozenset("*?[")
 EXPAND_MAX = 256  # brace or glob names judged one by one
+
+
+def _limit(name: str, fallback: int) -> int:
+    """A path limit of this system (pathconf of /), or `fallback` when it cannot say."""
+    try:
+        return os.pathconf("/", name)
+    except (OSError, ValueError, AttributeError):
+        return fallback
+
+
+NAME_MAX = _limit("PC_NAME_MAX", 255)  # bytes in one path part
+PATH_MAX = _limit("PC_PATH_MAX", 4096)  # bytes in a whole path (macOS 1024, Linux 4096)
+
 BRACE_RE = re.compile(r"\{([^{}]*,[^{}]*)\}")
 PWD_PREFIXES = ("$PWD/", "${PWD}/", "$(pwd)/", "~+/")
 INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
@@ -162,6 +176,17 @@ def _resolve(path: Path) -> Path:
         return path.resolve()
     except (OSError, RuntimeError, ValueError):
         return path
+
+
+def nameable(path: Path) -> bool:
+    """False when no file system can hold `path`: a part past NAME_MAX or the whole past PATH_MAX.
+
+    Such a word is text, not a path, and a command cannot change a file by it.
+    Python before 3.14 raises "File name too long" when asked whether it exists.
+    """
+    if len(os.fsencode(path)) > PATH_MAX:
+        return False
+    return all(len(os.fsencode(p)) <= NAME_MAX for p in path.parts)
 
 
 def braces(token: str) -> list[str] | None:
