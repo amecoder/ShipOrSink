@@ -9,7 +9,8 @@ import { EMPTY_BOARD, gaugeLevel, isMine, sameTask } from './board'
 import { FIRST_GROUPS, LIST, PANE } from './first'
 import { changeLog } from './keep'
 import { notShown } from './handoff'
-import { EMPTY_LOG, allDecisions, answer, docsIn, entryFor, recordAnswer, replyFor } from './log'
+import { EMPTY_LOG, allDecisions, docsIn, entryFor, pressed, recordAnswer, replyFor } from './log'
+import type { Reply } from './log'
 import { SECTIONS } from './options'
 import type { Row } from './options'
 import { HIGHEST, LOWEST, isLimit, stepped } from './slider'
@@ -70,7 +71,8 @@ async function flip($: EngineInterface, id: string) {
 
 // Sends a button's words as the person's answer and keeps the decision here: the module's own prompt.submit hook
 // takes no words a plugin sent.
-async function sendAnswer($: EngineInterface, text: string) {
+async function sendAnswer($: EngineInterface, reply: Reply) {
+  const { text } = reply
   const { asks, context } = await read($, boardAtom)
   if (asks.length === 0) return // a second press
   await update($, boardAtom, b => ({ ...b, asks: [] }))
@@ -80,7 +82,7 @@ async function sendAnswer($: EngineInterface, text: string) {
     $.ui.toast(`답을 보내지 못했어: ${refused}`)
     return
   }
-  const decisions = answer(asks, text, await $.clock.now())
+  const decisions = pressed(asks, reply, await $.clock.now())
   if (context !== null && decisions.length > 0) await changeLog($, log => recordAnswer(log, context.task, decisions))
 }
 
@@ -216,7 +218,7 @@ export function registerView(on: On) {
             {row(<Text color={ORANGE} weight="bold">{'?'}</Text>, small('정해 줘'))}
             {about === '' ? null : <Text maxLines={4}>{about}</Text>}
             {replyFor(board.asks).map((r, i) => (
-              <Button key={`answer:${i}`} variant={r.isPick ? 'primary' : 'secondary'} label={r.isPick && board.asks[0]?.kind === 'pick' && board.asks.length === 1 ? `${r.label} · 추천` : r.label} onPress={() => sendAnswer($, r.text)} />
+              <Button key={`answer:${i}`} variant={r.isPick ? 'primary' : 'secondary'} label={r.isPick && board.asks[0]?.kind === 'pick' && board.asks.length === 1 ? `${r.label} · 추천` : r.label} onPress={() => sendAnswer($, r)} />
             ))}
           </Box>
         </Box>

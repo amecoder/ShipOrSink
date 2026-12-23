@@ -71,7 +71,7 @@ def states() -> dict[str, str] | None:
         # install, enable and disable work on the user scope, so its entry is the one shown.
         listed = sorted(json.loads(r.stdout), key=lambda p: p.get("scope") == "user")
         installed = {p["id"]: p for p in listed}
-    except (ValueError, KeyError, TypeError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"설치 목록의 모양을 읽지 못했어: {error}", file=sys.stderr)
         return None
     found = {m.name: installed.get(f"{m.plugin}@{MARKET}") for m in MODS}

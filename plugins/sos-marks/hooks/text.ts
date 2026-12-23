@@ -95,8 +95,9 @@ export function splitOpenTasks(text: string): OpenTasks | null {
   if (found === null) return null
   const { at, end } = found as { at: number; end: number }
   // Only the blank lines around the list go: those inside the body may be code.
-  const above = lines.slice(0, at).join('\n').trim()
-  const below = lines.slice(end).join('\n').trim()
+  const unpadded = (part: string[]) => part.join('\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd()
+  const above = unpadded(lines.slice(0, at))
+  const below = unpadded(lines.slice(end))
   const body = [above, below].filter(part => part !== '').join('\n\n')
   return { body, heading: (lines[at] ?? '').trim(), items: lines.slice(at + 1, end) }
 }

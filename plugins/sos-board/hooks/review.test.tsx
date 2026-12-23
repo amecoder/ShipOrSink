@@ -4,6 +4,7 @@ import { EMPTY_BOARD, afterReply, parseTasks, sameTask } from './board'
 import { notShown } from './handoff'
 import { answer, parseAsks, replyFor, useOwnWords } from './log'
 import { splitOpenTasks } from './text'
+import { LINE, PANE, finish, start, texts, world } from './world'
 
 
 const asks = (options: string[], pick: string) =>
@@ -52,3 +53,48 @@ test('taking the list off leaves blank lines inside code as written', () => {
   expect(splitOpenTasks(`${code}\n\n열린 작업 (이 세션)\n  1. 보기 (예정)\n\n\n끝`)?.body).toBe(`${code}\n\n끝`)
 })
 
+test('a recommendation against an option, or one that only looks like it, is a button of its own', () => {
+  for (const [options, pick] of [
+    [['운영 서버 배포하기', '보류'], '운영 서버 배포 안 하기'],
+    [['삭제', '두기'], '삭제하지 않기'],
+    [['배포 안 하기', '보류'], '배포'],
+    [['배포 (하지 않기)', '보류'], '배포'],
+  ] as [string[], string][]) {
+    const buttons = replyFor(asks(options, pick))
+    expect(buttons.map(b => b.label)).toEqual([pick, ...options])
+    expect(buttons.filter(b => b.text === '추천대로').map(b => b.label)).toEqual([pick])
+  }
+})
+
+test('an option named with 취소 in it is a choice, not a refusal', () => {
+  const asked = asks(['배포 취소', '배포 진행'], '배포 진행')
+  expect(answer(asked, '배포 취소로 하자', 1).map(d => d.choice)).toEqual(['배포 취소'])
+  expect(answer(asked, '배포 진행 말고 다른 거', 1)).toEqual([])
+  expect(answer(asked, '배포 진행하지 않기', 1)).toEqual([])
+})
+
+test('a pressed button is kept as the option it shows', async ($: any, on: any) => {
+  world(on)
+  await start($)
+  await finish($, `${LINE}
+
+배포할지 정해야 해.
+
+고를 수 있는 건 아래와 같아.
+- 배포 취소
+- 취소 말고 보류
+
+내 추천은 "배포 진행"이야.
+- 검증이 끝났어.`)
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'answer:2' })
+  await ui.press({ key: 'open:decisions' })
+  const all = await texts(ui)
+  expect(all).toContain('취소 말고 보류')
+  expect(all).toContain('다른 안: 배포 취소')
+  await ui.unmount()
+})
+
+test('an indented code block under the list keeps its indent', () => {
+  expect(splitOpenTasks('설명\n\n열린 작업\n  1. 확인\n\n    print(123)')?.body).toBe('설명\n\n    print(123)')
+})

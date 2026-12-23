@@ -92,28 +92,30 @@ export function isApproval(text: string): boolean {
 
 const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
 
-// The one option the words name; undefined when they name none, several or turn one down.
+// Words that turn an option around where they are added to it.
+const NEGATES = /않|못/
+const turns = (text: string) => REFUSES.test(text) || NEGATES.test(text)
+
+// The one option the words name; undefined when they name none, several or turn one down. An option may hold such a
+// word itself (배포 취소), so only the words around it are read for one.
 function named(options: string[], text: string): string | undefined {
-  if (REFUSES.test(text)) return undefined
   const said = letters(text)
   const hits = options.filter(o => letters(o) !== '' && said.includes(letters(o)))
   const widest = hits.filter(o => !hits.some(other => other !== o && letters(other).includes(letters(o))))
-  if (widest.length > 0) return widest.length === 1 ? widest[0] : undefined
+  const [hit] = widest
+  if (hit !== undefined) return widest.length === 1 && !turns(text.replace(hit, ' ')) ? hit : undefined
+  if (turns(text)) return undefined
   const alike = options.filter(o => sameTask(o, text))
   return alike.length === 1 ? alike[0] : undefined
 }
 
-// The recommendation often shortens the option it means, so the other ways are the options least like it.
-// An option is taken only where it is the one: a button that says one thing must not answer for another.
-const only = (found: string[]): string | undefined => (found.length === 1 ? found[0] : undefined)
+// A button that says one thing must never answer for another, so an option is the recommended one only by name: a
+// note in brackets at its end and a closing 하기 aside. Likeness is not enough (배포하기, 배포 안 하기).
+const byName = (text: string) => letters(text.replace(/\s*[(（][^()（）]*[)）]\s*$/, note => (turns(note) ? note : ''))).replace(/하기$/, '')
 function optionOf(options: string[], choice: string): string | undefined {
   if (options.includes(choice)) return choice
-  const said = letters(choice)
-  const shorter = options.filter(o => letters(o) !== '' && said.startsWith(letters(o)))
-  const longest = Math.max(0, ...shorter.map(o => letters(o).length))
-  if (shorter.length > 0) return only(shorter.filter(o => letters(o).length === longest))
-  const longer = options.filter(o => letters(o).startsWith(said))
-  return longer.length > 0 ? only(longer) : only(options.filter(o => sameTask(o, choice)))
+  const found = options.filter(o => byName(o) === byName(choice))
+  return found.length === 1 ? found[0] : undefined
 }
 function othersOf(options: string[], choice: string): string[] {
   const same = optionOf(options, choice)
@@ -131,6 +133,14 @@ export function replyFor(asks: Ask[]): Reply[] {
   const pick = optionOf(ask.options, ask.pick)
   const options = pick === undefined ? [ask.pick, ...ask.options] : ask.options
   return options.map(o => (o === (pick ?? ask.pick) ? { label: o, text: '추천대로', isPick: true } : { label: o, text: `「${o}」로 하자`, isPick: false }))
+}
+
+// The decision a pressed button makes: the option it shows, with no reading of its words.
+export function pressed(asks: Ask[], reply: Reply, at: number): Decision[] {
+  const [ask] = asks
+  if (ask === undefined || asks.length > 1 || ask.kind === 'plan') return answer(asks, reply.text, at)
+  const { about, options, why } = ask
+  return [{ at, about, choice: reply.label, others: othersOf(options, reply.label), why: reply.isPick ? why : [], isOwnWords: false }]
 }
 
 // Whether words that name no option are kept as the decision: the `keep_own_words` option. Off at first, because

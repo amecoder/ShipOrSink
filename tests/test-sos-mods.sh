@@ -34,6 +34,10 @@ done
 printf 'not json' > "$FAKE_LIST"
 run
 expect "an unreadable list exits 1" 1 "$rc"
+printf '[null]' > "$FAKE_LIST"
+run
+expect "a list of another shape exits 1" 1 "$rc"
+case "$out" in *Traceback*) bad "a list of another shape: $out" ;; *) ok "a list of another shape is reported" ;; esac
 
 echo "== install, on, off call only the claude CLI"
 for pair in "install:install" "on:enable" "off:disable"; do
