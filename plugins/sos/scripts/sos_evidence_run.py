@@ -9,8 +9,14 @@ from __future__ import annotations
 #
 # Output goes to scratch files, not pipes: a child that outlives the runner
 # (a web server in its own session) cannot keep the read open past the limit.
-# A file only counts as evidence when it lies inside this run's output folder
-# and starts the way a PNG screenshot or a WebM recording does.
+# A file only counts as evidence when Playwright itself captured it in this run:
+# `screenshot: "on"` saves test-finished-N.png (test-failed-N.png on failure)
+# and `video: "on"` saves video.webm (video-N.webm for later pages), straight
+# into the test's folder under the config's outputDir (<out>/results). The
+# folder is new for every run, so anything there was made during it.
+# testInfo.attach copies a file into <test folder>/attachments/ under a
+# <name>-<sha1> name, so a file the test brought along never matches.
+# The file must also start the way a PNG or a WebM does.
 
 import os
 import re
@@ -26,6 +32,12 @@ AC_RE = re.compile(r"(?<![A-Za-z0-9_-])AC-[0-9]+(?![A-Za-z0-9_])")
 PASSED = "passed"
 NOT_FAILED = frozenset({"passed", "skipped"})
 KINDS = {"screenshot": "screenshot", "video": "video"}
+# the evidence config's outputDir, under its SOS_EVIDENCE_OUT
+RESULTS_DIR = "results"
+OWN = {
+    "screenshot": ("image/png", re.compile(r"test-(?:finished|failed)-[0-9]+\.png")),
+    "video": ("video/webm", re.compile(r"video(?:-[0-9]+)?\.webm")),
+}
 MAGIC = {"screenshot": b"\x89PNG\r\n\x1a\n", "video": b"\x1a\x45\xdf\xa3"}
 KILL_GRACE = 1.0
 BROWSER_GONE = "Executable doesn't exist"
@@ -202,37 +214,54 @@ def dropped(report: dict[str, Any], picked: tuple[Scenario, ...]) -> list[str]:
     return [s.title for s in picked if s.title not in ran]
 
 
-def _evidence_file(kind: str, path: Any, out_dir: Path) -> bool:
-    """A file of this run's output folder that starts as a screenshot or video does."""
+def _own_capture(kind: str, att: dict[str, Any], real: Path, out_dir: Path) -> bool:
+    """Playwright's own capture: its type, its file name, in a test's own folder."""
+    content_type, name = OWN[kind]
+    return (
+        att.get("contentType") == content_type
+        and name.fullmatch(Path(str(att.get("path"))).name) is not None
+        and name.fullmatch(real.name) is not None
+        and real.parent.parent == (out_dir / RESULTS_DIR).resolve()
+    )
+
+
+def _evidence_file(kind: str, att: dict[str, Any], out_dir: Path) -> bool:
+    """A screenshot or recording Playwright captured in this run, with real content."""
+    path = att.get("path")
     if not isinstance(path, str):
         return False
     try:
         real = Path(path).resolve(strict=True)
-        inside = real.is_relative_to(out_dir.resolve())
+        if not _own_capture(kind, att, real, out_dir):
+            return False
         with real.open("rb") as fh:
             head = fh.read(len(MAGIC[kind]) + 1)
     except OSError:
         return False
-    return inside and head.startswith(MAGIC[kind]) and len(head) > len(MAGIC[kind])
+    return head.startswith(MAGIC[kind]) and len(head) > len(MAGIC[kind])
 
 
 def _files(test: dict[str, Any], out_dir: Path) -> list[dict[str, str]]:
     files = []
     for att in _dicts(_last_result(test).get("attachments")):
-        kind, path = KINDS.get(str(att.get("name"))), att.get("path")
-        if kind and _evidence_file(kind, path, out_dir):
-            files.append({"kind": kind, "path": str(path)})
+        kind = KINDS.get(str(att.get("name")))
+        if kind and _evidence_file(kind, att, out_dir):
+            files.append({"kind": kind, "path": str(att["path"])})
     return files
+
+
+def _wants_video(title: str, spec: dict[str, Any]) -> bool:
+    """Tagged @video, in the title or as a tag option (the report drops the `@`)."""
+    tags = spec.get("tags") if isinstance(spec.get("tags"), list) else []
+    return "@video" in title or "video" in {str(t).lstrip("@") for t in tags}
 
 
 def _gaps(title: str, spec: dict[str, Any], status: str, files: list) -> list[str]:
     """What a test leaves missing for its AC: a run, a screenshot, a recording."""
-    tags = spec.get("tags") if isinstance(spec.get("tags"), list) else []
     gaps = [] if status == PASSED else [GAP_NOT_RUN]
     if not any(f["kind"] == "screenshot" for f in files):
         gaps.append(GAP_SHOT)
-    wants_video = "@video" in title or "@video" in tags
-    if wants_video and not any(f["kind"] == "video" for f in files):
+    if _wants_video(title, spec) and not any(f["kind"] == "video" for f in files):
         gaps.append(GAP_VIDEO)
     return gaps
 

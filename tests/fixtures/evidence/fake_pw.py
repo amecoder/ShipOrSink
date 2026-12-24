@@ -18,6 +18,15 @@ from __future__ import annotations
 #   mode commit     the run makes a commit in its folder (HEAD moves)
 #   mode orphan     leaves a child that ignores SIGTERM and holds stdout, then
 #                   sleeps 30 s (pids in sleep.pids)
+#   mode attachold  no page screenshot: the test only calls
+#                   testInfo.attach('screenshot', { path: <old PNG> }), which
+#                   Playwright copies to <test folder>/attachments/<name>-<sha1>.png
+# As Playwright 1.57 does: a third tests.tsv column adds tags (`@video`); the
+# JSON report lists tags without the `@` (reporters/json.js), the project grep
+# sees title and tags; test folders sit in <SOS_EVIDENCE_OUT>/results (the
+# evidence config's outputDir), and the page screenshot is test-finished-1.png,
+# test-failed-1.png when the test failed.
+import hashlib
 import json
 import os
 import re
@@ -96,10 +105,12 @@ if not rest or rest[0] != "test":
     sys.exit("fake playwright: only test and --version")
 
 tests = []
+extra_tags = {}
 for line in read("tests.tsv").splitlines():
     if "\t" in line:
-        title, status = line.split("\t", 1)
+        title, status, *more = line.split("\t")
         tests.append((title, status.strip()))
+        extra_tags[title] = [t for t in " ".join(more).split() if t]
 grep, inv = opt("--grep", "-g"), opt("--grep-invert", "-gv")
 picked = [
     (t, s)
@@ -110,8 +121,17 @@ rep_json = opt("--reporter") == "json"
 spec_file = "evidence.spec.ts"
 
 
+def tags_of(title):
+    return re.findall(r"@\w+", title) + extra_tags.get(title, [])
+
+
 def project(title):
-    return "evidence-video" if "@video" in title else "evidence"
+    # the config's project grep /@video/ matches the title and its tags
+    return (
+        "evidence-video"
+        if "@video" in " ".join([title, *tags_of(title)])
+        else "evidence"
+    )
 
 
 def spec(n, title, status, attach, errors):
@@ -133,7 +153,7 @@ def spec(n, title, status, attach, errors):
     return {
         "title": title,
         "ok": ok or status is None,
-        "tags": re.findall(r"@\w+", title),
+        "tags": [t.lstrip("@") for t in tags_of(title)],
         "id": f"t{n}",
         "file": spec_file,
         "line": n + 3,
@@ -240,12 +260,13 @@ if mode == "commit":
 
 out = os.environ.get("SOS_EVIDENCE_OUT") or "test-results"
 os.makedirs(out, exist_ok=True)
+out_tests = os.path.join(out, "results")
 results = []
 for n, (title, status) in enumerate(picked):
     slug = (
         re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-")[:40] + f"-{project(title)}-{n}"
     )
-    d = os.path.abspath(os.path.join(out, slug))
+    d = os.path.abspath(os.path.join(out_tests, slug))
     os.makedirs(d, exist_ok=True)
     errors, attach = [], []
     if status == "skipped":
@@ -258,14 +279,28 @@ for n, (title, status) in enumerate(picked):
         )
         errors = [{"message": msg}]
         print(f"  1) {title}\n    Error: {msg}")
+    elif mode == "attachold":
+        old = os.path.join(F, "old.png")
+        with open(old, "wb") as fh:
+            fh.write(png(f"old {title}#{n}"))
+        with open(old, "rb") as fh:
+            sha1 = hashlib.sha1(fh.read()).hexdigest()
+        copied = os.path.join(d, "attachments", f"screenshot-{sha1}.png")
+        os.makedirs(os.path.dirname(copied), exist_ok=True)
+        with open(old, "rb") as src, open(copied, "wb") as dst:
+            dst.write(src.read())
+        attach.append(
+            {"name": "screenshot", "contentType": "image/png", "path": copied}
+        )
     else:
-        shot = os.path.join(d, "test-finished-1.png")
+        ended = "finished" if status == "passed" else "failed"
+        shot = os.path.join(d, f"test-{ended}-1.png")
         if mode == "foreign":
             shot = os.path.join(F, "foreign.png")
         with open(shot, "wb") as fh:
             fh.write(b"" if mode == "emptyshot" else png(f"{title}#{n}"))
         attach.append({"name": "screenshot", "contentType": "image/png", "path": shot})
-        if "@video" in title and mode != "novideo":
+        if project(title) == "evidence-video" and mode != "novideo":
             vid = os.path.join(d, "video.webm")
             with open(vid, "wb") as fh:
                 fh.write(b"\x1a\x45\xdf\xa3 fake webm " + title.encode())

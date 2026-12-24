@@ -90,7 +90,9 @@ MASK_NOTE = "가림 적용 안 됨"
 BASE_CONFIGS = tuple(
     f"playwright.config.{e}" for e in ("ts", "js", "mts", "mjs", "cts", "cjs")
 )
+# test folders count only at the repository root: src/pages/e2e/ is a route
 TEST_DIRS = frozenset({"e2e", "__tests__"})
+TEST_NAME_MARKS = (".test.", ".spec.", "_test.")
 NO_TESTS = "No tests found"
 RUNNING_NOTE = "증거를 찍는 중이거나 찍다가 멈췄어. 다시 찍어."
 # inherited reporter and runner settings could send output into the work tree
@@ -163,11 +165,15 @@ def load_settings(root: Path) -> Settings:
 
 
 def is_test_path(path: str) -> bool:
-    """A test file by its name or folder, whatever folder the E2E run reads."""
+    """A test file by its name, or by a test folder at the repository root.
+
+    The E2E folder the run reads (--e2e-dir, e2eDir) is left out: set to src/
+    it would hide every screen. A deeper folder named e2e/ may be a page route.
+    """
     p = PurePosixPath(path)
-    if ".test." in p.name or ".spec." in p.name:
+    if any(mark in p.name for mark in TEST_NAME_MARKS):
         return True
-    return bool(TEST_DIRS & set(p.parts[:-1]))
+    return len(p.parts) > 1 and p.parts[0] in TEST_DIRS
 
 
 def changed_paths(root: Path, base: str, head: str) -> list[str] | None:

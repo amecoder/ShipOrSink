@@ -550,10 +550,48 @@ r101_14_json_output_env() {  # an inherited PLAYWRIGHT_JSON_OUTPUT_FILE aims at 
   done
 }
 
+r101b_1_video_tag_option() {  # @video given as a tag option, not in the title
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}passed" "AC-02 메뉴가 열린다${TAB}passed${TAB}@video"
+  touch_tsx; ev_commit
+  echo novideo > "$FK/mode"
+  ev_run run main
+  not_pass
+  chk "details say 영상 없음" details_has "영상 없음"
+  : > "$FK/mode"
+  ev_run run main
+  chk "with the recording: PASS" status_is PASS
+  is "AC-02 keeps a video" 1 "$(rq 'sum(f["kind"] == "video" for a in r["acs"] if a["id"] == "AC-02" for f in a["files"])')"
+}
+r101b_2_attached_old_png() {  # testInfo.attach of an old PNG, copied into attachments/
+  two_pass; touch_tsx; ev_commit
+  echo attachold > "$FK/mode"
+  ev_run run main
+  not_pass
+  chk "details say 스크린샷 없음" details_has "스크린샷 없음"
+  is "no file kept" 0 "$(rq 'sum(len(a["files"]) for a in r["acs"])')"
+}
+r101b_3_nested_e2e_route() {  # a service route under src/pages/e2e/ is a screen change
+  two_pass
+  mkdir -p "$R/src/pages/e2e"
+  printf 'export default () => <p>e2e page</p>;\n' > "$R/src/pages/e2e/index.tsx"; ev_commit
+  ev_run run main
+  chk "result recorded and not N/A" status_not "N/A"
+  chk "last line is not N/A" not_na_line
+  two_pass; mkdir -p "$R/src/__tests__"
+  printf 'export const W = () => <p>w</p>;\n' > "$R/src/__tests__/Widget.tsx"; ev_commit
+  ev_run run main
+  chk "src/__tests__/ (not at the root): not N/A" status_not "N/A"
+  two_pass
+  printf 'test("x", () => {});\n' > "$R/e2e/extra.tsx"
+  printf 'export const H = () => <p>h</p>;\n' > "$R/src/login_test.tsx"; ev_commit
+  ev_run run main
+  chk "root e2e/ and _test. files only: N/A" status_is "N/A"
+}
+
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r101_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r101_|r101b_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
