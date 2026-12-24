@@ -92,7 +92,8 @@ BASE_CONFIGS = tuple(
 )
 # test folders count only at the repository root: src/pages/e2e/ is a route
 TEST_DIRS = frozenset({"e2e", "__tests__"})
-TEST_NAME_MARKS = (".test.", ".spec.", "_test.")
+# "_test." is a Go convention; in web code it names pages like ab_test.tsx
+TEST_NAME_MARKS = (".test.", ".spec.")
 NO_TESTS = "No tests found"
 RUNNING_NOTE = "증거를 찍는 중이거나 찍다가 멈췄어. 다시 찍어."
 # inherited reporter and runner settings could send output into the work tree

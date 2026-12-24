@@ -583,15 +583,22 @@ r101b_3_nested_e2e_route() {  # a service route under src/pages/e2e/ is a screen
   chk "src/__tests__/ (not at the root): not N/A" status_not "N/A"
   two_pass
   printf 'test("x", () => {});\n' > "$R/e2e/extra.tsx"
-  printf 'export const H = () => <p>h</p>;\n' > "$R/src/login_test.tsx"; ev_commit
+  printf 'export const H = () => <p>h</p>;\n' > "$R/src/login.test.tsx"; ev_commit
   ev_run run main
-  chk "root e2e/ and _test. files only: N/A" status_is "N/A"
+  chk "root e2e/ and .test. files only: N/A" status_is "N/A"
+}
+
+r101c_1_underscore_test_route() {  # src/pages/ab_test.tsx is a screen, not a test
+  two_pass; mkdir -p "$R/src/pages"
+  printf 'export default () => <p>a/b test page</p>;\n' > "$R/src/pages/ab_test.tsx"; ev_commit
+  ev_run run main
+  chk "ab_test.tsx (service page): not N/A" status_not "N/A"
 }
 
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r101_|r101b_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r101_|r101b_|r101c_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
