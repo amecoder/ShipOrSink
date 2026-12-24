@@ -12,7 +12,9 @@
  * It does not import @playwright/test: the scratch folder it runs from has no
  * node_modules. The project's own Playwright config, when there is one, is
  * loaded for webServer, baseURL and storageState; everything that decides what
- * evidence is kept is set here.
+ * evidence is kept is set here. A server already listening on the port is never
+ * reused (it may run another commit), and test.only fails the run instead of
+ * silently dropping the other scenarios.
  *
  * Environment (set by sos_evidence.py):
  *   SOS_EVIDENCE_PROJECT      folder holding the E2E package.json (required)
@@ -55,7 +57,8 @@ function webServers(server: any): any {
   if (!server) {
     return undefined;
   }
-  const fix = (s: any) => ({ ...s, cwd: fromProject(s.cwd ?? ".") });
+  // the evidence must show this commit's app, so the run always starts its own server
+  const fix = (s: any) => ({ ...s, cwd: fromProject(s.cwd ?? "."), reuseExistingServer: false });
   return Array.isArray(server) ? server.map(fix) : fix(server);
 }
 
@@ -81,6 +84,7 @@ export default {
   webServer: webServers(base.webServer),
   outputDir: path.join(out, "results"),
   reporter: [["json", { outputFile: path.join(out, "report.json") }]],
+  forbidOnly: true,
   fullyParallel: false,
   retries: 0,
   workers: 1,

@@ -2,7 +2,8 @@
 # Ship evidence step, task T1: sos_evidence.py run sorts the changed files,
 # checks the tools, runs the AC scenarios through Playwright (faked here) and
 # records the result bound to HEAD; plus the evidence-only Playwright template.
-# Usage: test-ship-evidence.sh [TC-prefix]   e.g. TC-003 runs only the AC-03 cases.
+# Usage: test-ship-evidence.sh [TC-prefix]   e.g. TC-003 runs only the AC-03 cases,
+# R101 only the PR #101 review regressions.
 # A prefix that matches no case exits 1, so an empty run never reads as a pass.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -356,10 +357,203 @@ tc_013_2() {
   is "playwright.config.ts unchanged" "$PW_CONFIG_SHA" "$got"
 }
 
+# --- PR #101 review fixes: r101_<n> is the regression test of [필수] n ---
+# The fake Playwright is tests/fixtures/evidence/fake_pw.py (switches in its header).
+# result_at <head> <base> EXPR: rq over the result of an explicit head and base
+result_at() {
+  local gd; gd="$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)"
+  python3 - "$gd/sos/results/$1/evidence@$2.json" "$3" <<'EOF'
+import json, sys
+try:
+    r = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    sys.exit(3)
+v = eval(sys.argv[2], {"r": r})
+print(json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v)
+EOF
+}
+not_pass() {  # not_pass: the run did not end in PASS, on stdout or in the result
+  chk "last line is not PASS" test -n "$LAST" -a "${LAST#EVIDENCE PASS}" = "$LAST"
+  chk "result is not PASS" status_not PASS
+}
+pids_gone() {  # pids_gone: every pid the fake wrote to sleep.pids is gone
+  local p alive=""
+  [ -f "$FK/sleep.pids" ] || return 1
+  while read -r p; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done < "$FK/sleep.pids"
+  [ -z "$alive" ]
+}
+paths_of() {  # paths_of <head> <base>: the recorded file paths, one per line
+  result_at "$1" "$2" '"\n".join(f["path"] for a in r["acs"] for f in a["files"])'
+}
+r101_01_unicode_path() {  # a screen file with a Korean name, git quoting paths
+  two_pass; git -C "$R" config core.quotePath true
+  printf 'export const Page = () => <p>로그인</p>;\n' > "$R/src/로그인.tsx"; ev_commit
+  ev_run run main
+  chk "result recorded and not N/A" status_not "N/A"
+  chk "last line is not N/A" not_na_line
+}
+r101_02_e2e_dir_src() {  # --e2e-dir pointing at src/ does not hide src/Login.tsx
+  two_pass; touch_tsx; ev_commit
+  ev_run run main --e2e-dir src
+  chk "result recorded and not N/A" status_not "N/A"
+  chk "last line is not N/A" not_na_line
+  printf '{"e2eDir": "src"}\n' > "$R/.sos-evidence.json"; ev_commit settings
+  ev_run run main
+  chk "e2eDir src in settings: not N/A" status_not "N/A"
+}
+r101_03_native_removed() {  # a SwiftUI screen rewritten as plain Foundation code
+  two_pass; swiftui; ev_commit screen
+  git -C "$R" branch screen-base
+  printf 'import Foundation\n\nstruct ContentView {}\n' > "$R/App/ContentView.swift"; ev_commit
+  ev_run run screen-base
+  is "exit 0" 0 "$RC"
+  chk "last line names the native screen" last_has "지원 안 함: 네이티브 화면"
+  is "status SKIP" SKIP "$(result_at "$(git -C "$R" rev-parse HEAD)" "$(git -C "$R" rev-parse screen-base)" 'r["status"]')"
+}
+r101_04_only_dropped() {  # test.only drops AC-02 from the run
+  two_pass; touch_tsx; ev_commit
+  echo only > "$FK/mode"
+  ev_run run main
+  not_pass
+  chk "the run is told to forbid test.only" grep -qF -- '--forbid-only' "$FK/npx.log"
+  is "exit 1" 1 "$RC"
+}
+r101_04_empty_report() {  # an empty report with exit 0
+  two_pass; touch_tsx; ev_commit
+  echo empty > "$FK/mode"
+  ev_run run main
+  not_pass
+  is "exit 1" 1 "$RC"
+  chk "output names the missing scenarios" out_has "실행 결과에 없어"
+}
+r101_05_skipped_twin() {  # AC-01 passes once and is skipped once
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}passed" "AC-01 로그인 버튼이 다시 보인다${TAB}skipped"
+  touch_tsx; ev_commit
+  ev_run run main
+  not_pass
+  chk "details say 실행 안 됨" details_has "실행 안 됨"
+}
+r101_05_video_missing() {  # @video scenario without a recording
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}passed" "AC-02 메뉴가 열린다 @video${TAB}passed"
+  touch_tsx; ev_commit
+  echo novideo > "$FK/mode"
+  ev_run run main
+  not_pass
+  chk "details say 영상 없음" details_has "영상 없음"
+}
+r101_06_foreign_file() {  # an attachment outside this run's output folder
+  two_pass; touch_tsx; ev_commit
+  echo foreign > "$FK/mode"
+  ev_run run main
+  not_pass
+  is "no file kept" 0 "$(rq 'sum(len(a["files"]) for a in r["acs"])')"
+}
+r101_06_empty_file() {  # an empty screenshot file
+  two_pass; touch_tsx; ev_commit
+  echo emptyshot > "$FK/mode"
+  ev_run run main
+  not_pass
+  is "no file kept" 0 "$(rq 'sum(len(a["files"]) for a in r["acs"])')"
+}
+r101_07_tree_changed() {  # the run changes a tracked file
+  two_pass; touch_tsx; ev_commit
+  echo mutate > "$FK/mode"
+  ev_run run main
+  is "exit 2" 2 "$RC"
+  chk "last line EVIDENCE ERROR" last_starts "EVIDENCE ERROR"
+  chk "status ERROR" status_is ERROR
+}
+r101_07_head_moved() {  # HEAD moves while the run is going
+  two_pass; touch_tsx; ev_commit
+  local h0 rc; h0="$(git -C "$R" rev-parse HEAD)"
+  echo commit > "$FK/mode"
+  ev_run run main
+  is "exit 2" 2 "$RC"
+  chk "last line EVIDENCE ERROR" last_starts "EVIDENCE ERROR"
+  is "result of the starting HEAD is ERROR" ERROR "$(result_at "$h0" "$BASE" 'r["status"]')"
+  result_at "$(git -C "$R" rev-parse HEAD)" "$BASE" 'r["status"]' >/dev/null; rc=$?
+  is "no result for the new HEAD" 3 "$rc"
+}
+r101_08_no_server_reuse() {  # the evidence config never reuses a running server
+  local t="$TEMPLATES/playwright.evidence.config.ts" d got
+  d="$(mktemp -d "${TMPDIR:-/tmp}/sos-evcfg.XXXXXX")"; EV_TMPS+=("$d")
+  cp "$t" "$d/c.ts"; printf '{"type": "module"}\n' > "$d/package.json"
+  printf 'module.exports = { webServer: [{ command: "a", port: 3000, reuseExistingServer: true }, { command: "b", url: "http://x", reuseExistingServer: true }] };\n' > "$d/playwright.config.cjs"
+  if command -v node >/dev/null 2>&1; then
+    got="$(cd "$d" && SOS_EVIDENCE_PROJECT="$d" SOS_EVIDENCE_TEST_DIR="$d" SOS_EVIDENCE_OUT="$d/o" \
+      SOS_EVIDENCE_BASE_CONFIG="$d/playwright.config.cjs" node --no-warnings -e \
+      'import(process.argv[1]).then(m => console.log(JSON.stringify([m.default.webServer.map(s => s.reuseExistingServer), m.default.forbidOnly])))' "$d/c.ts")"
+    is "servers not reused, test.only forbidden" '[[false,false],true]' "$got"
+  else
+    chk "reuseExistingServer: false set after the spread" grep -qE '\.\.\.s,.*reuseExistingServer:[[:space:]]*false' "$t"
+    chk "forbidOnly: true" grep -qE 'forbidOnly:[[:space:]]*true' "$t"
+  fi
+}
+r101_09_rerun_breaks_off() {  # a PASS, then a rerun killed before it ends
+  two_pass; touch_tsx; ev_commit
+  ev_run run main
+  chk "first run PASS" status_is PASS
+  echo sleep > "$FK/mode"
+  SOS_EVIDENCE_TIMEOUT=60 EV_LIMIT=3 ev_run run main
+  chk "rerun was cut off" test "$RC" -ge 128
+  chk "the earlier PASS does not stand" status_not PASS
+}
+r101_10_two_bases() {  # the same HEAD against two bases keeps both sets of files
+  two_pass; touch_tsx; ev_commit first
+  git -C "$R" branch rel
+  printf 'export const Login = () => <button>log in</button>;\n' > "$R/src/Login.tsx"; ev_commit second
+  ev_run run main
+  chk "main run PASS" status_is PASS
+  ev_run run rel
+  local head rel shared; head="$(git -C "$R" rev-parse HEAD)"; rel="$(git -C "$R" rev-parse rel)"
+  is "rel run PASS" PASS "$(result_at "$head" "$rel" 'r["status"]')"
+  chk "main's files still exist with their sha256" files_ok
+  shared="$(sort <(paths_of "$head" "$BASE") <(paths_of "$head" "$rel") | uniq -d)"
+  is "no file path shared by the two results" "" "$shared"
+}
+r101_11_orphan_child() {  # a child ignoring SIGTERM and holding stdout
+  two_pass; touch_tsx; ev_commit
+  echo orphan > "$FK/mode"
+  local start=$SECONDS
+  SOS_EVIDENCE_TIMEOUT=1 EV_LIMIT=15 ev_run run main
+  chk "ends within 6 seconds" test $((SECONDS - start)) -le 6
+  is "exit 1" 1 "$RC"
+  chk "status FAIL" status_is FAIL
+  sleep 1
+  chk "no process of the run left" pids_gone
+}
+r101_12_empty_e2e() {  # an E2E folder without tests, Playwright failing --list on it
+  ev_init; touch_tsx; ev_commit
+  : > "$FK/pw-strict"
+  ev_run run main
+  skip_reason "건너뜀: AC 시나리오 없음"
+}
+r101_13_version_hangs() {  # `playwright --version` does not return
+  two_pass; touch_tsx; ev_commit
+  echo sleep > "$FK/pw-version"
+  local start=$SECONDS
+  SOS_EVIDENCE_TIMEOUT=1 EV_LIMIT=15 ev_run run main
+  chk "ends within 5 seconds" test $((SECONDS - start)) -le 5
+  is "exit 1" 1 "$RC"
+  chk "status FAIL" status_is FAIL
+  chk "output sends back to sos:done" out_has "sos:done"
+}
+r101_14_json_output_env() {  # an inherited PLAYWRIGHT_JSON_OUTPUT_FILE aims at a tracked file
+  local strict
+  for strict in no yes; do
+    two_pass; touch_tsx; ev_commit
+    [ "$strict" = yes ] && : > "$FK/pw-strict"
+    PLAYWRIGHT_JSON_OUTPUT_FILE="$R/README.md" ev_run run main
+    is "README.md untouched (strict=$strict)" "# app" "$(cat "$R/README.md")"
+    is "git status after run (strict=$strict)" "" "$(git -C "$R" status --porcelain)"
+    chk "status PASS (strict=$strict)" status_is PASS
+  done
+}
+
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep '^tc_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r101_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"

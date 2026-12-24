@@ -23,7 +23,7 @@ sos:ship 7단계(증거)
        4. AC 시나리오를 고른다(제목의 AC ID, 스텔스면 required_acs) ─ 없으면 SKIP
        5. 템플릿을 임시 폴더에 복사해 Playwright 를 돌린다 ─ 실패면 FAIL(exit 1)
        6. 결과 JSON 에서 AC 별 파일을 모으고 가림 표식을 확인한다
-       7. 파일을 <sos>/results/<HEAD>/evidence/ 로 옮기고 evidence@<기준>.json 을 쓴다
+       7. 파일을 <sos>/results/<HEAD>/evidence@<기준>/ 로 옮기고 evidence@<기준>.json 을 쓴다
 sos:ship 9단계(PR)
   ├─ sos_evidence.py body <기준> --summary-file F  → 본문 파일 + --attach 인자
   ├─ gh pr create --body-file <본문 파일> --attach …        (ship 이 실행)
@@ -55,7 +55,7 @@ sos_evidence.py [--cwd DIR] gate   <base> --head SHA --pr N
 | `gate` | 관문 통과 | 막힘(이유를 한 줄씩) | 실행 오류 |
 
 - `run` 의 stdout 마지막 줄은 `EVIDENCE <상태> <한 줄 설명>` 이다. PR 표의 증거 줄 결과 칸에 이 설명을 옮긴다. 예: `EVIDENCE PASS AC 2개, 스크린샷 3, 영상 1`, `EVIDENCE SKIP 건너뜀: gh 2.45.0`, `EVIDENCE SKIP 지원 안 함: 네이티브 화면`
-- `body` 의 stdout 은 첫 줄에 본문 파일 경로, 그다음 줄부터 `--attach` 와 파일 경로를 한 줄에 하나씩 낸다. 본문 파일은 증거 파일과 같은 폴더(`<sos>/results/<HEAD>/evidence/pr-body.md`)에 써서 `./AC-01-1.png` 참조가 그 폴더 기준으로 풀린다
+- `body` 의 stdout 은 첫 줄에 본문 파일 경로, 그다음 줄부터 `--attach` 와 파일 경로를 한 줄에 하나씩 낸다. 본문 파일은 증거 파일과 같은 폴더(`<sos>/results/<HEAD>/evidence@<기준>/pr-body.md`)에 써서 `./AC-01-1.png` 참조가 그 폴더 기준으로 풀린다
 - 환경 변수: `SOS_EVIDENCE_TIMEOUT`(Playwright 한도, 기본 300초), `SOS_EVIDENCE_NPX`·`SOS_EVIDENCE_GH`(시험에서 가짜 실행 파일을 가리킬 때만. 평소에는 `PATH` 의 `npx`·`gh`)
 - `gh` 최소 버전은 `GH_MIN_ATTACH = (2, 99, 0)` 한 곳에 둔다. `sos-doctor.py` 는 같은 값을 자기 표에 두고, 테스트가 두 값이 같은지 본다
 
@@ -69,10 +69,10 @@ sos_evidence.py [--cwd DIR] gate   <base> --head SHA --pr N
   "details": ["AC 2개, 스크린샷 3, 영상 1"], "at": "…",
   "scope": ["AC-01", "AC-02"],
   "mask": 1,
-  "as_is": [{"ac": null, "path": "evidence/as-is.png", "sha256": "…"}],
+  "as_is": [{"ac": null, "path": "evidence@<기준>/as-is.png", "sha256": "…"}],
   "acs": [
     {"id": "AC-01", "title": "AC-01 로그인 버튼이 오른쪽 위에 보인다", "result": "passed",
-     "files": [{"kind": "screenshot", "path": "evidence/AC-01-1.png", "sha256": "…"}],
+     "files": [{"kind": "screenshot", "path": "evidence@<기준>/AC-01-1.png", "sha256": "…"}],
      "notes": []}
   ]
 }

@@ -9,53 +9,64 @@ from __future__ import annotations
 # run sorts the files changed since <base>, checks the tools, runs the E2E
 # tests whose title names an AC ID through Playwright, and records
 # <sos>/results/<HEAD>/evidence@<base>.json (sos_results) with the files copied
-# to <sos>/results/<HEAD>/evidence/. The last stdout line is
+# to <sos>/results/<HEAD>/evidence@<base>/. The last stdout line is
 # `EVIDENCE <STATUS> <one-line summary>`:
 #   N/A    no browser or native screen file changed
 #   SKIP   a screen changed but there is nothing to take or upload: a native
 #          screen 「지원 안 함: 네이티브 화면」, or 「건너뜀: gh <ver>|gh 없음|
 #          playwright 없음|브라우저 없음|AC 시나리오 없음」, or a mask list
 #          without the fixture's 「가림 적용」 marker 「가림 적용 안 됨」
-#   PASS   every chosen AC scenario passed and left a screenshot
-#   FAIL   a scenario failed, the app did not start, or the time limit passed
-#          (go back to sos:done)
-#   ERROR  not a repository, base not found, uncommitted changes, or a broken
-#          .sos-evidence.json
+#   PASS   every chosen AC scenario ran, passed and left a screenshot (and a
+#          recording when tagged @video)
+#   FAIL   a scenario failed or was left out of the run, the app did not
+#          start, or the time limit passed (go back to sos:done)
+#   ERROR  not a repository, base not found, uncommitted changes, a broken
+#          .sos-evidence.json, HEAD or the work tree moved during the run, or
+#          the run broke off (the result stays the ERROR written at its start)
 # Exit 0 = PASS, N/A or SKIP; 1 = FAIL; 2 = ERROR.
 #
 # Playwright is only ever called as `npx --no-install playwright` (no registry
-# fetch), with the evidence config template copied to a scratch folder.
+# fetch), with the evidence config template copied to a scratch folder and
+# inherited PLAYWRIGHT_* / PW_TEST_* settings dropped (the JSON report path is
+# set to the scratch folder). Which files are screens does not depend on the
+# E2E folder setting: test files are told by name (.test. / .spec.) or folder
+# (e2e/, __tests__/), so pointing --e2e-dir at src/ cannot hide a change.
 # During a stealth run only the ACs of merged tasks and the current task run
 # (sos_stealth_scope.required_acs); the result keeps that list as `scope`.
 # Environment: SOS_EVIDENCE_TIMEOUT (seconds for all Playwright calls, default
 # 300); SOS_EVIDENCE_NPX / SOS_EVIDENCE_GH point at other executables (tests).
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # scripts/ is put on sys.path just above, which neither Ruff nor Pyright follow
 from sos_evidence_run import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+    GAP_SHOT,
+    PASSED,
     Proc,
     Scenario,
     ac_entries,
+    browser_missing,
+    dropped,
     grep_for,
     last_line,
     report_failures,
     run_proc,
     scenarios_of,
 )
+from sos_evidence_store import discard, promote, stage_files  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_results import git, sos_root, write_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_stealth import load, running  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_stealth_scope import required_acs  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
@@ -78,6 +89,18 @@ NATIVE_NOTE = "지원 안 함: 네이티브 화면"
 MASK_NOTE = "가림 적용 안 됨"
 BASE_CONFIGS = tuple(
     f"playwright.config.{e}" for e in ("ts", "js", "mts", "mjs", "cts", "cjs")
+)
+TEST_DIRS = frozenset({"e2e", "__tests__"})
+NO_TESTS = "No tests found"
+RUNNING_NOTE = "증거를 찍는 중이거나 찍다가 멈췄어. 다시 찍어."
+# inherited reporter and runner settings could send output into the work tree
+PW_ENV_PREFIXES = ("PLAYWRIGHT_", "PW_TEST_")
+PW_ENV_KEEP = frozenset(
+    {
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "PLAYWRIGHT_DOWNLOAD_HOST",
+        "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD",
+    }
 )
 EXIT = {"PASS": 0, "N/A": 0, "SKIP": 0, "FAIL": 1, "ERROR": 2}
 
@@ -139,39 +162,50 @@ def load_settings(root: Path) -> Settings:
     return Settings(e2e_dir=e2e.strip().strip("/"), mask=tuple(mask))
 
 
-def is_test_path(path: str, e2e_dir: str) -> bool:
-    name = Path(path).name
-    if ".test." in name or ".spec." in name or "__tests__" in Path(path).parts:
+def is_test_path(path: str) -> bool:
+    """A test file by its name or folder, whatever folder the E2E run reads."""
+    p = PurePosixPath(path)
+    if ".test." in p.name or ".spec." in p.name:
         return True
-    return path == e2e_dir or path.startswith(e2e_dir + "/")
+    return bool(TEST_DIRS & set(p.parts[:-1]))
 
 
-def file_text(root: Path, revs: tuple[str, ...], path: str) -> str:
-    """The file at the first revision that has it (HEAD, then the merge base)."""
-    for rev in revs:
-        text = git(root, "show", f"{rev}:{path}")
-        if text is not None:
-            return text
-    return ""
+def changed_paths(root: Path, base: str, head: str) -> list[str] | None:
+    """Paths changed in base...head, as they are (NUL-separated, never quoted)."""
+    try:
+        proc = subprocess.run(
+            ("git", "-C", str(root), "-c", "core.quotePath=false", "diff")
+            + ("--no-renames", "--name-only", "-z", f"{base}...{head}"),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [n for n in proc.stdout.split("\0") if n]
 
 
-def classify(root: Path, base: str, settings: Settings) -> tuple[bool, bool] | None:
+def native_screen(root: Path, revs: tuple[str, ...], path: str) -> bool:
+    """A native screen file at any of revs: one side is enough (added or removed)."""
+    pattern = NATIVE[PurePosixPath(path).suffix.lower()]
+    return any(pattern.search(git(root, "show", f"{rev}:{path}") or "") for rev in revs)
+
+
+def classify(root: Path, base: str, head: str) -> tuple[bool, bool] | None:
     """(browser screen changed, native screen changed), or None when git fails."""
-    names = git(root, "diff", "--no-renames", "--name-only", f"{base}...HEAD")
-    merge_base = git(root, "merge-base", base, "HEAD")
+    names = changed_paths(root, base, head)
+    merge_base = git(root, "merge-base", base, head)
     if names is None or merge_base is None:
         return None
     browser = native = False
-    for path in names.splitlines():
-        ext = Path(path).suffix.lower()
-        if not path or is_test_path(path, settings.e2e_dir):
+    for path in names:
+        ext = PurePosixPath(path).suffix.lower()
+        if is_test_path(path):
             continue
         if ext in BROWSER_EXT:
             browser = True
         elif ext in NATIVE and not native:
-            native = bool(
-                NATIVE[ext].search(file_text(root, ("HEAD", merge_base), path))
-            )
+            native = native_screen(root, (head, merge_base), path)
     return browser, native
 
 
@@ -204,6 +238,21 @@ class Plan:
     deadline: float
 
 
+@dataclass(frozen=True)
+class Run:
+    """One Playwright session: plan, scratch folder, config copy, clock."""
+
+    plan: Plan
+    tmp: Path
+    cfg: Path
+    clock: Callable[[], float]
+    budget: float
+
+    @property
+    def out(self) -> Path:
+        return self.tmp / "out"
+
+
 def project_dir(root: Path, test_dir: Path) -> Path:
     """The nearest folder at or above the E2E folder holding a package.json."""
     for d in (test_dir, *test_dir.parents):
@@ -214,17 +263,28 @@ def project_dir(root: Path, test_dir: Path) -> Path:
     return root
 
 
-def make_plan(root: Path, settings: Settings, out: Path, budget: float) -> Plan | None:
+def clean_env(environ: dict[str, str]) -> dict[str, str]:
+    """The environment without inherited Playwright reporter or runner settings."""
+    return {
+        k: v
+        for k, v in environ.items()
+        if k in PW_ENV_KEEP or not k.startswith(PW_ENV_PREFIXES)
+    }
+
+
+def make_plan(
+    root: Path, settings: Settings, tmp: Path, deadline: float
+) -> Plan | None:
     npx = executable("SOS_EVIDENCE_NPX", "npx")
     if npx is None:
         return None
     test_dir = root / settings.e2e_dir
     project = project_dir(root, test_dir)
     env = {
-        **os.environ,
+        **clean_env(dict(os.environ)),
         "SOS_EVIDENCE_PROJECT": str(project),
         "SOS_EVIDENCE_TEST_DIR": str(test_dir),
-        "SOS_EVIDENCE_OUT": str(out),
+        "SOS_EVIDENCE_OUT": str(tmp / "out"),
     }
     base_cfg = next(
         (project / n for n in BASE_CONFIGS if (project / n).is_file()), None
@@ -233,13 +293,17 @@ def make_plan(root: Path, settings: Settings, out: Path, budget: float) -> Plan 
         env["SOS_EVIDENCE_BASE_CONFIG"] = str(base_cfg)
     if settings.mask:
         env["SOS_EVIDENCE_MASK"] = json.dumps(list(settings.mask))
-    return Plan(npx, project, test_dir, env, budget)
+    return Plan(npx, project, test_dir, env, deadline)
 
 
-def pw(plan: Plan, args: list[str], clock: Callable[[], float]) -> Proc:
-    left = max(plan.deadline - clock(), 0.1)
+def pw(plan: Plan, args: list[str], clock: Callable[[], float], report: Path) -> Proc:
+    """npx --no-install playwright <args>, its JSON report bound to `report`."""
+    env = {**plan.env, "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report)}
     return run_proc(
-        [plan.npx, "--no-install", "playwright", *args], plan.project, plan.env, left
+        [plan.npx, "--no-install", "playwright", *args],
+        plan.project,
+        env,
+        plan.deadline - clock(),
     )
 
 
@@ -271,41 +335,28 @@ def chosen_scenarios(
     return tuple(keep)
 
 
-def copy_files(ctx: Ctx, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Copy each AC's files to results/<HEAD>/evidence/ and record path + sha256."""
-    dest = ctx.store / "results" / ctx.head / "evidence"
-    shutil.rmtree(dest, ignore_errors=True)
-    dest.mkdir(parents=True, exist_ok=True)
-    stored = []
-    for e in entries:
-        files = []
-        for n, f in enumerate(e["files"], start=1):
-            src = Path(f["path"])
-            target = dest / f"{e['id']}-{n}{src.suffix}"
-            shutil.copyfile(src, target)
-            digest = hashlib.sha256(target.read_bytes()).hexdigest()
-            files.append(
-                {"kind": f["kind"], "path": f"evidence/{target.name}", "sha256": digest}
-            )
-        stored.append({**e, "files": files})
-    return stored
-
-
 def counts(entries: list[dict[str, Any]]) -> str:
     shots = sum(1 for e in entries for f in e["files"] if f["kind"] == "screenshot")
     videos = sum(1 for e in entries for f in e["files"] if f["kind"] == "video")
     return f"AC {len(entries)}개, 스크린샷 {shots}, 영상 {videos}"
 
 
+def timed_out(budget: float) -> Outcome:
+    return Outcome(
+        "FAIL", f"시간 한도 {budget:g}초를 넘겼어. sos:done 으로 돌아가 고쳐."
+    )
+
+
 def judge_run(
-    proc: Proc, report: dict[str, Any] | None, timeout: float
+    proc: Proc,
+    report: dict[str, Any] | None,
+    budget: float,
+    picked: tuple[Scenario, ...],
 ) -> Outcome | None:
     """FAIL or SKIP from a finished Playwright run, or None when it passed."""
     if proc.timed_out:
-        return Outcome(
-            "FAIL", f"시간 한도 {timeout:g}초를 넘겼어. sos:done 으로 돌아가 고쳐."
-        )
-    if "Executable doesn't exist" in proc.out:
+        return timed_out(budget)
+    if (report is None or proc.rc != 0) and browser_missing(report, proc.out):
         return Outcome(
             "SKIP",
             "건너뜀: 브라우저 없음",
@@ -320,6 +371,13 @@ def judge_run(
     if failed or proc.rc != 0:
         shown = "; ".join(failed[:5]) or last_line(proc.out) or f"exit {proc.rc}"
         return Outcome("FAIL", f"E2E 실패: {shown} — sos:done 으로 돌아가 고쳐.")
+    missing = dropped(report, picked)
+    if missing:
+        shown = "; ".join(missing[:5])
+        return Outcome(
+            "FAIL",
+            f"고른 시나리오가 실행 결과에 없어: {shown} — test.only 나 조건을 보고 sos:done 으로 돌아가 고쳐.",
+        )
     return None
 
 
@@ -331,82 +389,128 @@ def read_report(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def list_scenarios(
-    plan: Plan, cfg: Path, clock: Callable[[], float]
-) -> Outcome | list[Scenario]:
-    proc = pw(plan, ["test", "--config", str(cfg), "--list", "--reporter=json"], clock)
+def listed_report(proc: Proc, file: Path) -> dict[str, Any] | None:
+    """The --list report: the JSON output file when written, else stdout."""
+    if file.is_file():
+        return read_report(file)
+    text = proc.stdout
     try:
-        text = proc.stdout
-        listed = json.loads(text[text.find("{") :]) if "{" in text else None
+        data = json.loads(text[text.find("{") :]) if "{" in text else None
     except ValueError:
-        listed = None
-    if proc.timed_out or proc.rc != 0 or not isinstance(listed, dict):
-        why = (
-            "시간 한도를 넘겼어"
-            if proc.timed_out
-            else last_line(proc.out) or f"exit {proc.rc}"
-        )
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def list_scenarios(run: Run) -> Outcome | list[Scenario]:
+    args = ["test", "--config", str(run.cfg), "--list", "--reporter=json"]
+    proc = pw(
+        run.plan, [*args, "--pass-with-no-tests"], run.clock, run.tmp / "list.json"
+    )
+    if proc.timed_out:
+        return timed_out(run.budget)
+    if proc.rc != 0 and NO_TESTS in proc.out:
+        return []
+    listed = listed_report(proc, run.tmp / "list.json")
+    if proc.rc != 0 or listed is None:
+        why = last_line(proc.out) or f"exit {proc.rc}"
         return Outcome(
             "FAIL", f"E2E 목록을 읽지 못했어: {why} — sos:done 으로 돌아가 고쳐."
         )
     return scenarios_of(listed)
 
 
+def prepare(ctx: Ctx, settings: Settings, tmp: Path) -> Outcome | Run:
+    """Steps 3-4: gh and Playwright present, the E2E folder there, config copied."""
+    problem = gh_problem()
+    clock = time.monotonic
+    budget = timeout_budget()
+    plan = make_plan(ctx.root, settings, tmp, clock() + budget)
+    if problem is not None:
+        return Outcome("SKIP", problem)
+    if plan is None:
+        return Outcome("SKIP", "건너뜀: playwright 없음")
+    version = pw(plan, ["--version"], clock, tmp / "version.json")
+    if version.timed_out:
+        return timed_out(budget)
+    if version.rc != 0:
+        return Outcome("SKIP", "건너뜀: playwright 없음")
+    if not plan.test_dir.is_dir():
+        return Outcome(
+            "SKIP",
+            "건너뜀: AC 시나리오 없음",
+            (f"E2E 폴더 {settings.e2e_dir} 가 없어.",),
+        )
+    cfg = tmp / TEMPLATE.name
+    shutil.copyfile(TEMPLATE, cfg)
+    return Run(plan, tmp, cfg, clock, budget)
+
+
 def take(ctx: Ctx, settings: Settings, scope: set[str] | None) -> Outcome:
     """Steps 3-7 for a browser screen change: tools, scenarios, run, collect."""
-    problem = gh_problem()
     tmp = Path(tempfile.mkdtemp(prefix="sos-evidence."))
     try:
-        clock = time.monotonic
-        budget = timeout_budget()
-        plan = make_plan(ctx.root, settings, tmp / "out", clock() + budget)
-        if problem is not None:
-            return Outcome("SKIP", problem)
-        if plan is None or pw(plan, ["--version"], clock).rc != 0:
-            return Outcome("SKIP", "건너뜀: playwright 없음")
-        if not plan.test_dir.is_dir():
-            return Outcome(
-                "SKIP",
-                "건너뜀: AC 시나리오 없음",
-                (f"E2E 폴더 {settings.e2e_dir} 가 없어.",),
-            )
-        cfg = tmp / TEMPLATE.name
-        shutil.copyfile(TEMPLATE, cfg)
-        listed = list_scenarios(plan, cfg, clock)
+        run = prepare(ctx, settings, tmp)
+        if isinstance(run, Outcome):
+            return run
+        listed = list_scenarios(run)
         if isinstance(listed, Outcome):
             return listed
         picked = chosen_scenarios(listed, scope)
         if not picked:
             return Outcome("SKIP", "건너뜀: AC 시나리오 없음")
         ids = sorted({a for s in picked for a in s.acs})
-        proc = pw(plan, ["test", "--config", str(cfg), "--grep", grep_for(ids)], clock)
-        report = read_report(tmp / "out" / "report.json")
-        entries = ac_entries(report or {}, scope, bool(settings.mask), MASK_NOTE)
-        bad = judge_run(proc, report, budget)
+        args = [
+            "test",
+            "--config",
+            str(run.cfg),
+            "--forbid-only",
+            "--grep",
+            grep_for(ids),
+        ]
+        proc = pw(run.plan, args, run.clock, run.out / "report.json")
+        report = read_report(run.out / "report.json")
+        entries = ac_entries(
+            report or {}, scope, bool(settings.mask), MASK_NOTE, run.out
+        )
+        bad = judge_run(proc, report, run.budget, picked)
         if bad is not None:
             # results without files: a failed run leaves nothing to show in a PR
-            return Outcome(
-                bad.status,
-                bad.summary,
-                bad.details,
-                {"acs": [{**e, "files": []} for e in entries]},
-            )
+            files_cut = [{**e, "files": []} for e in entries]
+            return Outcome(bad.status, bad.summary, bad.details, {"acs": files_cut})
         return collected(ctx, entries)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def moved(ctx: Ctx) -> str | None:
+    """Why HEAD or the work tree is no longer what the run started from, or None."""
+    head = git(ctx.root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    if head != ctx.head:
+        return f"찍는 동안 HEAD 가 바뀌었어({ctx.head[:12]} → {(head or '?')[:12]}). 다시 찍어."
+    dirty = git(ctx.root, "status", "--porcelain")
+    if dirty is None or dirty:
+        return "찍는 동안 작업 트리가 바뀌었어. 바뀐 것을 되돌리고 다시 찍어."
+    return None
+
+
 def collected(ctx: Ctx, entries: list[dict[str, Any]]) -> Outcome:
-    stored = copy_files(ctx, entries)
+    staged, stored = stage_files(ctx.store / "results" / ctx.head, ctx.base, entries)
+    changed = moved(ctx)
+    if changed is not None:
+        discard(staged)
+        return Outcome("ERROR", changed)
+    promote(staged, ctx.base)
     missing = [
         e["id"]
         for e in stored
-        if not any(f["kind"] == "screenshot" for f in e["files"])
+        if e["result"] != PASSED
+        or e["gaps"]
+        or not any(f["kind"] == "screenshot" for f in e["files"])
     ]
-    notes = sorted({n for e in stored for n in e["notes"]})
+    notes = sorted({n for e in stored for n in (*e["notes"], *e["gaps"])})
     summary = counts(stored)
     if missing:
-        why = "; ".join(notes) or "스크린샷 없음"
+        why = "; ".join(notes) or GAP_SHOT
         return Outcome(
             "SKIP",
             f"{why} ({', '.join(missing)}) · {summary}",
@@ -417,7 +521,7 @@ def collected(ctx: Ctx, entries: list[dict[str, Any]]) -> Outcome:
 
 
 def evidence(ctx: Ctx, settings: Settings) -> Outcome:
-    kinds = classify(ctx.root, ctx.base, settings)
+    kinds = classify(ctx.root, ctx.base, ctx.head)
     if kinds is None:
         return Outcome("ERROR", "바뀐 파일을 읽지 못했어.")
     browser, native = kinds
@@ -452,6 +556,16 @@ def finish(ctx: Ctx | None, out: Outcome) -> int:
     return EXIT[out.status]
 
 
+def guarded(ctx: Ctx, settings: Settings) -> Outcome:
+    """evidence(), with file errors and a moved HEAD or tree recorded as ERROR."""
+    try:
+        out = evidence(ctx, settings)
+    except OSError as e:
+        return Outcome("ERROR", f"증거 파일을 다루지 못했어: {e}")
+    changed = moved(ctx) if out.status != "ERROR" else None
+    return out if changed is None else Outcome("ERROR", changed)
+
+
 def cmd_run(cwd: Path, base_ref: str, e2e_dir: str | None) -> int:
     root_s = git(cwd, "rev-parse", "--show-toplevel")
     store = sos_root(cwd)
@@ -463,6 +577,8 @@ def cmd_run(cwd: Path, base_ref: str, e2e_dir: str | None) -> int:
         return finish(None, Outcome("ERROR", f"기준 커밋 {base_ref} 를 찾지 못했어."))
     root = Path(root_s)
     ctx = Ctx(root, store, head, base)
+    # an earlier PASS of this HEAD and base must not outlive a run that breaks off
+    write_result(store, CHECK, head, base, "ERROR", [RUNNING_NOTE])
     dirty = git(root, "status", "--porcelain")
     if dirty is None:
         return finish(ctx, Outcome("ERROR", "git status 가 실패했어."))
@@ -476,7 +592,7 @@ def cmd_run(cwd: Path, base_ref: str, e2e_dir: str | None) -> int:
         return finish(ctx, Outcome("ERROR", str(e)))
     if e2e_dir:
         settings = Settings(e2e_dir=e2e_dir.strip().strip("/"), mask=settings.mask)
-    out = evidence(ctx, settings)
+    out = guarded(ctx, settings)
     for line in out.details:
         if line != out.summary:
             print(f"  {line}")
