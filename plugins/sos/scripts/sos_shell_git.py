@@ -11,11 +11,12 @@ from __future__ import annotations
 # a commit diff shows (merge, pull, rebase, stash, ...) stay open: the ship
 # stage's test-diff-check reads them.
 
-import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+
+from sos_fs import cand_exists
 
 from sos_shell_cmds import (
     GIT_VALUE_OPTS,
@@ -59,7 +60,7 @@ def git_sub_index(args: Sequence[str]) -> int | None:
 def repo_top(path: Path) -> Path:
     """The nearest directory at or above `path` holding `.git`, else `path`."""
     for d in (path, *path.parents):
-        if os.path.exists(d / ".git"):
+        if cand_exists(d / ".git"):
             return d
     return path
 

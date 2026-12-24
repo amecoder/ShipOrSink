@@ -26,7 +26,6 @@ from __future__ import annotations
 #   a commit hash.
 # Unparseable input passes (nothing to judge).
 
-import os
 import fnmatch
 import json
 import re
@@ -51,6 +50,7 @@ from sos_ledger import (  # noqa: E402  # pyright: ignore[reportMissingImports]
     open_approved_files,
     repo_paths,
 )
+from sos_fs import cand_exists, cand_isdir, fitting_prefix, relative, state_isfile  # noqa: E402  # pyright: ignore[reportMissingImports]  # scripts dir is added to sys.path above
 from sos_shell import write_targets  # noqa: E402  # pyright: ignore[reportMissingImports]
 from sos_shell_cmds import Target  # noqa: E402  # pyright: ignore[reportMissingImports]
 
@@ -99,10 +99,8 @@ class Repo:
 
     def rel(self, path: Path) -> str | None:
         """Repo-relative POSIX path ("." for the root), or None when outside."""
-        try:
-            return path.relative_to(self.root).as_posix()
-        except ValueError:
-            return None
+        r = relative(path, self.root)
+        return None if r is None else r.as_posix()
 
     def locked(self, rel: str) -> bool:
         """True when `rel` is a locked file or a locked directory itself."""
@@ -151,7 +149,7 @@ class Repos:
 
     def _top(self, d: Path) -> Path | None:
         if d not in self._tops:
-            if os.path.exists(d / ".git"):
+            if cand_exists(d / ".git"):
                 self._tops[d] = d
             else:
                 self._tops[d] = None if d.parent == d else self._top(d.parent)
@@ -159,16 +157,16 @@ class Repos:
 
     def root_of(self, path: Path) -> Path | None:
         """The work tree root that `path` lies in, locked or not."""
-        d = path
-        while not os.path.isdir(d) and d.parent != d:
+        d = fitting_prefix(path)
+        while not cand_isdir(d) and d.parent != d:
             d = d.parent
         top = self._top(d)
         return top.resolve() if top else None
 
     def of(self, path: Path) -> Repo | None:
         """The locked repo that `path` lies in, or None (no repo or no lock)."""
-        d = path
-        while not os.path.isdir(d) and d.parent != d:
+        d = fitting_prefix(path)
+        while not cand_isdir(d) and d.parent != d:
             d = d.parent
         top = self._top(d)
         if top is None:
@@ -241,14 +239,16 @@ def comment_ledger_below(t: Target, repos: Repos) -> Path | None:
     if top is None:
         return None
     ledger = top / COMMENT_LEDGER_REL
-    if not os.path.isfile(ledger) or not ledger.is_relative_to(t.path):
+    if not state_isfile(ledger) or not ledger.is_relative_to(t.path):
         return None
     if t.glob and not fnmatch.fnmatch(str(ledger), t.glob):
         return None
     return ledger
 
 
-def check_comment_ledger_edit(tool: str, inp: dict[str, Any], cwd: Path, repos: Repos) -> None:
+def check_comment_ledger_edit(
+    tool: str, inp: dict[str, Any], cwd: Path, repos: Repos
+) -> None:
     raw = str(inp.get("file_path") or inp.get("notebook_path") or "").split("\0", 1)[0]
     if not raw:
         return
@@ -257,7 +257,9 @@ def check_comment_ledger_edit(tool: str, inp: dict[str, Any], cwd: Path, repos: 
         return
     current = read_text(path)
     after = new_content(tool, inp, current)
-    if approved_row_keys(after, COMMENT_HEADERS) - approved_row_keys(current, COMMENT_HEADERS):
+    if approved_row_keys(after, COMMENT_HEADERS) - approved_row_keys(
+        current, COMMENT_HEADERS
+    ):
         block(
             "COMMENT-LEDGER.md 의 approved_by·approved_at 칸은 사람이 채운다. "
             "승인 칸을 비운 채로 줄을 추가하고 사람에게 승인을 요청해."
@@ -295,7 +297,9 @@ def check_shell_target(t: Target, repos: Repos, home: Repo | None) -> None:
     if t.source:
         return  # a file the command only reads (sos_shell flags it when also written)
     if is_comment_ledger(t.path, repos):
-        deny("COMMENT-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해.")
+        deny(
+            "COMMENT-LEDGER.md 는 셸 명령으로 고치지 않는다. Edit 도구로 승인 칸을 비운 채 줄을 추가해."
+        )
     covered = comment_ledger_below(t, repos)
     if covered:
         deny(

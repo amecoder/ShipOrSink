@@ -10,10 +10,11 @@ from __future__ import annotations
 # by sos_shell_writers. Interpreter code (python -c, node -e, perl -e, ruby
 # -e, or a here-doc fed to them) counts every path-like fragment as a target.
 
-import os
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
+
+from sos_fs import cand_isdir
 
 from sos_shell_cmds import (
     BRACE_RE,
@@ -112,7 +113,7 @@ def copy_targets(c: Call) -> list[Target]:
             return []
         srcs, dests = ops[:-1], ops[-1:]
         if not (
-            dests[0].endswith("/") or any(os.path.isdir(b / dests[0]) for b in c.bases)
+            dests[0].endswith("/") or any(cand_isdir(b / dests[0]) for b in c.bases)
         ):
             return []  # the destination is a file: already a target
     merge = "T" in short_flags(c.args) or "--no-target-directory" in c.args
