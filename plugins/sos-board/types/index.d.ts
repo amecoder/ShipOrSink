@@ -24,7 +24,7 @@ export type Options = {
 }
 
 // What was decided and how each task went, per repository (hooks/log.ts). Times are milliseconds since the epoch.
-export type Ask = { kind: 'pick' | 'plan'; about: string; options: string[]; pick: string; why: string[] }
+export type Ask = { kind: 'pick' | 'plan' | 'question'; about: string; options: string[]; pick: string; why: string[] }
 export type Decision = { at: number; about: string; choice: string; others: string[]; why: string[]; isOwnWords: boolean }
 export type Entry = { name: string; startedAt: number; past: { at: number; now: string }[]; docs: string[]; decisions: Decision[] }
 export type Log = { entries: Entry[]; origins: { text: string; from: string }[] } // entries: the latest first

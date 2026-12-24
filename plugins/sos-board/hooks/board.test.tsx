@@ -338,6 +338,47 @@ test('the dot moves only while a turn runs', async ($: any, on: any) => {
   expect(await moving('desktop')).toBe(false)
 })
 
+test('the three states differ in color and shape: running blue dot, asking orange ?, resting gray dot', async ($: any, on: any) => {
+  world(on)
+  await start($)
+  const pane = async (surface = 'desktop') => $.ui.mount({ ...PANE, surface })
+  const pulses = async (ui: any) => (await ui.findAll({ type: 'Client' })).filter((c: any) => String(c.key).startsWith('pulse'))
+  // Resting: a gray dot that stays still and uses no moving module.
+  await finish($, reply([ASK]))
+  let ui = await pane()
+  expect(await pulses(ui)).toHaveLength(0)
+  const rest = (await ui.findAll({ type: 'Text' })).filter((t: any) => t.text === '●')
+  expect(rest.length).toBeGreaterThan(0)
+  for (const t of rest) expect(t.props.color).toBe('#8b949e')
+  await ui.unmount()
+  // Asking: both marks, in the card on top and in the "정해 줘" card, are an orange ? that blinks.
+  await finish($, BLOCK)
+  ui = await pane()
+  const asking = await pulses(ui)
+  expect(asking).toHaveLength(2)
+  for (const c of asking) expect(c.props.props).toEqual({ color: '#e8710a', mark: '?', isTerminal: false })
+  await ui.unmount()
+  // Running: the blue dot blinks.
+  await $.turn.start({ text: '응', turnId: 't2' })
+  ui = await pane()
+  const running = await pulses(ui)
+  expect(running).toHaveLength(1)
+  expect(running[0].props.props).toEqual({ color: '#3b82f6', mark: '●', isTerminal: false })
+  await ui.unmount()
+})
+
+test('a reply ending in a question asks with no buttons', async ($: any, on: any) => {
+  world(on)
+  await start($)
+  await finish($, reply([ASK]).replace('본문이야.', '두 가지 길이 있어.\n\n어느 쪽으로 갈까?'))
+  const ui = await $.ui.mount(PANE)
+  const all = await texts(ui)
+  expect(all).toContain('정해 줘')
+  expect(all).toContain('어느 쪽으로 갈까?')
+  expect(await ui.find({ type: 'Button', key: 'answer:0' })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('three of mine show at first, the rest on a press', async ($: any, on: any) => {
   world(on)
   await start($)
