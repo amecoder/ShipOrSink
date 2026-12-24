@@ -1,0 +1,106 @@
+<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>to-be — 작업 현황 패널</title><style>
+body{font:13px/1.5 system-ui,sans-serif;margin:24px;background:#f3f4f6;color:#1f2328}
+h1{font-size:16px} h2{font-size:13px;color:#57606a;margin:0 0 8px}
+.row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin-bottom:28px}
+.pane{width:380px;background:#fff;border:1px solid #d0d7de;border-radius:10px;padding:14px;box-sizing:border-box}
+.pane.dark{background:#1f2023;color:#e6edf3;border-color:#30363d}
+.g{margin:14px 0 6px;font-weight:600;display:flex;justify-content:space-between;position:relative}
+.g small{font-weight:400;color:#8b949e;margin-left:8px} .dim{color:#8b949e;font-size:12px}
+.t{display:flex;gap:8px;margin:5px 0} .t b{width:10px;flex:none;text-align:center} .t span{flex:1} .t i{font-style:normal;color:#8b949e}
+.card{display:flex;gap:8px;margin:10px 0} .bar{width:4px;border-radius:2px;flex:none} .card>div{flex:1}
+.btn{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:3px 10px;margin:4px 6px 0 0;font-size:12px}
+.btn.p{background:#3b82f6;border-color:#3b82f6;color:#fff}
+.gauge{height:4px;background:#d0d7de;border-radius:2px;margin:4px 0 10px}.gauge i{display:block;height:4px;width:23%;background:#8b949e;border-radius:2px}
+hr{border:0;border-top:1px solid #d0d7de;margin:12px 0}
+.tip{position:absolute;top:22px;left:0;right:0;background:#f6f8fa;border:1px solid #d0d7de;border-radius:8px;padding:8px;font-weight:400;font-size:12px;color:#1f2328;box-shadow:0 2px 6px #0002;z-index:2}
+.dark .tip{background:#2d333b;color:#e6edf3;border-color:#444c56}
+.hov .tip{display:none}.hov:hover .tip{display:block}
+.sec{font-weight:600;margin:12px 0 2px}
+.note{font-size:12px;color:#57606a;max-width:380px}
+pre{font:12px/1.45 ui-monospace,monospace;margin:0;white-space:pre}
+</style>
+<h1>to-be — 작업 현황 패널 (작업 지도·열린 작업 열쇠말)</h1>
+<p class="note" style="max-width:none">목업이다. 실제 코드가 아니다. 굵은 제목에 마우스를 올리면 툴팁이 뜬다(「이 대화에서 내가 할 일」 은 펼친 모습을 하나 더 그렸다).</p>
+<div class="row">
+<div><h2>[1] 첫 화면 (데스크톱) — 이 대화의 일만</h2><div class="pane"><div class="dim">컨텍스트 23%</div><div class="gauge"><i></i></div>
+<div class="hov" style="position:relative"><div class="card"><div class="bar" style="background:#e8710a"></div><div><div class="t"><b style="color:#e8710a">?</b><span class="dim">정해 줘</span></div>메인 모델을 5.6으로 올릴지 정해야 해.<br><span class="btn p">올린다 · 추천</span><span class="btn">그대로 둔다</span></div></div><div class="tip" style="top:26px">지금 답을 기다리는 일이야. 버튼을 누르거나 대화에 답을 쓰면 이어서 진행해.</div></div>
+<div class="g hov"><span>이 대화에서 내가 할 일<small>2</small></span><span class="dim">▾</span><div class="tip">이 대화에서 나온 일 가운데 내가 정하거나 직접 해야 하는 일이야. 누르면 자세히 보고 진행이나 완료를 시킬 수 있어.</div></div><div class="t"><b style="color:#e8710a">?</b><span>메인 모델을 Opus 5.6으로 올릴지 정하기</span><i>›</i></div><div class="t"><b style="color:#e8710a">!</b><span>맥에서 pull 하고 설정 다시 읽기</span><i>›</i></div>
+<div class="g hov"><span>지금</span><span class="dim">▾</span><div class="tip">Claude 가 지금 하고 있는 일이야. 참고로 보면 돼.</div></div><div class="card"><div class="bar" style="background:#3b82f6"></div><div><b style="font-size:15px">패널 확장</b><div class="t"><b style="color:#e8710a">?</b><span>답을 기다리는 중</span></div><div class="dim">다음: 사용자 승인</div></div></div>
+<div class="g "><span>예정<small>2</small></span><span class="dim">▸</span></div><div class="g "><span>완료<small>1</small></span><span class="dim">▸</span></div><hr><div class="t"><span>결정 모아 보기</span><i>›</i></div><div class="t"><span>설정</span><i>›</i></div>
+<div class="hov" style="position:relative"><div class="t"><span>작업 지도 · 지난 대화 2개</span><i>›</i></div><div class="tip" style="top:auto;bottom:24px">지난 대화들이 남긴 일과 일 사이의 연결이야. 참고로 보면 되고, 이어 갈 일은 눌러서 이 대화로 보낼 수 있어.</div></div></div></div>
+<div><h2>[1] 툴팁이 뜬 모습 (아래 줄을 밀지 않는다)</h2><div class="pane"><div class="dim">컨텍스트 23%</div><div class="gauge"><i></i></div><div class="card"><div class="bar" style="background:#e8710a"></div><div><div class="t"><b style="color:#e8710a">?</b><span class="dim">정해 줘</span></div>메인 모델을 5.6으로 올릴지 정해야 해.<br><span class="btn p">올린다 · 추천</span><span class="btn">그대로 둔다</span></div></div>
+<div class="g "><span>이 대화에서 내가 할 일<small>2</small></span><span class="dim">▾</span><div class="tip">이 대화에서 나온 일 가운데 내가 정하거나 직접 해야 하는 일이야. 누르면 자세히 보고 진행이나 완료를 시킬 수 있어.</div></div><div class="t"><b style="color:#e8710a">?</b><span>메인 모델을 Opus 5.6으로 올릴지 정하기</span><i>›</i></div><div class="t"><b style="color:#e8710a">!</b><span>맥에서 pull 하고 설정 다시 읽기</span><i>›</i></div>
+<div class="g "><span>지금</span><span class="dim">▾</span></div><div class="card"><div class="bar" style="background:#3b82f6"></div><div><b style="font-size:15px">패널 확장</b><div class="t"><b style="color:#e8710a">?</b><span>답을 기다리는 중</span></div><div class="dim">다음: 사용자 승인</div></div></div></div></div>
+<div><h2>[1-t] 첫 화면 (터미널·모바일) — ⓘ 를 누른 모습</h2><div class="pane dark"><pre>  ┃ ? 정해 줘  ⓘ
+  ┃ 메인 모델을 5.6으로 올릴지 정해야 해.
+  ┃ [ 올린다 · 추천 ]  그대로 둔다
+
+  이 대화에서 내가 할 일  2  ▾  ⓘ
+  이 대화에서 나온 일 가운데 내가 정하거나 직접 해야 하는 일이야. 누르면 자세히 보고
+  진행이나 완료를 시킬 수 있어.
+  ? 메인 모델을 Opus 5.6으로 올릴지 정하기  ›
+  ! 맥에서 pull 하고 설정 다시 읽기  ›
+
+  지금  ▾  ⓘ
+  ┃ 패널 확장
+  ┃ ? 답을 기다리는 중
+
+  예정  2  ▸
+  완료  1  ▸
+  결정 모아 보기  ›
+  설정  ›
+  작업 지도 · 지난 대화 2개  ›  ⓘ
+
+</pre></div></div>
+</div>
+<div class="row">
+<div><h2>[2] 상세 화면</h2><div class="pane"><div class="dim">‹ 목록</div>
+<p><b style="font-size:15px">메인 모델을 Opus 5.6으로 올릴지 정하기</b></p>
+<div class="t"><b style="color:#e8710a">?</b><span class="dim">결정 대기 · 지금</span></div>
+<div class="sec">정할 것</div>5.6으로 올릴지
+<div class="sec">내 추천</div>올린다 — 같은 값에 성능이 높아
+<div class="sec">왜</div>다른 세션이 새 모델 출시를 알렸어
+<div style="margin:12px 0"><span class="btn p">진행</span><span class="btn">완료</span></div>
+<div class="sec">결정<small class="dim"> 0</small></div><div class="dim">아직 적힌 결정이 없어</div></div>
+<p class="note">진행 → 「메인 모델을 Opus 5.6으로 올릴지 정하기」 정할 것을 지금 물어봐<br>(결정 대기가 아닌 일: 「작업 이름」 지금 진행해)<br>완료 → 「메인 모델을 Opus 5.6으로 올릴지 정하기」 완료로 처리해</p></div>
+<div><h2>[2-r] 상세 화면 — 턴이 도는 동안</h2><div class="pane"><div class="dim">‹ 목록</div>
+<p><b style="font-size:15px">메인 모델을 Opus 5.6으로 올릴지 정하기</b></p>
+<div class="t"><b style="color:#e8710a">?</b><span class="dim">결정 대기 · 지금</span></div>
+<div class="sec">정할 것</div>5.6으로 올릴지
+<div class="sec">내 추천</div>올린다 — 같은 값에 성능이 높아
+<div class="sec">왜</div>다른 세션이 새 모델 출시를 알렸어
+<div style="margin:12px 0"><span class="dim">답하는 중이야. 끝나면 버튼을 누를 수 있어</span></div>
+<div class="sec">결정<small class="dim"> 0</small></div><div class="dim">아직 적힌 결정이 없어</div></div></div>
+</div>
+<div class="row">
+<div><h2>[3] 작업 지도 (데스크톱, 밝은 화면)</h2><div class="pane "><div class="dim">‹ 목록</div><div class="g hov"><span style="font-size:15px">작업 지도</span><div class="tip">지난 대화들이 남긴 일과 일 사이의 연결이야. 참고로 보면 되고, 이어 갈 일은 눌러서 이 대화로 보낼 수 있어.</div></div><div class="dim">? 결정 대기&nbsp; ! 내가 할 일&nbsp; ▸ 진행 중&nbsp; ○ 기다림&nbsp; ✓ 끝남 · ── 적힌 연결&nbsp; ┄┄ 짐작</div><div style="margin:10px 0"><svg xmlns="http://www.w3.org/2000/svg" width="360" height="346" viewBox="0 0 360 346" font-family="system-ui, sans-serif"><defs><marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><polygon points="0,0 7,3.5 0,7" fill="#8b949e"/></marker></defs><path d="M48,62 C36,62 36,86 48,86" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#a)"/><path d="M48,38 C28,38 28,110 48,110" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a)"/><path d="M48,86 C20,86 20,170 48,170" fill="none" stroke="#8b949e" stroke-width="1.5"/><path d="M48,38 C12,38 12,194 48,194" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3"/><text x="8" y="18" font-size="11" font-weight="600" fill="#6e7781">이 대화 · 열린 일 4개</text><circle cx="56" cy="38" r="8" fill="#3b82f6"/><text x="56" y="42" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">▸</text><text x="72" y="42" font-size="12" fill="#6e7781">1. 로그인 오류 고치는 PR 올리기</text><circle cx="56" cy="62" r="8" fill="#e8710a"/><text x="56" y="66" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">!</text><text x="72" y="66" font-size="12" fill="#6e7781">2. 맥에서 pull 하고 설정 다시 읽기</text><circle cx="56" cy="86" r="8" fill="#e8710a"/><text x="56" y="90" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">?</text><text x="72" y="90" font-size="12" fill="#6e7781">3. 메인 모델을 Opus 5.6으로 올릴지 정하…</text><circle cx="56" cy="110" r="7" fill="none" stroke="#8b949e" stroke-width="1.5"/><text x="72" y="114" font-size="12" fill="#6e7781">4. 오류율 다시 재기</text><text x="8" y="150" font-size="11" font-weight="600" fill="#6e7781">세션 57bc559d · 12-23 18:20 저장 · 5개 중 3개 완료</text><circle cx="56" cy="170" r="8" fill="#e8710a"/><text x="56" y="174" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">?</text><text x="72" y="174" font-size="12" fill="#6e7781">1. 새 모델 Opus 5.6 출시 확인하고 메인…</text><circle cx="56" cy="194" r="7" fill="none" stroke="#8b949e" stroke-width="1.5"/><text x="72" y="198" font-size="12" fill="#6e7781">2. 로그인 오류 계획 다시 보기</text><circle cx="56" cy="218" r="8" fill="#2da44e"/><text x="56" y="222" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">✓</text><text x="72" y="222" font-size="12" fill="#6e7781">리눅스에서 pull 뒤 import 하기</text><circle cx="56" cy="242" r="8" fill="#2da44e"/><text x="56" y="246" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">✓</text><text x="72" y="246" font-size="12" fill="#6e7781">설정 백업 스크립트 고치기</text><circle cx="56" cy="266" r="8" fill="#2da44e"/><text x="56" y="270" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">✓</text><text x="72" y="270" font-size="12" fill="#6e7781">릴리스 노트 쓰기</text><text x="8" y="306" font-size="11" font-weight="600" fill="#6e7781">세션 9a1c02ef · 12-20 00:21 저장 · 열린 일 1개 · 끝난 일 기록 없음</text><circle cx="56" cy="326" r="7" fill="none" stroke="#8b949e" stroke-width="1.5"/><text x="72" y="330" font-size="12" fill="#6e7781">1. 서버 로그 보관 기간 다시 보기</text></svg></div><div class="g"><span>저장된 열린 작업<small>2</small></span><span class="dim">▾</span></div><div class="dim">세션 57bc559d · 12-23 18:20 저장</div><div class="t"><b style="color:#8b949e">○</b><span>로그인 오류 계획 다시 보기</span><i>›</i></div><div class="dim">세션 9a1c02ef · 12-20 00:21 저장</div><div class="t"><b style="color:#8b949e">○</b><span>서버 로그 보관 기간 다시 보기</span><i>›</i></div></div></div>
+<div><h2>[3] 작업 지도 (데스크톱, 어두운 화면)</h2><div class="pane dark"><div class="dim">‹ 목록</div><div class="g hov"><span style="font-size:15px">작업 지도</span><div class="tip">지난 대화들이 남긴 일과 일 사이의 연결이야. 참고로 보면 되고, 이어 갈 일은 눌러서 이 대화로 보낼 수 있어.</div></div><div class="dim">? 결정 대기&nbsp; ! 내가 할 일&nbsp; ▸ 진행 중&nbsp; ○ 기다림&nbsp; ✓ 끝남 · ── 적힌 연결&nbsp; ┄┄ 짐작</div><div style="margin:10px 0"><svg xmlns="http://www.w3.org/2000/svg" width="360" height="346" viewBox="0 0 360 346" font-family="system-ui, sans-serif"><defs><marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><polygon points="0,0 7,3.5 0,7" fill="#8b949e"/></marker></defs><path d="M48,62 C36,62 36,86 48,86" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#a)"/><path d="M48,38 C28,38 28,110 48,110" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a)"/><path d="M48,86 C20,86 20,170 48,170" fill="none" stroke="#8b949e" stroke-width="1.5"/><path d="M48,38 C12,38 12,194 48,194" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 3"/><text x="8" y="18" font-size="11" font-weight="600" fill="#6e7781">이 대화 · 열린 일 4개</text><circle cx="56" cy="38" r="8" fill="#3b82f6"/><text x="56" y="42" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">▸</text><text x="72" y="42" font-size="12" fill="#6e7781">1. 로그인 오류 고치는 PR 올리기</text><circle cx="56" cy="62" r="8" fill="#e8710a"/><text x="56" y="66" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">!</text><text x="72" y="66" font-size="12" fill="#6e7781">2. 맥에서 pull 하고 설정 다시 읽기</text><circle cx="56" cy="86" r="8" fill="#e8710a"/><text x="56" y="90" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">?</text><text x="72" y="90" font-size="12" fill="#6e7781">3. 메인 모델을 Opus 5.6으로 올릴지 정하…</text><circle cx="56" cy="110" r="7" fill="none" stroke="#8b949e" stroke-width="1.5"/><text x="72" y="114" font-size="12" fill="#6e7781">4. 오류율 다시 재기</text><text x="8" y="150" font-size="11" font-weight="600" fill="#6e7781">세션 57bc559d · 12-23 18:20 저장 · 5개 중 3개 완료</text><circle cx="56" cy="170" r="8" fill="#e8710a"/><text x="56" y="174" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">?</text><text x="72" y="174" font-size="12" fill="#6e7781">1. 새 모델 Opus 5.6 출시 확인하고 메인…</text><circle cx="56" cy="194" r="7" fill="none" stroke="#8b949e" stroke-width="1.5"/><text x="72" y="198" font-size="12" fill="#6e7781">2. 로그인 오류 계획 다시 보기</text><circle cx="56" cy="218" r="8" fill="#2da44e"/><text x="56" y="222" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">✓</text><text x="72" y="222" font-size="12" fill="#6e7781">리눅스에서 pull 뒤 import 하기</text><circle cx="56" cy="242" r="8" fill="#2da44e"/><text x="56" y="246" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">✓</text><text x="72" y="246" font-size="12" fill="#6e7781">설정 백업 스크립트 고치기</text><circle cx="56" cy="266" r="8" fill="#2da44e"/><text x="56" y="270" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">✓</text><text x="72" y="270" font-size="12" fill="#6e7781">릴리스 노트 쓰기</text><text x="8" y="306" font-size="11" font-weight="600" fill="#6e7781">세션 9a1c02ef · 12-20 00:21 저장 · 열린 일 1개 · 끝난 일 기록 없음</text><circle cx="56" cy="326" r="7" fill="none" stroke="#8b949e" stroke-width="1.5"/><text x="72" y="330" font-size="12" fill="#6e7781">1. 서버 로그 보관 기간 다시 보기</text></svg></div><div class="g"><span>저장된 열린 작업<small>2</small></span><span class="dim">▾</span></div><div class="dim">세션 57bc559d · 12-23 18:20 저장</div><div class="t"><b style="color:#8b949e">○</b><span>로그인 오류 계획 다시 보기</span><i>›</i></div><div class="dim">세션 9a1c02ef · 12-20 00:21 저장</div><div class="t"><b style="color:#8b949e">○</b><span>서버 로그 보관 기간 다시 보기</span><i>›</i></div></div></div>
+<div><h2>[3-t] 작업 지도 (터미널·모바일) — 들여쓰기 나무</h2><div class="pane dark" style="width:auto"><pre>‹ 목록
+작업 지도  ⓘ
+? 결정 대기  ! 내가 할 일  ▸ 진행 중  ○ 기다림  ✓ 끝남 · ── 적힌 연결  ┄┄ 짐작
+
+이 대화 · 열린 일 4개
+├─ ▸ 1. 로그인 오류 고치는 PR 올리기
+│  ┄┄ 같은 문서(짐작): 세션 57bc559d 2번 · docs/plans/login-fix.md
+│  └┄ ○ 4. 오류율 다시 재기 (짐작: PR 머지 뒤)
+└─ ! 2. 맥에서 pull 하고 설정 다시 읽기
+   └─ ? 3. 메인 모델을 Opus 5.6으로 올릴지 정하기
+      ── 같은 일: 세션 57bc559d 1번
+
+세션 57bc559d · 12-23 18:20 저장 · 5개 중 3개 완료
+├─ ? 1. 새 모델 Opus 5.6 출시 확인하고 메인 모델 올릴지 정하기
+├─ ○ 2. 로그인 오류 계획 다시 보기
+├─ ✓ 리눅스에서 pull 뒤 import 하기
+├─ ✓ 설정 백업 스크립트 고치기
+└─ ✓ 릴리스 노트 쓰기
+
+세션 9a1c02ef · 12-20 00:21 저장 · 열린 일 1개 · 끝난 일 기록 없음
+└─ ○ 1. 서버 로그 보관 기간 다시 보기
+
+저장된 열린 작업  2  ▾
+세션 57bc559d · 12-23 18:20 저장
+○ 로그인 오류 계획 다시 보기  ›
+세션 9a1c02ef · 12-20 00:21 저장
+○ 서버 로그 보관 기간 다시 보기  ›
+</pre></div></div>
+</div></html>

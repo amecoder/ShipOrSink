@@ -1,0 +1,39 @@
+<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>as-is — 작업 현황 패널</title><style>
+body{font:13px/1.5 system-ui,sans-serif;margin:24px;background:#f3f4f6;color:#1f2328}
+h1{font-size:16px} h2{font-size:13px;color:#57606a;margin:0 0 8px}
+.row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start;margin-bottom:28px}
+.pane{width:380px;background:#fff;border:1px solid #d0d7de;border-radius:10px;padding:14px;box-sizing:border-box}
+.pane.dark{background:#1f2023;color:#e6edf3;border-color:#30363d}
+.g{margin:14px 0 6px;font-weight:600;display:flex;justify-content:space-between;position:relative}
+.g small{font-weight:400;color:#8b949e;margin-left:8px} .dim{color:#8b949e;font-size:12px}
+.t{display:flex;gap:8px;margin:5px 0} .t b{width:10px;flex:none;text-align:center} .t span{flex:1} .t i{font-style:normal;color:#8b949e}
+.card{display:flex;gap:8px;margin:10px 0} .bar{width:4px;border-radius:2px;flex:none} .card>div{flex:1}
+.btn{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:3px 10px;margin:4px 6px 0 0;font-size:12px}
+.btn.p{background:#3b82f6;border-color:#3b82f6;color:#fff}
+.gauge{height:4px;background:#d0d7de;border-radius:2px;margin:4px 0 10px}.gauge i{display:block;height:4px;width:23%;background:#8b949e;border-radius:2px}
+hr{border:0;border-top:1px solid #d0d7de;margin:12px 0}
+.tip{position:absolute;top:22px;left:0;right:0;background:#f6f8fa;border:1px solid #d0d7de;border-radius:8px;padding:8px;font-weight:400;font-size:12px;color:#1f2328;box-shadow:0 2px 6px #0002;z-index:2}
+.dark .tip{background:#2d333b;color:#e6edf3;border-color:#444c56}
+.hov .tip{display:none}.hov:hover .tip{display:block}
+.sec{font-weight:600;margin:12px 0 2px}
+.note{font-size:12px;color:#57606a;max-width:380px}
+pre{font:12px/1.45 ui-monospace,monospace;margin:0;white-space:pre}
+</style>
+<h1>as-is — 작업 현황 패널 (sos-board 0.12.1)</h1>
+<div class="row">
+<div><h2>[1] 첫 화면</h2><div class="pane"><div class="dim">컨텍스트 23%</div><div class="gauge"><i></i></div>
+<div class="g"><span>지금</span><span class="dim">▾</span></div><div class="card"><div class="bar" style="background:#3b82f6"></div><div><b style="font-size:15px">패널 확장</b><div class="t"><b style="color:#e8710a">?</b><span>답을 기다리는 중</span></div><div class="dim">다음: 사용자 승인</div></div></div><div class="card"><div class="bar" style="background:#e8710a"></div><div><div class="t"><b style="color:#e8710a">?</b><span class="dim">정해 줘</span></div>메인 모델을 5.6으로 올릴지 정해야 해.<br><span class="btn p">올린다 · 추천</span><span class="btn">그대로 둔다</span></div></div>
+<div class="g"><span>내 차례<small>2</small></span><span class="dim">▾</span></div><div class="t"><b style="color:#e8710a">?</b><span>메인 모델을 Opus 5.6으로 올릴지 정하기</span><i>›</i></div><div class="t"><b style="color:#e8710a">!</b><span>맥에서 pull 하고 설정 다시 읽기</span><i>›</i></div>
+<div class="g"><span>예정<small>2</small></span><span class="dim">▸</span></div>
+<div class="g"><span>저장된 열린 작업<small>3</small></span><span class="dim">▾</span></div>
+<div class="dim">세션 57bc559d · 12-23 18:20 저장</div><div class="t"><b style="color:#e8710a">?</b><span>새 모델 Opus 5.6 출시 확인하고 메인 모델 올릴지 정하기</span><i>›</i></div><div class="t"><b style="color:#8b949e">○</b><span>로그인 오류 계획 다시 보기</span><i>›</i></div>
+<div class="dim">세션 9a1c02ef · 12-20 00:21 저장</div><div class="t"><b style="color:#8b949e">○</b><span>서버 로그 보관 기간 다시 보기</span><i>›</i></div>
+<div class="g"><span>완료<small>1</small></span><span class="dim">▸</span></div><hr><div class="t"><span>결정 모아 보기</span><i>›</i></div><div class="t"><span>설정</span><i>›</i></div></div>
+<p class="note">이 대화의 일과 지난 대화의 일이 한 화면에 섞여 있다. 제목에 설명이 없다.</p></div>
+<div><h2>[2] 상세 화면</h2><div class="pane"><div class="dim">‹ 목록</div>
+<p><b style="font-size:15px">메인 모델을 Opus 5.6으로 올릴지 정하기</b></p>
+<div class="t"><b style="color:#e8710a">?</b><span class="dim">결정 대기 · 지금</span></div>
+<div class="sec">결정<small class="dim"> 0</small></div><div class="dim">아직 적힌 결정이 없어</div></div>
+<p class="note">정할 것·추천·까닭을 보일 자리가 없고 버튼이 없다.</p></div>
+<div><h2>[3] 작업 지도</h2><div class="pane"><span class="dim">없음 — 지난 대화의 일은 첫 화면의 「저장된 열린 작업」 묶음으로만 보인다.</span></div></div>
+</div></html>
