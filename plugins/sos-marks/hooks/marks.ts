@@ -92,7 +92,7 @@ export const MARK_RULES = [
 ].join('\n')
 
 // The version this module was loaded as; .claude-plugin/plugin.json states the same one (tests/test-mods.sh).
-export const VERSION = '0.12.0'
+export const VERSION = '0.12.1'
 
 const parts = (v: string) => (/^\d+(\.\d+)*$/.test(v) ? v.split('.').map(Number) : null)
 

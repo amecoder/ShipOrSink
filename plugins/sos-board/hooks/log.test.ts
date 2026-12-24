@@ -43,6 +43,22 @@ test('a plan that ends in 이대로 진행할까 is asked with what was understo
   expect(parseAsks(PLAN)).toEqual([{ kind: 'plan', about: '내가 이해한 대로라면 패널을 다시 그리는 일이야.', options: [], pick: '', why: [] }])
 })
 
+test('a reply whose last line ends in a question mark asks once, with no options', () => {
+  const ask = (text: string) => parseAsks(text)
+  expect(ask('▶ [맥 · a] 작업: 패널 — 조사 끝\n\n두 길이 있어.\n\n어느 쪽으로 갈까?\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 길 정하기 (결정 대기)'))
+    .toEqual([{ kind: 'question', about: '어느 쪽으로 갈까?', options: [], pick: '', why: [] }])
+  // The status line and the open tasks list do not count as the last line.
+  expect(ask('설명이야.\n\n어느 쪽이야?\n\n상태: 커밋 ✗')).toHaveLength(1)
+  expect(answer(ask('어느 쪽이야?'), '응', 5)).toEqual([])
+  expect(ask('**어느 쪽이야?**')).toHaveLength(1)
+})
+
+test('a question mark in an open task line or inside a fence asks nothing', () => {
+  expect(parseAsks('끝냈어.\n\n열린 작업 (이 세션)\n  1. 지금 — 이 길로 갈지 정하기? (결정 대기)')).toEqual([])
+  expect(parseAsks('이렇게 써.\n\n```\n어느 쪽이야?\n```')).toEqual([])
+  expect(parseAsks('끝냈어.\n\n열린 작업: 없음?')).toEqual([])
+})
+
 test('approving words alone approve', () => {
   for (const t of ['응', 'dmd', 'ㅇㅇ', '추천대로', '추천 대로 해줘', '이대로 진행', '응 진행해줘.', 'OK', '그래!']) expect([t, isApproval(t)]).toEqual([t, true])
   for (const t of ['', '안 돼', '추천대로 하되 색은 빼', '디자인도 검토해봐', '진행하지 마', '해', '하지 말자']) expect([t, isApproval(t)]).toEqual([t, false])

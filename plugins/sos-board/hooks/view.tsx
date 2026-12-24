@@ -124,12 +124,13 @@ export function registerView(on: On) {
     // ---- pieces ----
 
     const small = (text: string) => <Text size="footnote" dimColor>{text}</Text>
-    const dot = () => {
-      if (!isRunning) return <Text color={BLUE}>{'●'}</Text>
-      if (e.surface !== 'desktop' && e.surface !== 'terminal') return <Text color={BLUE}>{'●'}</Text>
+    // Three states: running is a blue dot that blinks, waiting for a decision an orange ? that blinks, resting a gray dot.
+    const markOn = (key: string, color: string, glyph: string, isMoving: boolean) => {
+      if (!isMoving || (e.surface !== 'desktop' && e.surface !== 'terminal')) return <Text color={color} weight={glyph === '?' ? 'bold' : undefined}>{glyph}</Text>
       const { Client } = $.ui.resolve(e)
-      return <Client key="pulse" module="./pulse.tsx" width={1} height={1} props={{ color: BLUE, isTerminal }} />
+      return <Client key={key} module="./pulse.tsx" width={1} height={1} props={{ color, mark: glyph, isTerminal }} />
     }
+    const dot = () => (isRunning ? markOn('pulse', BLUE, '●', true) : isAsked ? markOn('pulse', ORANGE, '?', true) : markOn('pulse', GRAY, '●', false))
     // The mark keeps a column of its own, so a wrapped name hangs under its words.
     const row = (mark: any, words: any, end: any = null) => (
       <Box flexDirection="row" gap={1} width="100%">
@@ -215,7 +216,7 @@ export function registerView(on: On) {
         <Box flexDirection="row" gap={1} width="100%">
           <Box flexShrink={0} width={isTerminal ? 1 : 0.4} backgroundColor={ORANGE} />
           <Box flexDirection="column" gap="sm" flexGrow={1} flexShrink={1}>
-            {row(<Text color={ORANGE} weight="bold">{'?'}</Text>, small('정해 줘'))}
+            {row(markOn('pulse-ask', ORANGE, '?', true), small('정해 줘'))}
             {about === '' ? null : <Text maxLines={4}>{about}</Text>}
             {replyFor(board.asks).map((r, i) => (
               <Button key={`answer:${i}`} variant={r.isPick ? 'primary' : 'secondary'} label={r.isPick && board.asks[0]?.kind === 'pick' && board.asks.length === 1 ? `${r.label} · 추천` : r.label} onPress={() => sendAnswer($, r)} />

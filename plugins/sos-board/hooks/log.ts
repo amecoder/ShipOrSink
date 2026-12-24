@@ -23,6 +23,7 @@ const GO_ON = /진행할까\s*\??/
 const PLAN_TAIL = 5 // "이대로 진행할까?" asks only where it closes the reply
 const CONTEXT_LINE = /^▶\s*\[/
 const UNDERSTOOD = /이해한|이해했/
+const STATUS_LINE = /^상태:/
 const BULLET = /^\s*[-*]\s+(.*)$/
 
 // The reply's own lines: the open tasks list and fenced examples taken out.
@@ -68,7 +69,12 @@ export function parseAsks(reply: string): Ask[] {
   })
   if (picks.length > 0) return picks
   const told = lines.filter(l => l.trim() !== '' && !CONTEXT_LINE.test(l))
-  if (!told.slice(-PLAN_TAIL).some(l => GO_ON.test(l))) return []
+  if (!told.slice(-PLAN_TAIL).some(l => GO_ON.test(l))) {
+    // No options and no plan: a reply that closes on a question still waits for the person.
+    const last = told.filter(l => !STATUS_LINE.test(l)).at(-1)
+    const said = last === undefined ? '' : plain(last).trim()
+    return /[?？]$/.test(said) ? [{ kind: 'question', about: cut(said), options: [], pick: '', why: [] }] : []
+  }
   return [{ kind: 'plan', about: cut(plain(told.find(l => UNDERSTOOD.test(l)) ?? told[0] ?? '')), options: [], pick: '', why: [] }]
 }
 
@@ -124,6 +130,7 @@ export function replyFor(asks: Ask[]): Reply[] {
   const [ask] = asks
   if (ask === undefined) return []
   if (asks.length > 1) return [{ label: '모두 추천대로', text: '추천대로', isPick: true }]
+  if (ask.kind === 'question') return []
   if (ask.kind === 'plan') return [{ label: '이대로 진행', text: '이대로 진행', isPick: true }]
   const pick = optionOf(ask.options, ask.pick)
   const options = pick === undefined ? [ask.pick, ...ask.options] : ask.options
@@ -133,7 +140,7 @@ export function replyFor(asks: Ask[]): Reply[] {
 // The decision a pressed button makes: the option it shows, with no reading of its words.
 export function pressed(asks: Ask[], reply: Reply, at: number): Decision[] {
   const [ask] = asks
-  if (ask === undefined || asks.length > 1 || ask.kind === 'plan') return answer(asks, reply.text, at)
+  if (ask === undefined || asks.length > 1 || ask.kind !== 'pick') return answer(asks, reply.text, at)
   const { about, options, why } = ask
   return [{ at, about, choice: reply.label, others: othersOf(options, reply.label), why: reply.isPick ? why : [], isOwnWords: false }]
 }
@@ -147,6 +154,7 @@ export function answer(asks: Ask[], text: string, at: number): Decision[] {
   const isYes = isApproval(text)
   const decided = asks.flatMap((ask): Decision[] => {
     const { about, options } = ask
+    if (ask.kind === 'question') return []
     if (ask.kind === 'plan') return isYes ? [{ at, about, choice: '계획대로 진행하기', others: [], why: [], isOwnWords: false }] : []
     const choice = isYes ? ask.pick : named(options, text)
     if (choice === undefined) return []
