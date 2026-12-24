@@ -7,7 +7,7 @@ from __future__ import annotations
 # An AC ID is `AC-<digits>` cut at word edges, so `AC-1` never matches inside
 # `AC-10`. A title may name several ACs; its files then belong to each of them.
 #
-# Output goes to temporary files, not pipes: a child that outlives the runner
+# Output goes to scratch files, not pipes: a child that outlives the runner
 # (a web server in its own session) cannot keep the read open past the limit.
 # A file only counts as evidence when it lies inside this run's output folder
 # and starts the way a PNG screenshot or a WebM recording does.
