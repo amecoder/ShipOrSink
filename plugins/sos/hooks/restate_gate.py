@@ -53,10 +53,12 @@ from restate_state import (  # noqa: E402
     state_path,
     write_state,
 )
+from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
     awk_reads,
     date_reads,
+    expand_loops,
     expanded_vars,
     gh_api_reads,
     gh_auth_status_reads,
@@ -74,7 +76,19 @@ from restate_shell import (  # noqa: E402
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 
+# Prompts the app sends, not the user: a background task finished, a linked session ended its turn, CI news.
+# The two newer tags count only as a whole "<tag>…</tag>" prompt, so a user line that opens with one is judged.
 NOTIFICATION = "<task-notification>"
+APP_EVENT = re.compile(
+    r"\s*<(side-sessions-event|ci-monitor-event)>(?:(?!<(?:side-sessions-event|ci-monitor-event)>).)*</\1>\s*",
+    re.S,
+)
+
+
+def from_app(prompt: str) -> bool:
+    """True when the app, not the user, wrote this prompt."""
+    return prompt.lstrip().startswith(NOTIFICATION) or bool(APP_EVENT.fullmatch(prompt))
+
 SKIP = "확인 생략"
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
 # Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
@@ -184,6 +198,7 @@ READ_TOOLS = frozenset(
         "Skill",
         "Agent",
         "ListAgents",
+        "CronList",  # lists scheduled prompts; CronCreate and CronDelete stay locked
         # the desktop app's task list and next-step box: they only draw on screen. Exact names,
         # not the mcp__ccd_turn__ prefix, so a tool added there later is not opened unseen
         "mcp__ccd_turn__update_plan",
@@ -485,11 +500,18 @@ def decide(
     prompt: str, transcript: str, custom: list[list[str]]
 ) -> tuple[str, str] | None:
     """(state, reason) for this prompt, or None when the prompt is not the user's words."""
-    if prompt.lstrip().startswith(NOTIFICATION):
+    if from_app(prompt):
         return None
     if SKIP in prompt or en_skip(prompt):
         return "unlocked", "skip"
     kind = approval(prompt, custom)
+    # "둘다 고치자?" asks, "둘 다 보류하자" refuses
+    if kind == "none" and not custom and "?" not in prompt and not NEGATION.search(prompt):
+        # "둘다 고치자" after a decision block offering "… 고치기": a choice of the offered options
+        reply = last_reply(transcript)
+        tokens = tokens_of(prompt.lower())
+        if asks_approval(reply) and picks_offered(tokens, offered_options(reply), FILLERS):
+            return "unlocked", "approved"
     if kind != "all":
         return "locked", "mixed" if kind == "mixed" else "new-prompt"
     if asks_approval(last_reply(transcript)):
@@ -506,7 +528,7 @@ def run_prompt(data: dict[str, Any]) -> None:
     """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
     leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
     prompt = str(data.get("prompt") or "")
-    if prompt.lstrip().startswith(NOTIFICATION) or not os.environ.get(
+    if from_app(prompt) or not os.environ.get(
         "CLAUDE_PLUGIN_DATA"
     ):
         return  # a notification is not the user's words; with no data folder nothing is ever locked
@@ -636,6 +658,10 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
         args == ["--version"] or (args == ["-V"] and cmd.startswith("python"))
     ):
         return True
+    if cmd == "claude":  # plugin list [--json] and plugin details NAME only print
+        return args in (["plugin", "list"], ["plugin", "list", "--json"]) or (
+            len(args) == 3 and args[:2] == ["plugin", "details"] and not args[2].startswith("-")
+        )
     if cmd in ("rg", "fd", "uniq"):
         return search_reads(cmd, args)
     if cmd in CHECKED:
@@ -712,8 +738,13 @@ def blocked_part(command: str) -> str | None:
     moved = any(DIR_CHANGE.intersection(argv) for _, argv in parsed)
     if not loops_closed([argv for _, argv in parsed]):
         return "for 반복문 모양이 아닌 셸 명령(for … in …; do …; done)"
-    for segment, argv in parsed:
-        if argv and not (vars_safe(segment, argv) and reads_only(argv, moved)):
+    for segment, argv, copies in expand_loops(parsed):
+        if not argv or (vars_safe(segment, argv) and reads_only(argv, moved)):
+            continue
+        # a loop body passes when every copy with a loop word in place of its variable passes
+        if copies is None or not all(
+            vars_safe(text, words) and reads_only(words, moved) for text, words in copies
+        ):
             return f"셸 명령 `{segment.strip()[:80]}`"
     return None
 
