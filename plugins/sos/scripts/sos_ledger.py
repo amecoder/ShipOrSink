@@ -12,6 +12,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from sos_fs import state_isfile
+
 LEDGER_REL = "docs/TEST-LEDGER.md"
 # comment-check.py exceptions: one row per (file, exact line text) a human approved
 COMMENT_LEDGER_REL = "docs/COMMENT-LEDGER.md"
@@ -146,7 +148,7 @@ def repo_paths(cwd: Path) -> tuple[Path, Path] | None:
 def lock_patterns(git_dir: Path) -> tuple[str, ...] | None:
     """Patterns from the lock file, or None when no lock is active."""
     lock = git_dir / LOCK_REL
-    if not lock.is_file():
+    if not state_isfile(lock):
         return None
     lines = (ln.strip() for ln in lock.read_text(encoding="utf-8").splitlines())
     return tuple(ln for ln in lines if ln and not ln.startswith("#"))

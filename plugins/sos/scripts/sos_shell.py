@@ -17,6 +17,8 @@ import shlex
 from dataclasses import replace
 from pathlib import Path
 
+from sos_fs import cand_isdir
+
 from sos_shell_cmds import (
     FIND_EXEC,
     Call,
@@ -314,7 +316,7 @@ def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]
             elif n and not set(n) & set("$`~&|;()<>"):
                 # `cd t*`, `cd te{sts,x}`: every directory the pattern names
                 names = expand(n, b) or []
-                out += [(b / x).resolve() for x in names if (b / x).is_dir()]
+                out += [(b / x).resolve() for x in names if cand_isdir(b / x)]
     return tuple(dict.fromkeys(out))
 
 

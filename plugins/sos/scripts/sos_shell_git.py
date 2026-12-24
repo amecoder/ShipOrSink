@@ -16,6 +16,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from sos_fs import cand_exists
+
 from sos_shell_cmds import (
     GIT_VALUE_OPTS,
     GLOB_CHARS,
@@ -58,7 +60,7 @@ def git_sub_index(args: Sequence[str]) -> int | None:
 def repo_top(path: Path) -> Path:
     """The nearest directory at or above `path` holding `.git`, else `path`."""
     for d in (path, *path.parents):
-        if (d / ".git").exists():
+        if cand_exists(d / ".git"):
             return d
     return path
 

@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from sos_fs import cand_isfile
+
 from sos_shell_cmds import (
     GIT_AM_NOOP,
     GIT_AM_RESUME,
@@ -33,7 +35,7 @@ def read_patch(name: str, bases: Sequence[Path]) -> tuple[Path, str] | None:
     for b in bases:
         p = b / name
         try:
-            if p.is_file():
+            if cand_isfile(p):
                 with p.open("rb") as f:
                     data = f.read(PATCH_MAX_BYTES + 1)
                 if len(data) > PATCH_MAX_BYTES:

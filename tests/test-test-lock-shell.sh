@@ -1236,5 +1236,50 @@ vim -Nesc 'w tests/f' src/app.py
 vim -ensc 'w tests/f' src/app.py
 vim -escw\ tests/f src/app.py
 EOF
-rm -rf "$R" "$R2" "$O"
+
+echo "T45 a word too long to be a file name is not an error (Python before 3.14 raised 'File name too long')"
+LONG="$(printf 'x%.0s' $(seq 300))"
+NL=$'\n'
+long_cmd="python3 - <<'PY'${NL}print('$LONG')${NL}PY"
+lock_cmd="python3 - <<'PY'${NL}open('tests/test_auth.py', 'w').write('$LONG')${NL}PY"
+pys=(python3)
+for p in python3.12 python3.13; do command -v "$p" >/dev/null 2>&1 && pys+=("$p"); done
+hook_rc() { printf '%s' "$2" | "$1" "$HOOK" >/dev/null 2>&1; echo $?; }
+for py in "${pys[@]}"; do
+  for where in "$R" "$R2"; do
+    expect "$py $(basename "$where"): allowed: heredoc with a 300-character word" 0 "$(hook_rc "$py" "$(bash_in "$where" "$long_cmd")")"
+  done
+  expect "$py: blocked: heredoc writing a locked test with a 300-character word" 2 "$(hook_rc "$py" "$(bash_in "$R" "$lock_cmd")")"
+  expect "$py: allowed: Edit of a path no file system can hold" 0 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/src/$LONG")")"
+  expect "$py: blocked: Edit of a long part followed by .. into a locked test" 2 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/$LONG/../tests/test_auth.py")")"
+done
+
+echo "T46 an unreadable lock blocks, and a word with many slashes is judged quickly"
+R3="$(mk_repo)"
+mkdir -p "$R3/tests" && echo 'x' > "$R3/tests/test_auth.py"
+git -C "$R3" add -A && git -C "$R3" commit -qm init
+G3="$(git -C "$R3" rev-parse --absolute-git-dir)"
+mkdir -p "$G3/sos" && printf 'tests/\n' > "$G3/sos/test-lock"
+chmod 000 "$G3/sos"
+MANY="$(printf 'a/%.0s' $(seq 35000))x"
+many_cmd="python3 - <<'PY'${NL}print('$MANY')${NL}PY"
+many_lock="python3 - <<'PY'${NL}print('$MANY')${NL}open('tests/test_auth.py', 'w')${NL}PY"
+# hook_ms <python> <payload>: "<exit> <milliseconds>"
+hook_ms() {
+  local s e rc
+  s=$(date +%s%N); printf '%s' "$2" | "$1" "$HOOK" >/dev/null 2>&1; rc=$?; e=$(date +%s%N)
+  echo "$rc $(((e - s) / 1000000))"
+}
+for py in "${pys[@]}"; do
+  expect "$py: blocked: Edit of a locked test when the lock cannot be read" 2 "$(hook_rc "$py" "$(edit_in "$R3" Edit "$R3/tests/test_auth.py")")"
+  expect "$py: blocked: echo into a locked test when the lock cannot be read" 2 "$(hook_rc "$py" "$(bash_in "$R3" "echo x > tests/test_auth.py")")"
+  read -r rc ms <<<"$(hook_ms "$py" "$(bash_in "$R" "$many_cmd")")"
+  expect "$py: allowed: heredoc with a 35000-part word" 0 "$rc"
+  expect "$py: 35000-part word judged within 2 s (took ${ms} ms)" yes "$([ "$ms" -lt 2000 ] && echo yes || echo no)"
+  read -r rc ms <<<"$(hook_ms "$py" "$(bash_in "$R" "$many_lock")")"
+  expect "$py: blocked: 35000-part word plus a write to a locked test" 2 "$rc"
+  expect "$py: 35000-part word with a write judged within 2 s (took ${ms} ms)" yes "$([ "$ms" -lt 2000 ] && echo yes || echo no)"
+done
+chmod 755 "$G3/sos"
+rm -rf "$R" "$R2" "$R3" "$O"
 summary

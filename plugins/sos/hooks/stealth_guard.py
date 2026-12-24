@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from sos_fs import cand_exists, cand_isdir, fitting_prefix, relative  # noqa: E402  # pyright: ignore[reportMissingImports]  # scripts dir is added to sys.path above
 from sos_shell import write_targets  # noqa: E402  # pyright: ignore[reportMissingImports]
 from sos_stealth import (
     active,
@@ -86,8 +87,9 @@ class Finish:
         self.roots: dict[Path, set[Path]] = {}
 
     def locked(self, path: Path) -> set[Path]:
-        d = path if path.is_dir() else path.parent
-        while not d.exists() and d.parent != d:
+        d = fitting_prefix(path)
+        d = d if cand_isdir(d) else d.parent
+        while not cand_exists(d) and d.parent != d:
             d = d.parent
         top, sr = git(d, "rev-parse", "--show-toplevel"), state_root(d)
         if not top or sr is None or sr.resolve() != self.state_dir:
@@ -100,7 +102,11 @@ class Finish:
     def hit(self, path: Path, ancestor: bool) -> bool:
         p = path.resolve()
         locked = self.locked(p)
-        if p in locked or p == self.state_dir or p.is_relative_to(self.state_dir):
+        if (
+            p in locked
+            or p == self.state_dir
+            or relative(p, self.state_dir) is not None
+        ):
             return True
         return ancestor and (
             self.state_dir.is_relative_to(p) or any(f.is_relative_to(p) for f in locked)
