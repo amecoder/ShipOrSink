@@ -56,7 +56,7 @@ grep -q '| #11, #12 | candidate |' "$CAND" && ok "row lists the PRs" || bad "row
 grep -q '^# Do not leave a catch block empty' "$DOC" && ok "body kept" || bad "body lost"
 # the row was written but the learning file was not (a failed write): the retry still reports the candidate
 cp "$DOC" "$W/doc.after"
-sed -i 's/^seen: 2$/seen: 1/; s/^seen_in: \[11, 12\]$/seen_in: [11]/' "$DOC"
+sed -i.bak 's/^seen: 2$/seen: 1/; s/^seen_in: \[11, 12\]$/seen_in: [11]/' "$DOC" && rm -f "$DOC.bak"
 rec record empty-catch-hides-timeout --pr 12
 [ "$OUT" = "CANDIDATE empty-catch-hides-timeout" ] && ok "retry after a failed write still says CANDIDATE" || bad "retry: $OUT"
 [ "$(candidates)" = "1" ] && ok "retry adds no second row" || bad "candidates: $(candidates)"

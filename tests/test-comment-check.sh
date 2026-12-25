@@ -178,7 +178,8 @@ printf 'x = 1  # HACK\n' > "$R/src/legacy.py"; commit_all bad
 HEAD_BAD="$(git -C "$R" rev-parse HEAD)"
 run_check "$BASE"
 RF="$(python3 "$RESULTS" --cwd "$R" path comment-check --base "$BASE")"
-case "$RF" in "$R"/.git/sos/results/"$HEAD_BAD"/comment-check@"$BASE".json) ok "result path holds the HEAD and the base";; *) bad "result path: $RF";; esac
+# macOS: the temp dir is under /var, a link to /private/var, and the script prints the real path
+case "$RF" in "$(cd "$R" && pwd -P)"/.git/sos/results/"$HEAD_BAD"/comment-check@"$BASE".json) ok "result path holds the HEAD and the base";; *) bad "result path: $RF";; esac
 grep -q '"status": "FAIL"' "$RF" && ok "FAIL recorded" || bad "result: $(cat "$RF" 2>/dev/null)"
 printf 'x = 2\n' > "$R/src/legacy.py"; commit_all fix
 run_check "$BASE"
