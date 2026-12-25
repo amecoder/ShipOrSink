@@ -4,7 +4,8 @@
 # ============================================================================
 # ShipOrSink 저장소를 검증(shellcheck · bats · actionlint · markdownlint)
 # 하거나 GitHub 설정 스크립트(gh · jq)와 보안 훅(gitleaks · pre-commit)을
-# 쓰려면 아래 8종이 필요하다. 이 스크립트는 OS와 패키지 관리자를 감지해
+# 쓰려면 아래 8종이 필요하다. 화면 증거의 가림 시험(tests/test-ship-evidence-mask.sh)은
+# 글자 인식 tesseract 와 영상 프레임을 뽑는 ffmpeg 를 더 쓴다 — 모두 10종이다. 이 스크립트는 OS와 패키지 관리자를 감지해
 # 한 번에 설치한다. 이미 설치된 도구는 건너뛴다(멱등).
 #
 # 사용법:
@@ -22,7 +23,7 @@
 # ============================================================================
 set -euo pipefail
 
-TOOLS="gh jq shellcheck bats actionlint markdownlint-cli2 gitleaks pre-commit"
+TOOLS="gh jq shellcheck bats actionlint markdownlint-cli2 gitleaks pre-commit tesseract ffmpeg"
 
 # 폴백 전용 핀 버전 — 네이티브 패키지 관리자는 자체 버전을 쓴다.
 # 갱신은 Renovate 가 `# renovate:` 주석으로 한다(로드맵 2단계 · tests/pins.bats).
@@ -111,24 +112,26 @@ pkg_name() {
             esac ;;
         apt)
             case "$tool" in
-                gh|jq|shellcheck|bats|pre-commit) echo "$tool" ;;
+                gh|jq|shellcheck|bats|pre-commit|ffmpeg) echo "$tool" ;;
+                tesseract) echo "tesseract-ocr" ;;
                 *) echo "" ;;
             esac ;;
         dnf)
             case "$tool" in
                 shellcheck) echo "ShellCheck" ;;
-                gh|jq|bats|pre-commit) echo "$tool" ;;
+                gh|jq|bats|pre-commit|tesseract) echo "$tool" ;;
                 *) echo "" ;;
             esac ;;
         pacman)
             case "$tool" in
                 gh) echo "github-cli" ;;
-                jq|shellcheck|bats|actionlint|gitleaks|pre-commit) echo "$tool" ;;
+                jq|shellcheck|bats|actionlint|gitleaks|pre-commit|ffmpeg) echo "$tool" ;;
+                tesseract) echo "tesseract-data-eng" ;;  # pulls in tesseract with the English data
                 *) echo "" ;;
             esac ;;
         scoop)
             case "$tool" in
-                gh|jq|shellcheck|actionlint|gitleaks) echo "$tool" ;;
+                gh|jq|shellcheck|actionlint|gitleaks|tesseract|ffmpeg) echo "$tool" ;;
                 *) echo "" ;;
             esac ;;
         *) echo "" ;;
@@ -259,6 +262,8 @@ manual_hint() {
         markdownlint-cli2) echo "https://github.com/DavidAnson/markdownlint-cli2#install" ;;
         gitleaks)   echo "https://github.com/gitleaks/gitleaks#installing" ;;
         pre-commit) echo "https://pre-commit.com/#install" ;;
+        tesseract)  echo "https://tesseract-ocr.github.io/tessdoc/Installation.html" ;;
+        ffmpeg)     echo "https://ffmpeg.org/download.html" ;;
     esac
 }
 
@@ -290,7 +295,7 @@ for tool in $TOOLS; do
 done
 
 if [[ -z "$MISSING" ]]; then
-    success "8종 모두 설치되어 있습니다"
+    success "10종 모두 설치되어 있습니다"
     exit 0
 fi
 

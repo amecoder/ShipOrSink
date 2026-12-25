@@ -18,6 +18,9 @@ from __future__ import annotations
 # <name>-<sha1> name, so a file the test brought along never matches.
 # The file must also start the way a PNG or a WebM does.
 
+import base64
+import binascii
+import json
 import os
 import re
 import signal
@@ -44,6 +47,11 @@ BROWSER_GONE = "Executable doesn't exist"
 GAP_NOT_RUN = "실행 안 됨"
 GAP_SHOT = "스크린샷 없음"
 GAP_VIDEO = "영상 없음"
+NOTE_VIDEO_CUT = "영상 뺌: 가림 실패"
+# what evidence-fixture.ts attaches: the masked screenshot and its marker
+MASKED_SHOT = "sos-evidence"
+MASK_MARKER = "sos-mask"
+MASKED_NAME = re.compile(r"sos-evidence-[0-9a-f]{40}\.png")
 
 
 @dataclass(frozen=True)
@@ -250,18 +258,95 @@ def _files(test: dict[str, Any], out_dir: Path) -> list[dict[str, str]]:
     return files
 
 
+def _masked_shot(att: dict[str, Any], out_dir: Path) -> bool:
+    """The fixture's masked screenshot, as testInfo.attach copies it:
+    <test folder>/attachments/sos-evidence-<sha1>.png, a real PNG."""
+    path = att.get("path")
+    if att.get("contentType") != "image/png" or not isinstance(path, str):
+        return False
+    try:
+        real = Path(path).resolve(strict=True)
+        if (
+            MASKED_NAME.fullmatch(real.name) is None
+            or real.parent.name != "attachments"
+            or real.parent.parent.parent != (out_dir / RESULTS_DIR).resolve()
+        ):
+            return False
+        with real.open("rb") as fh:
+            head = fh.read(len(MAGIC["screenshot"]) + 1)
+    except OSError:
+        return False
+    return head.startswith(MAGIC["screenshot"]) and len(head) > len(MAGIC["screenshot"])
+
+
+def _marker(test: dict[str, Any]) -> dict[str, bool] | None:
+    """The fixture's `sos-mask` marker of the test's last run, or None."""
+    for att in _dicts(_last_result(test).get("attachments")):
+        if att.get("name") != MASK_MARKER or not isinstance(att.get("body"), str):
+            continue
+        try:
+            value = json.loads(base64.b64decode(att["body"], validate=True))
+        except (binascii.Error, ValueError):
+            return None
+        if isinstance(value, dict) and all(
+            isinstance(value.get(k), bool) for k in ("screenshot", "video")
+        ):
+            return {"screenshot": value["screenshot"], "video": value["video"]}
+        return None
+    return None
+
+
+def _masked_files(
+    test: dict[str, Any], out_dir: Path, marker: dict[str, bool]
+) -> list[dict[str, str]]:
+    """With a mask list: the masked screenshot, and the recording when the
+    marker trusts it. Playwright's own screenshot is never masked."""
+    files = []
+    for att in _dicts(_last_result(test).get("attachments")):
+        name = str(att.get("name"))
+        if name == MASKED_SHOT and marker["screenshot"] and _masked_shot(att, out_dir):
+            files.append({"kind": "screenshot", "path": str(att["path"])})
+        elif (
+            name == "video"
+            and marker["video"]
+            and _evidence_file("video", att, out_dir)
+        ):
+            files.append({"kind": "video", "path": str(att["path"])})
+    # the screenshot first, as Playwright's own captures come
+    return sorted(files, key=lambda f: f["kind"] != "screenshot")
+
+
+def _masked_entry(
+    test: dict[str, Any], out_dir: Path, mask_note: str
+) -> tuple[list[dict[str, str]], list[str], bool]:
+    """Files, notes and whether a missing recording is excused, for one test."""
+    marker = _marker(test)
+    if marker is None:
+        return [], [mask_note], False
+    files = _masked_files(test, out_dir, marker)
+    cut = not marker["video"] and any(
+        str(a.get("name")) == "video"
+        for a in _dicts(_last_result(test).get("attachments"))
+    )
+    return files, [NOTE_VIDEO_CUT] if cut else [], cut
+
+
 def _wants_video(title: str, spec: dict[str, Any]) -> bool:
     """Tagged @video, in the title or as a tag option (the report drops the `@`)."""
     tags = spec.get("tags") if isinstance(spec.get("tags"), list) else []
     return "@video" in title or "video" in {str(t).lstrip("@") for t in tags}
 
 
-def _gaps(title: str, spec: dict[str, Any], status: str, files: list) -> list[str]:
-    """What a test leaves missing for its AC: a run, a screenshot, a recording."""
+def _gaps(
+    title: str, spec: dict[str, Any], status: str, files: list, video_cut: bool = False
+) -> list[str]:
+    """What a test leaves missing for its AC: a run, a screenshot, a recording.
+    A recording cut because masking failed is noted, not a gap."""
     gaps = [] if status == PASSED else [GAP_NOT_RUN]
     if not any(f["kind"] == "screenshot" for f in files):
         gaps.append(GAP_SHOT)
-    if _wants_video(title, spec) and not any(f["kind"] == "video" for f in files):
+    wants = _wants_video(title, spec) and not video_cut
+    if wants and not any(f["kind"] == "video" for f in files):
         gaps.append(GAP_VIDEO)
     return gaps
 
@@ -299,19 +384,24 @@ def ac_entries(
 ) -> list[dict[str, Any]]:
     """Per AC: id, title, result, files (absolute paths), notes and gaps, by AC.
 
-    With a mask list no file is kept: the evidence fixture's marker is what
-    proves a file was masked, and an unmarked file must not reach a PR.
+    With a mask list only what the evidence fixture's marker vouches for is
+    kept: its masked screenshot, and the recording when masking held. A test
+    without the marker keeps nothing; an unmarked file must not reach a PR.
     """
     by_ac: dict[str, dict[str, Any]] = {}
     for title, spec in _specs(report):
         ids = [a for a in ac_ids(title) if scope is None or a in scope]
         for test in _dicts(spec.get("tests")):
-            status, files = _status(test), _files(test, out_dir)
+            status = _status(test)
+            if masked:
+                files, notes, cut = _masked_entry(test, out_dir, mask_note)
+            else:
+                files, notes, cut = _files(test, out_dir), [], False
             got = {
                 "status": status,
-                "files": [] if masked else files,
-                "notes": [mask_note] if masked else [],
-                "gaps": _gaps(title, spec, status, files),
+                "files": files,
+                "notes": notes,
+                "gaps": _gaps(title, spec, status, files, cut),
             }
             for ac in ids:
                 by_ac[ac] = {**_merge(by_ac.get(ac), title, got), "id": ac}
