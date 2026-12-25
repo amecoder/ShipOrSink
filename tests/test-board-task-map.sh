@@ -19,7 +19,10 @@ declare -A NEED=(
   [AC-25]=6 [AC-26]=6 [AC-27]=8 [AC-28]=7 [AC-29]=6 [AC-30]=4
 )
 # ACs checked by a shell section below; the others of the feature land with their task.
-SHELL_ACS=(AC-03)
+SHELL_ACS=(AC-03 AC-08 AC-09 AC-35)
+STYLE="$ROOT/plugins/sos/output-styles/beginner-friendly.md"
+W="$(mktemp -d "${TMPDIR:-/tmp}/sos-board-map.XXXXXX")" || exit 99
+trap 'rm -rf "$W"' EXIT
 
 MOD_OUT=""
 MOD_RC=0
@@ -36,7 +39,7 @@ mod_ac() {  # mod_ac AC-NN
   tc="TC-0${ac#AC-}-"
   mod_tests
   # A TC number is counted once, however many tests carry it.
-  passed="$(grep -o "^(pass) TC-[0-9]*-[0-9]*" <<<"$MOD_OUT" | grep "$tc" | sort -u | grep -c .)"
+  passed="$(grep -oE '^\(pass\) TC-[0-9]+-[0-9]+' <<<"$MOD_OUT" | grep "$tc" | sort -u | grep -c .)"
   failed="$(grep -c "^(fail) $tc" <<<"$MOD_OUT")"
   # Another AC's failing test also makes the run exit 1: only a run without its pass/fail summary is broken.
   if [ "$MOD_RC" -ne 0 ] && ! grep -Eq '^ *[0-9]+ fail$' <<<"$MOD_OUT"; then
@@ -50,18 +53,114 @@ mod_ac() {  # mod_ac AC-NN
 
 ac_03() {
   echo "== AC-03 file sizes"
-  local f n over=0 seen=0
-  # awk counts a last line without a newline too; find reaches files in subfolders.
-  while IFS= read -r -d '' f; do
-    seen=$((seen + 1))
-    n="$(awk 'END { print NR }' "$f")"
-    if [ "$n" -gt 800 ]; then bad "AC-03: ${f#"$ROOT"/} has $n lines (over 800)"; over=1; fi
-  done < <(find "$BOARD/hooks" "$ROOT/plugins/sos-marks/hooks" -type f \( -name '*.ts' -o -name '*.tsx' \) -print0)
-  # No file read means the folders were not found, not that every file is small.
-  if [ "$seen" -eq 0 ]; then bad "AC-03: no hooks file was found to count"
-  elif [ "$over" -eq 0 ]; then ok "AC-03: every hooks file ($seen) is within 800 lines"; fi
+  local f n dir over=0 seen
+  # Each folder is counted on its own: one missing folder must not hide behind the other's files.
+  for dir in "$BOARD/hooks" "$ROOT/plugins/sos-marks/hooks"; do
+    seen=0
+    if [ ! -d "$dir" ]; then bad "AC-03: ${dir#"$ROOT"/} is missing"; over=1; continue; fi
+    # awk counts a last line without a newline too; find reaches files in subfolders.
+    while IFS= read -r -d '' f; do
+      seen=$((seen + 1))
+      n="$(awk 'END { print NR }' "$f")"
+      if [ "$n" -gt 800 ]; then bad "AC-03: ${f#"$ROOT"/} has $n lines (over 800)"; over=1; fi
+    done < <(find "$dir" -type f \( -name '*.ts' -o -name '*.tsx' \) -print0)
+    if [ "$seen" -eq 0 ]; then bad "AC-03: no hooks file was found in ${dir#"$ROOT"/}"; over=1
+    else ok "AC-03: ${dir#"$ROOT"/} has $seen hooks files"; fi
+  done
+  [ "$over" -eq 0 ] && ok "AC-03: every hooks file is within 800 lines"
   n="$(awk 'END { print NR }' "$BOARD/hooks/view.tsx")"
   if [ "$n" -le 478 ]; then ok "AC-03: view.tsx has $n lines (no more than 478)"; else bad "AC-03: view.tsx grew to $n lines (over 478)"; fi
+}
+
+# One assistant reply as a transcript the sos hooks read.
+mk_transcript() {  # mk_transcript <file> <reply text>
+  python3 - "$1" "$2" <<'PYEOF'
+import json, sys
+rows = [
+    {"type": "user", "message": {"role": "user", "content": "앞 질문"}},
+    {"type": "assistant", "message": {"id": "msg_1", "content": [{"type": "text", "text": sys.argv[2]}]}},
+]
+open(sys.argv[1], "w", encoding="utf-8").write("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n")
+PYEOF
+}
+# The hooks read options from settings.json: these checks must not meet the developer's own.
+HOOK_ENV=(env CLAUDE_CONFIG_DIR=/nonexistent/sos-test-config CLAUDE_CODE_ENTRYPOINT=cli
+          "CLAUDE_PLUGIN_ROOT=$ROOT/plugins/sos" "CLAUDE_PLUGIN_DATA=$W/data")
+shape() {  # shape <reply>: the decision-shape notice for that reply, in SHAPE_OUT
+  mk_transcript "$W/shape.jsonl" "$1"
+  SHAPE_OUT="$(printf '{"hook_event_name":"UserPromptSubmit","prompt":"다음","transcript_path":"%s"}' "$W/shape.jsonl" \
+    | "${HOOK_ENV[@]}" CLAUDE_PLUGIN_OPTION_DECISION_SHAPE=true bash "$ROOT/plugins/sos/hooks/decision-shape.sh" 2>/dev/null)"
+  SHAPE_RC=$?
+  # The hook writes JSON with \uXXXX escapes: read the words back out.
+  SHAPE_OUT="$(jq -r '.. | strings' <<<"$SHAPE_OUT" 2>/dev/null || printf '%s' "$SHAPE_OUT")"
+}
+GATE_N=0
+gate() {  # gate <reply> [prompt]: the restate gate's state after <prompt> (default 응) answers <reply>
+  GATE_N=$((GATE_N + 1))
+  local s="map$GATE_N" in
+  mk_transcript "$W/gate$GATE_N.jsonl" "$1"
+  in="$(jq -nc --arg s "$s" --arg p "${2:-응}" --arg t "$W/gate$GATE_N.jsonl" \
+    '{hook_event_name:"UserPromptSubmit",session_id:$s,prompt:$p,transcript_path:$t}')"
+  GATE_OUT="$("${HOOK_ENV[@]}" CLAUDE_PLUGIN_OPTION_RESTATE_GATE=true CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= \
+    bash "$ROOT/plugins/sos/hooks/restate-gate.sh" prompt <<<"$in" 2>/dev/null)"
+  GATE_OUT="$(jq -r '.. | strings' <<<"$GATE_OUT" 2>/dev/null || printf '%s' "$GATE_OUT")"
+  GATE_STATE="$(jq -r '.state // "?"' "$W/data/restate-gate/$s.json" 2>/dev/null || echo none)"
+}
+# Over 40 characters: the shape check reads no shorter body, so a shorter one would pass by itself.
+REPORT='작업 현황 패널의 열쇠말 줄 읽기를 끝냈어. 테스트 12개가 모두 통과했고, 바뀐 파일은 세 개야.'
+list_with() {  # list_with <state> <indented line>: a report whose one open task carries that line
+  printf '%s\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 모델을 올릴지 정하기 (%s)\n     %s' "$REPORT" "$1" "$2"
+}
+
+ac_08() {
+  echo "== AC-08 the output style teaches keyword lines"
+  mod_ac AC-08
+  local block line missing=0
+  # The style's code block that holds 「정할 것:」, as the mod test must hold it line for line.
+  block="$(awk '/^```/ { if (f) { if (b ~ /정할 것:/) { printf "%s", b; exit } f = 0; b = ""; next } f = 1; next } f { b = b $0 "\n" }' "$STYLE")"
+  if [ -z "$block" ]; then bad "AC-08: the style has no code block with 정할 것:"
+  else
+    while IFS= read -r line; do
+      [ -z "${line// }" ] && continue
+      grep -qF -- "$line" "$BOARD/hooks/keys.test.ts" || { bad "AC-08: keys.test.ts lacks the style's line: $line"; missing=1; }
+    done <<<"$block"
+    [ "$missing" -eq 0 ] && ok "AC-08 the style's example block is the one the mod test reads"
+  fi
+  if bash "$ROOT/tests/test-output-style.sh" >"$W/style.log" 2>&1; then ok "AC-08 the output style checks pass"
+  else bad "AC-08 the output style checks fail: $(grep FAIL "$W/style.log" | head -3)"; fi
+}
+
+ac_09() {
+  echo "== AC-09 keyword lines leave the two hooks as they were"
+  shape "$(list_with '결정 대기' '정할 것: 5.6으로 올릴지 / 추천: 올린다 — 같은 값에 성능이 높아')"
+  if [ "$SHAPE_RC" -eq 0 ] && [ -z "$SHAPE_OUT" ]; then ok "AC-09 keyword lines alone raise no shape notice"
+  else bad "AC-09 keyword lines alone raised a notice (rc=$SHAPE_RC): ${SHAPE_OUT:0:200}"; fi
+  # The hook skips a body under 40 characters, so the body is a full report.
+  shape "$(printf '새 모델이 나왔어. 값은 같고 성능은 더 높다고 해. 메인 모델을 올릴지 어느 쪽으로 할지 정해 줘.\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 모델을 올릴지 정하기 (결정 대기)\n     추천: 올린다\n  2. 지금 — 서버를 옮길지 정하기 (결정 대기)\n     추천: 옮긴다')"
+  if grep -q '선택지 목록' <<<"$SHAPE_OUT"; then ok "AC-09 a missing block is still reported beside keyword lines"
+  else bad "AC-09 a missing block went unreported (rc=$SHAPE_RC): ${SHAPE_OUT:0:200}"; fi
+  gate "$(printf '%s\n\n---\n\n열린 작업 (이 세션)\n  4. 지금 — 넣을지. 추천: 미루기 (결정 대기)' "$REPORT")"
+  if [ "$GATE_STATE" = unlocked ]; then ok "AC-09 a marker on the waiting line unlocks as before"
+  else bad "AC-09 a marker on the waiting line left the state $GATE_STATE"; fi
+}
+
+ac_35() {
+  echo "== AC-35 a keyword line's 추천 under a waiting line is a marker"
+  gate "$(list_with '결정 대기' '추천: 올린다')"
+  if [ "$GATE_STATE" = unlocked ]; then ok "AC-35 a marker in a keyword line under a waiting line unlocks"
+  else bad "AC-35 a keyword line under a waiting line left the state $GATE_STATE"; fi
+  gate "$(list_with '진행 중' '추천: 올린다')"
+  if [ "$GATE_STATE" = locked ]; then ok "AC-35 a keyword line under a non-waiting line does not unlock"
+  else bad "AC-35 a keyword line under a non-waiting line left the state $GATE_STATE"; fi
+  local body i
+  # 50 lines: the gate reads the first 10 and the last 20, so line 25 sits in the middle it skips.
+  body="$(for i in $(seq 1 50); do if [ "$i" -eq 25 ]; then echo '  추천: 올린다'; else echo "보고 줄 $i."; fi; done)"
+  gate "$body"
+  if [ "$GATE_STATE" = locked ]; then ok "AC-35 an indented marker outside the list does not unlock"
+  else bad "AC-35 an indented marker outside the list left the state $GATE_STATE"; fi
+  gate "$REPORT" "HANDOFF 고쳐 줘"
+  if grep -qF '그 아래 열쇠말 줄' <<<"$GATE_OUT"; then ok "AC-35 the locked notice names keyword lines"
+  else bad "AC-35 the locked notice does not name keyword lines: ${GATE_OUT:0:200}"; fi
 }
 
 run_ac() {  # run_ac AC-NN; returns 2 for an AC this script does not know
@@ -78,5 +177,5 @@ if [ $# -gt 0 ]; then
   summary
   exit $?
 fi
-for ac in "${SHELL_ACS[@]}" $(printf '%s\n' "${!NEED[@]}" | sort -V); do run_ac "$ac"; done
+for ac in $(printf '%s\n' "${SHELL_ACS[@]}" "${!NEED[@]}" | sort -uV); do run_ac "$ac"; done
 summary

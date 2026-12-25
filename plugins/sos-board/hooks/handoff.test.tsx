@@ -118,3 +118,15 @@ test('the saved group folds, and a saved task opens on its own screen as saved',
   expect(all).not.toContain('목록에서 빠짐')
   await ui.unmount()
 })
+
+test('TC-006-4 older saved blocks read to the same values', () => {
+  const single = '<!-- open-tasks:start -->\n## 직전 세션 열린 작업\n\n열린 작업 (이 세션)\n  1. 예전 모양 (결정 대기)\n\n<!-- open-tasks:end -->'
+  expect(parseSaved(single)).toEqual([{ label: '', tasks: [{ when: '', text: '예전 모양', state: '결정 대기', note: '' }] }])
+  expect(parseSaved(TWO)).toEqual([
+    { label: '세션 aaaa1111 · 12-22 14:54 저장', tasks: [
+      { when: '지금', text: 'sos mod 작업 이어 가기', state: '진행 중', note: '/clear 뒤에 시작' },
+      { when: '지금', text: '리눅스에서 git pull 뒤 import 하기', state: '사용자', note: '' },
+    ] },
+    { label: '세션 bbbb2222 · 12-20 00:38 저장', tasks: [{ when: '날짜 없음', text: '옛 목록의 일 그대로 두기', state: '보류', note: '' }] },
+  ])
+})

@@ -42,4 +42,10 @@ printf '%s\n' "$items" | sed -E 's/^  [0-9]+\. //' \
   | sort -c -n 2>/dev/null && ok "example ordered 지금 → date → condition → 날짜 없음" || bad "example out of date order"
 printf '%s\n' "$items" | grep -q '(진행 중) — `/clear` 뒤에 시작' && ok "example has a resume line after the status paren" || bad "example resume line missing"
 
+echo "O8 keyword lines: the five keywords and their rules are in the open tasks section"
+section="$(awk '/^## 맥락 줄과 열린 작업$/{f=1; next} f && /^## /{exit} f' "$STYLE")"
+for word in '`정할 것`' '`추천`' '`왜`' '`뒤`' '`같은 일`' '꼭 쓴다' '있을 때만' '번호 줄에 쓰지 않는다' '번호 줄의 모양은 그대로다'; do
+  printf '%s\n' "$section" | grep -qF -- "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
+done
+
 summary
