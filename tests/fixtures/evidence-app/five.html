@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>app five</title>
+<style>
+  body { margin: 0; padding: 40px; background: #fff; color: #000; font-family: sans-serif; }
+  h1 { font-size: 64px; font-weight: 900; margin: 0 0 40px; }
+  .card { font-size: 72px; font-weight: 900; letter-spacing: 4px; padding: 20px 0; opacity: 1; transition: opacity 3s linear; }
+</style></head>
+<body>
+  <h1>PAGE FIVE</h1>
+  <!-- a card that fills in from an API answer and turns private while it fades (PR #103 review) -->
+  <div class="card" id="card">loading</div>
+  <script>
+    setTimeout(() => {
+      const card = document.getElementById("card");
+      card.textContent = "SECRET7Q4X";
+      card.classList.add("private");
+    }, 300);
+  </script>
+</body>
+</html>

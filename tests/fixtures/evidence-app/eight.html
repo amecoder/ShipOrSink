@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>app eight</title>
+<style>
+  body { margin: 0; padding: 40px; background: #fff; color: #000; font-family: sans-serif; }
+  h1 { font-size: 64px; font-weight: 900; margin: 0 0 40px; }
+</style></head>
+<body>
+  <h1>PAGE EIGHT</h1>
+  <!-- a web component whose theme edits its adopted sheets in place, then a field filled by script (PR #103 review) -->
+  <login-box></login-box>
+  <script>
+    customElements.define("login-box", class extends HTMLElement {
+      connectedCallback() {
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = '<input id="field" placeholder=" " style="font-size: 72px; font-weight: 900; letter-spacing: 4px; border: 0; width: 900px; font-family: sans-serif">';
+        setTimeout(() => {
+          const theme = new CSSStyleSheet();
+          theme.replaceSync(":host { display: block; }");
+          root.adoptedStyleSheets.splice(0, root.adoptedStyleSheets.length, theme);
+        }, 200);
+        setTimeout(() => { root.getElementById("field").value = "SECRET7Q4X"; }, 400);
+        // any later DOM change lets a repair-only fixture put the masking back before its last check
+        setTimeout(() => { root.appendChild(document.createElement("span")); }, 900);
+      }
+    });
+  </script>
+</body>
+</html>

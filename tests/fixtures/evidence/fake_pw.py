@@ -18,6 +18,9 @@ from __future__ import annotations
 #   mode commit     the run makes a commit in its folder (HEAD moves)
 #   mode orphan     leaves a child that ignores SIGTERM and holds stdout, then
 #                   sleeps 30 s (pids in sleep.pids)
+#   marker          JSON body of the evidence fixture's `sos-mask` marker: every
+#                   test attaches it, and the masked `sos-evidence` screenshot
+#                   when the marker says screenshot true
 #   mode attachold  no page screenshot: the test only calls
 #                   testInfo.attach('screenshot', { path: <old PNG> }), which
 #                   Playwright copies to <test folder>/attachments/<name>-<sha1>.png
@@ -26,6 +29,7 @@ from __future__ import annotations
 # sees title and tags; test folders sit in <SOS_EVIDENCE_OUT>/results (the
 # evidence config's outputDir), and the page screenshot is test-finished-1.png,
 # test-failed-1.png when the test failed.
+import base64
 import hashlib
 import json
 import os
@@ -84,6 +88,69 @@ if not rest or rest[0] != "playwright":
     sys.exit("fake npx: only playwright")
 rest = rest[1:]
 STRICT = os.path.exists(os.path.join(F, "pw-strict"))
+
+
+def mask_marker(d, title, n, attach):
+    """What evidence-fixture.ts attaches, added to `attach`: the masked
+    screenshot when the marker says so (testInfo.attach copies it to
+    attachments/sos-evidence-<sha1>.png; its sha256 goes into the marker when
+    the marker has none, and into masked.sha) and the `sos-mask` JSON body.
+    marker-mode bends it for the PR #103 review cases: dup (a second marker
+    with video true before the real one), plain (the marker as text/plain),
+    foreignshot (an extra unmasked PNG attached as sos-evidence), foreignvideo
+    (the recording lives in another test's folder), pathlessvideo (the
+    recording attachment has no path), extravideo (a second recording, as
+    another context leaves, in the test folder). The marker's `pages` is 1
+    unless it gives one. Titles holding a line of nomarker get
+    no marker at all."""
+    if any(t and t in title for t in read("nomarker").splitlines()):
+        return
+    body = json.loads(read("marker"))
+    body.setdefault("pages", 1)
+    mode = read("marker-mode")
+    if body.get("screenshot"):
+        data = png(f"masked {title}#{n}")
+        p = os.path.join(
+            d, "attachments", f"sos-evidence-{hashlib.sha1(data).hexdigest()}.png"
+        )
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        sha = hashlib.sha256(data).hexdigest()
+        body.setdefault("sha256", sha)
+        with open(os.path.join(F, "masked.sha"), "a", encoding="utf-8") as fh:
+            fh.write(sha + "\n")
+        attach.append({"name": "sos-evidence", "contentType": "image/png", "path": p})
+    if mode == "foreignshot":
+        data = png(f"unmasked {title}#{n}")
+        p = os.path.join(
+            d, "attachments", f"sos-evidence-{hashlib.sha1(data).hexdigest()}.png"
+        )
+        with open(p, "wb") as fh:
+            fh.write(data)
+        attach.append({"name": "sos-evidence", "contentType": "image/png", "path": p})
+    for a in attach:
+        if a["name"] != "video":
+            continue
+        if mode == "foreignvideo":
+            other = os.path.join(os.path.dirname(d), f"zz-other-{n}")
+            os.makedirs(other, exist_ok=True)
+            a["path"] = os.path.join(other, "video.webm")
+            with open(a["path"], "wb") as fh:
+                fh.write(b"\x1a\x45\xdf\xa3 other webm")
+        elif mode == "pathlessvideo":
+            del a["path"]
+    if mode == "extravideo":
+        extra = os.path.join(d, "video-1.webm")
+        with open(extra, "wb") as fh:
+            fh.write(b"\x1a\x45\xdf\xa3 another context")
+        attach.append({"name": "video", "contentType": "video/webm", "path": extra})
+    kind = "text/plain" if mode == "plain" else "application/json"
+    if mode == "dup":
+        lie = base64.b64encode(json.dumps({**body, "video": True}).encode()).decode()
+        attach.append({"name": "sos-mask", "contentType": kind, "body": lie})
+    encoded = base64.b64encode(json.dumps(body).encode()).decode()
+    attach.append({"name": "sos-mask", "contentType": kind, "body": encoded})
 
 
 def hang(extra=()):
@@ -305,6 +372,8 @@ for n, (title, status) in enumerate(picked):
             with open(vid, "wb") as fh:
                 fh.write(b"\x1a\x45\xdf\xa3 fake webm " + title.encode())
             attach.append({"name": "video", "contentType": "video/webm", "path": vid})
+        if read("marker"):
+            mask_marker(d, title, n, attach)
         if status != "passed":
             errors = [{"message": "Error: expect(locator).toBeVisible() failed"}]
             print(f"  1) {title}\n    Error: expect(locator).toBeVisible() failed")

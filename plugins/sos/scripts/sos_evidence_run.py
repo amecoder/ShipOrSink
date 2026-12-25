@@ -28,6 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+# scripts/ is on sys.path (sos_evidence.py puts it there before importing this module)
+from sos_evidence_mask import masked_entry  # pyright: ignore[reportMissingImports]  # see above
+
 AC_RE = re.compile(r"(?<![A-Za-z0-9_-])AC-[0-9]+(?![A-Za-z0-9_])")
 PASSED = "passed"
 NOT_FAILED = frozenset({"passed", "skipped"})
@@ -256,12 +259,16 @@ def _wants_video(title: str, spec: dict[str, Any]) -> bool:
     return "@video" in title or "video" in {str(t).lstrip("@") for t in tags}
 
 
-def _gaps(title: str, spec: dict[str, Any], status: str, files: list) -> list[str]:
-    """What a test leaves missing for its AC: a run, a screenshot, a recording."""
+def _gaps(
+    title: str, spec: dict[str, Any], status: str, files: list, video_cut: bool = False
+) -> list[str]:
+    """What a test leaves missing for its AC: a run, a screenshot, a recording.
+    A recording cut because masking failed is noted, not a gap."""
     gaps = [] if status == PASSED else [GAP_NOT_RUN]
     if not any(f["kind"] == "screenshot" for f in files):
         gaps.append(GAP_SHOT)
-    if _wants_video(title, spec) and not any(f["kind"] == "video" for f in files):
+    wants = _wants_video(title, spec) and not video_cut
+    if wants and not any(f["kind"] == "video" for f in files):
         gaps.append(GAP_VIDEO)
     return gaps
 
@@ -299,20 +306,57 @@ def ac_entries(
 ) -> list[dict[str, Any]]:
     """Per AC: id, title, result, files (absolute paths), notes and gaps, by AC.
 
-    With a mask list no file is kept: the evidence fixture's marker is what
-    proves a file was masked, and an unmarked file must not reach a PR.
+    With a mask list only what the evidence fixture's marker vouches for is
+    kept: its masked screenshot, and the recording when masking held. A test
+    without the marker keeps nothing; an unmarked file must not reach a PR.
     """
     by_ac: dict[str, dict[str, Any]] = {}
+    unmarked: set[str] = set()
+    seen: set[str] = set()
     for title, spec in _specs(report):
         ids = [a for a in ac_ids(title) if scope is None or a in scope]
+        if not ids:
+            continue
         for test in _dicts(spec.get("tests")):
-            status, files = _status(test), _files(test, out_dir)
+            status = _status(test)
+            files, notes, cut, ok = _test_files(test, out_dir, masked, mask_note)
+            if not ok:
+                unmarked.update(ids)
+            if masked:
+                # a file another test already brought is not this test's evidence
+                files = [f for f in files if f["path"] not in seen]
+                seen.update(f["path"] for f in files)
             got = {
                 "status": status,
-                "files": [] if masked else files,
-                "notes": [mask_note] if masked else [],
-                "gaps": _gaps(title, spec, status, files),
+                "files": files,
+                "notes": notes,
+                "gaps": _gaps(title, spec, status, files, cut),
             }
             for ac in ids:
                 by_ac[ac] = {**_merge(by_ac.get(ac), title, got), "id": ac}
+    for ac in unmarked:
+        by_ac[ac] = _unmarked(by_ac[ac], mask_note)
     return [by_ac[a] for a in sorted(by_ac, key=ac_key)]
+
+
+def _test_files(
+    test: dict[str, Any], out_dir: Path, masked: bool, mask_note: str
+) -> tuple[list[dict[str, str]], list[str], bool, bool]:
+    """Files, notes, excused missing recording, and whether a mask marker held."""
+    if not masked:
+        return _files(test, out_dir), [], False, True
+    atts = _dicts(_last_result(test).get("attachments"))
+    return masked_entry(
+        atts,
+        out_dir,
+        RESULTS_DIR,
+        lambda a: _evidence_file("video", a, out_dir),
+        mask_note,
+    )
+
+
+def _unmarked(entry: dict[str, Any], mask_note: str) -> dict[str, Any]:
+    """An AC with one unmarked test keeps no file at all (AC-12)."""
+    notes = entry["notes"] + ([] if mask_note in entry["notes"] else [mask_note])
+    gaps = entry["gaps"] + ([] if GAP_SHOT in entry["gaps"] else [GAP_SHOT])
+    return {**entry, "files": [], "notes": notes, "gaps": gaps}
