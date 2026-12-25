@@ -20,7 +20,7 @@ test('TC-006-5 a board stored before keyword lines is drawn', async ($: any, on:
   const board = {
     context: { place: '맥 · my-app', task: '작업 현황 패널', now: '설계 정리 끝', next: '' },
     earlier: [], steps: [], finished: [], dropped: [], asks: [],
-    tasks: [old('예전에 저장한 첫 일', '진행 중'), old('예전에 저장한 둘째 일', '사용자')],
+    tasks: [old('예전에 저장한 첫 일', '결정 대기'), old('예전에 저장한 둘째 일', '사용자')],
   }
   world(on, { store: { 'board:s1': { shape: 'board-2', board } } })
   await start($)

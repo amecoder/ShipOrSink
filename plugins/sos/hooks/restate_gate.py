@@ -105,8 +105,8 @@ EN_MARKERS = re.compile(
 )
 # Markers count only where an approval request sits: the first HEAD_LINES lines (a restatement opens
 # the reply), the last TAIL_LINES lines (a decision block or "진행할까?" closes it), and open-task lines
-# still waiting for a decision. A marker in the middle of a long report, or on any other open-task line,
-# does not ask for approval. Lines are counted without blank lines and without the open-task list.
+# still waiting for a decision with the keyword lines indented right under them ("추천: 올린다"). A marker
+# in the middle of a long report, or on any other open-task line, does not ask for approval. Lines are counted without blank lines and without the open-task list.
 HEAD_LINES = 10
 TAIL_LINES = 20
 WAITING = "결정 대기"
@@ -118,6 +118,9 @@ OPEN_TASKS = re.compile(
 EMPHASIS = re.compile(r"[*_]")
 # Lines of the list under the head: blank, indented, numbered or bulleted.
 LIST_ITEM = re.compile(r"^(?:\s*$|\s+\S|\s*(?:\d+[.)]|[-*•])\s)")
+# A numbered or bulleted item of the list, and a keyword line under one (the output style's 「열쇠말 줄」).
+LIST_HEAD = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s")
+KEY_LINE = re.compile(r"^\s+(?:정할 것|추천|왜|뒤|같은 일):")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 # ㅇㅇ, dmd (응) and tmddls (승인) are the same words typed with the keyboard left in the other layout.
 # "~자" words are a fixed list, not any word ending in 하자: "중지하자", "생략하자", "롤백하자" or a negation
@@ -332,7 +335,7 @@ LOCKED_NOTICE = (
     "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
     "나머지 도구는 막힌다. 바꾸는 일이 필요하면 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
     '그 답에 되짚는 문장("이해한"·"이해했어"), 정할 것 묶음의 "내 추천은", 번호 질문의 "추천:", "진행할까" 가운데 '
-    '하나가 답 앞 10줄이나 끝 20줄(열린 작업 목록은 빼고 세며, 목록에서는 "결정 대기" 줄만 본다) 안에 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
+    '하나가 답 앞 10줄이나 끝 20줄(열린 작업 목록은 빼고 세며, 목록에서는 "결정 대기" 줄과 그 아래 열쇠말 줄만 본다) 안에 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
     '"Shall I proceed"). 사용자가 {words} 로 답하면 풀린다. '
     '승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 "이해한 대로 진행할까?"라고 묻는다. '
     "바꾸는 것이 없는 질문과 조회에는 바로 답한다."
@@ -386,14 +389,19 @@ def marker_zone(reply: str) -> str:
     body: list[str] = []
     waiting: list[str] = []
     in_list = False
+    under_waiting = False  # the last item of the list waits for a decision
     for line in reply.splitlines():
         if OPEN_TASKS.match(EMPHASIS.sub("", line).strip()):
             in_list = True
             continue
         if in_list and LIST_ITEM.match(line):
-            waiting = [*waiting, line] if WAITING in line else waiting
+            if LIST_HEAD.match(line):
+                under_waiting = WAITING in line
+            keyed = under_waiting and bool(KEY_LINE.match(line))
+            waiting = [*waiting, line] if WAITING in line or keyed else waiting
             continue
         in_list = False
+        under_waiting = False
         body = [*body, line]
     lines = [line for line in body if line.strip()]
     return "\n".join(lines[:HEAD_LINES] + lines[HEAD_LINES:][-TAIL_LINES:] + waiting)

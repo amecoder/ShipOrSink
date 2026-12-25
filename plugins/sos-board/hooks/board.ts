@@ -1,15 +1,14 @@
 // What the work board pane shows, read from replies and plan calls. Pure functions: no model is called, because
 // the context line and the open tasks list already have a fixed form (docs/specs/2026-12-19_작업-현황-패널.md).
 import type { Board, Context, Step, Task } from '../types'
-import { fenced, runs, splitOpenTasks } from './text'
+import { fieldsOf, groupItems, plain } from './keys'
+import { fenced, splitOpenTasks } from './text'
 
 export const EMPTY_BOARD: Board = { context: null, earlier: [], steps: [], finished: [], tasks: [], dropped: [], asks: [] }
 const EARLIER_KEPT = 3
 const LIST_KEPT = 30
 
-// Words as the person reads them: marks, bold, inline code and link targets taken off.
-export const plain = (text: string) =>
-  runs(text).map(r => r.text).join('').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/`/g, '').trim()
+export { plain }
 
 const CONTEXT = /^▶\s*\[([^\]]+)\]\s*작업:\s*(.+)$/
 const NEXT = /\s*\(남은 것:\s*(.+)\)\s*$/
@@ -67,13 +66,9 @@ export function parseTasks(reply: string): Task[] | null {
     const inFence = fenced(lines)
     return lines.some((l, i) => !inFence[i] && NO_TASKS.test(l)) ? [] : null
   }
-  // An indented line with no number goes on from the item above it.
-  const items = found.items.reduce<string[]>((out, l) => {
-    const text = l.match(NUMBERED)?.[1]
-    if (text !== undefined) return [...out, text]
-    return out.length === 0 ? out : [...out.slice(0, -1), `${out[out.length - 1]} ${l.trim()}`]
-  }, [])
-  return items.length === 0 ? null : items.map(parseTask)
+  // An indented line with no number is a keyword line of the item above it, or goes on from that item (keys.ts).
+  const items = groupItems(found.items, NUMBERED)
+  return items.length === 0 ? null : items.map(i => ({ ...parseTask(i.head), ...fieldsOf(i.keys) }))
 }
 
 // Replies reword a task from one list to the next, so names are compared by shared letter pairs (Dice). Numbers and
