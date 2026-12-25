@@ -14,6 +14,10 @@ from __future__ import annotations
 #     recordings of Playwright's own.
 # Anything else (no marker, two markers, a marker of another type, a file of
 # another test, a PNG attached under the same name) keeps nothing.
+# Accepted limit: which recording belongs to which page is not recorded by
+# Playwright, so a test that opens a second recording context while this
+# context's recording breaks can pass the other context's recording off as
+# this one's. evidence-fixture.ts tells projects not to use such tests.
 import base64
 import binascii
 import hashlib
@@ -125,10 +129,12 @@ def masked_entry(
     m = marker(atts)
     if m is None:
         return [], [mask_note], False, False
+    # the marker's own word on the recording is kept whatever else fails
+    cut_note = [] if m["video"] else [NOTE_VIDEO_CUT]
     results = (out_dir / results_dir).resolve()
     shot = _shot(atts, results, m["sha256"]) if m["screenshot"] else None
     if shot is None:
-        return [], [mask_note], False, True
+        return [], [mask_note, *cut_note], False, True
     files = [{"kind": "screenshot", "path": str(shot)}]
     videos = _own_videos(atts, shot.parent.parent, is_video)
     # trusted only when masking held and every recording is one of the

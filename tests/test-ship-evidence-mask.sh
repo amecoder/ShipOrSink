@@ -303,6 +303,14 @@ r103b_2_video_without_pages() {  # a marker that trusts video but names no page 
   chk "status SKIP" status_is SKIP
 }
 
+r103c_1_no_shot_no_video() {  # a marker that says neither held: both notes stay
+  masked_video_case '{"screenshot": false, "video": false, "sha256": null}'
+  is "AC-01 keeps no file" "[]" "$(ac_files AC-01)"
+  chk "notes say 가림 적용 안 됨" ac_notes_have AC-01 "가림 적용 안 됨"
+  chk "notes say 영상 뺌: 가림 실패" ac_notes_have AC-01 "영상 뺌: 가림 실패"
+  chk "status SKIP" status_is SKIP
+}
+
 r103b_real_1_display_contents() {  # a match with display: contents and a child that insists on showing
   real_ready || return
   real_init yes four; real_run
@@ -352,7 +360,7 @@ r103_7_wrong_sha() {  # the marker names another screenshot
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     case "$fn" in
       tc_011_*|r103_real_*|r103b_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;

@@ -9,6 +9,10 @@
  *   - 가림 목록이 있는데 이 파일의 test 를 쓰지 않은 테스트의 화면은 PR 에 올라가지 않는다
  *   - 시험용 계정과 고정 데이터를 쓴다. 가림은 실수를 줄이는 장치이지 실제 고객 데이터를 다뤄도 된다는 뜻이 아니다
  *   - iframe 안의 요소는 확인하지 않는다. 가릴 것은 맨 위 문서에 둔다
+ *   - 막는 것은 보통 E2E 시험에서 실수로 생기는 노출이다. 시험 코드가 일부러 가림을 걷어 내거나
+ *     (예: 문서가 로드되기 전에 page.evaluate 로 인라인 스타일을 지우고 바로 다시 넣기),
+ *     같은 테스트에서 다른 브라우저 컨텍스트를 열어 녹화하면서 이 컨텍스트의 녹화가 깨지는 경우는
+ *     막지 못한다. 그런 시험은 증거 대상으로 쓰지 않는다
  *
  * Without SOS_EVIDENCE_MASK (an ordinary `playwright test`) `test` is
  * @playwright/test's own. With it, an automatic fixture per test:
@@ -16,10 +20,10 @@
  *      before the page is painted (context.addInitScript; a MutationObserver
  *      puts an inline `opacity: 0 !important` on each match as it appears, from
  *      a microtask, and microtasks run before the first rendering step);
- *   2. checks every document of every page when it is committed and when it
- *      has loaded: the init script ran there and every match is transparent.
- *      A document that fails, or is left before it can be checked, may have
- *      shown the secret: the recording is not trusted. The masking is then put
+ *   2. checks every document of every page once it is parsed and when it has
+ *      loaded: the init script ran there and every match is transparent.
+ *      A document that fails, or is left before it has loaded and been
+ *      checked, may have shown the secret: the recording is not trusted. The masking is then put
  *      in again so the final screenshot is still masked;
  *   3. when the test ends, checks the page again, takes a full-page screenshot
  *      with the matches and everything inside them masked, attaches it as
@@ -51,9 +55,10 @@ function readMask(raw: string | undefined): string[] {
 
 const mask = readMask(process.env.SOS_EVIDENCE_MASK);
 const list = mask.join(", ");
-// the style sheet hides what the matches hold; the matches themselves get an
-// inline `opacity: 0 !important`, which no author style sheet can override
-const css = `:is(${list}) * { visibility: hidden !important; }`;
+// the style sheet hides the matches and what they hold the moment anything
+// matches; the matches also get an inline `opacity: 0 !important`, which no
+// author style sheet can override
+const css = `:is(${list}) { opacity: 0 !important; } :is(${list}) * { visibility: hidden !important; }`;
 
 // Runs in the page, before its own scripts, in every document: keeps the style
 // sheet in, and keeps every match transparent with a box of its own
@@ -81,12 +86,8 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
     }
   };
   put();
-  new MutationObserver(put).observe(document, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["style", "class", "id"],
-  });
+  // any attribute may make an element match a selector
+  new MutationObserver(put).observe(document, { childList: true, subtree: true, attributes: true });
 }
 
 // Runs in the page: the init script ran here and every match is transparent.
@@ -125,6 +126,7 @@ function watch(context: BrowserContext, checks: Promise<boolean>[], pages: Page[
   const follow = (p: Page) => {
     pages.push(p);
     let doc = 0;
+    let loaded = true;
     const checkDoc = async (mine: number, state: "domcontentloaded" | "load") => {
       try {
         await p.waitForLoadState(state);
@@ -135,12 +137,19 @@ function watch(context: BrowserContext, checks: Promise<boolean>[], pages: Page[
       return ok && doc === mine;
     };
     p.on("framenavigated", (frame) => {
-      if (frame === p.mainFrame()) {
-        doc += 1;
-        checks.push(checkDoc(doc, "domcontentloaded"));
+      if (frame !== p.mainFrame()) {
+        return;
       }
+      if (!loaded) {
+        // the document before this one was left before it loaded and was checked
+        checks.push(Promise.resolve(false));
+      }
+      doc += 1;
+      loaded = false;
+      checks.push(checkDoc(doc, "domcontentloaded"));
     });
     p.on("load", () => {
+      loaded = true;
       checks.push(checkDoc(doc, "load"));
     });
   };
