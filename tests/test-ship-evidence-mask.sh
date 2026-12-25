@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Ship evidence step, task T2: masking. TC-012 plays Playwright with the fake
+# (tests/fixtures/evidence/fake_pw.py) and checks how sos_evidence.py treats
+# the evidence fixture's markers. TC-011 runs the real Playwright on the pages
+# in tests/fixtures/evidence-app/ and reads the screenshot and video frames
+# with tesseract: it needs SOS_EVIDENCE_REAL=1, ffmpeg, tesseract and a
+# node_modules holding @playwright/test (SOS_EVIDENCE_PW_MODULES, default
+# ~/.cache/sos-test-tools/pw/node_modules) with its Chromium installed.
+# Usage: test-ship-evidence-mask.sh [TC-prefix]   e.g. TC-012
+# A prefix that matches no case exits 1, so an empty run never reads as a pass.
+# shellcheck source=SCRIPTDIR/_lib.sh
+. "$(dirname "$0")/_lib.sh"
+# shellcheck source=SCRIPTDIR/_evidence_lib.sh
+. "$(dirname "$0")/_evidence_lib.sh"
+TEMPLATES="$PLUGIN/standards/common/testing-templates"
+APP="$ROOT/tests/fixtures/evidence-app"
+SECRET="SECRET7Q4X"
+TAB="$(printf '\t')"
+CUR=""
+
+chk() {  # chk <description> <command...>: ok when the command succeeds
+  local d=$1; shift
+  if "$@"; then ok "$CUR $d"; else bad "$CUR $d"; fi
+}
+is() {  # is <description> <expected> <actual>
+  if [ "$2" = "$3" ]; then ok "$CUR $1"; else bad "$CUR $1 (expected [$2], got [$3])"; fi
+}
+last_starts() { case "$LAST" in "$1"*) return 0 ;; *) return 1 ;; esac; }
+status_is() { [ "$(rq 'r["status"]')" = "$1" ]; }
+ac_files() { rq "[f['kind'] for a in r['acs'] if a['id'] == '$1' for f in a['files']]"; }
+ac_notes_have() { rq "'\n'.join(n for a in r['acs'] if a['id'] == '$1' for n in a['notes'])" | grep -qF -- "$2"; }
+mask_on() { printf '{ "mask": [".private"] }\n' > "$R/.sos-evidence.json"; }
+marker() { printf '%s\n' "$1" > "$FK/marker"; }
+screen_change() { printf 'export const Login = () => <button>sign in</button>;\n' > "$R/src/Login.tsx"; }
+# shot_is_masked: the one screenshot recorded is the fixture's masked one
+shot_is_masked() {
+  python3 - "$(ev_result_path)" "$FK/masked.sha" <<'EOF'
+import json, sys
+r = json.load(open(sys.argv[1], encoding="utf-8"))
+want = set(open(sys.argv[2], encoding="utf-8").read().split())
+shots = [f["sha256"] for a in r["acs"] for f in a["files"] if f["kind"] == "screenshot"]
+assert len(shots) == 1 and shots[0] in want, (shots, want)
+EOF
+}
+
+tc_012_1() {  # mask list, no marker: nothing kept
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}passed"
+  mask_on; screen_change; ev_commit
+  ev_run run main
+  is "exit 0" 0 "$RC"
+  is "AC-01 keeps no file" "[]" "$(ac_files AC-01)"
+  chk "AC-01 notes say 가림 적용 안 됨" ac_notes_have AC-01 "가림 적용 안 됨"
+  chk "status SKIP" status_is SKIP
+}
+
+tc_012_2() {  # video masking failed: screenshot kept, video dropped
+  ev_init "AC-01 메뉴가 열린다 @video${TAB}passed"
+  mask_on; screen_change; ev_commit
+  marker '{"screenshot": true, "video": false}'
+  ev_run run main
+  is "exit 0" 0 "$RC"
+  is "AC-01 keeps only a screenshot" '["screenshot"]' "$(ac_files AC-01)"
+  chk "the screenshot is the masked sos-evidence one" shot_is_masked
+  chk "AC-01 notes say 영상 뺌: 가림 실패" ac_notes_have AC-01 "영상 뺌: 가림 실패"
+  chk "status PASS" status_is PASS
+}
+
+tc_012_3() {  # both masked: screenshot and video, never the automatic screenshot
+  ev_init "AC-01 메뉴가 열린다 @video${TAB}passed"
+  mask_on; screen_change; ev_commit
+  marker '{"screenshot": true, "video": true}'
+  ev_run run main
+  is "exit 0" 0 "$RC"
+  is "AC-01 keeps a screenshot and a video" '["screenshot", "video"]' "$(ac_files AC-01)"
+  chk "the screenshot is the masked sos-evidence one" shot_is_masked
+  chk "status PASS" status_is PASS
+}
+
+tc_012_4() {  # no mask list: automatic screenshot and video, no marker needed
+  local how
+  for how in none empty; do
+    ev_init "AC-01 메뉴가 열린다 @video${TAB}passed"
+    [ "$how" = empty ] && printf '{ "mask": [] }\n' > "$R/.sos-evidence.json"
+    screen_change; ev_commit
+    ev_run run main
+    is "$how: exit 0" 0 "$RC"
+    is "$how: AC-01 keeps a screenshot and a video" '["screenshot", "video"]' "$(ac_files AC-01)"
+    chk "$how: status PASS" status_is PASS
+  done
+}
+
+tc_012_5() {  # broken settings: exit 2
+  local body
+  for body in 'not json' '{ "mask": ".private" }'; do
+    ev_init "AC-01 로그인 버튼이 보인다${TAB}passed"
+    printf '%s\n' "$body" > "$R/.sos-evidence.json"
+    screen_change; ev_commit
+    ev_run run main
+    is "[$body]: exit 2" 2 "$RC"
+    chk "[$body]: last line EVIDENCE ERROR" last_starts "EVIDENCE ERROR"
+  done
+}
+
+# ---- TC-011: real Playwright, OCR -------------------------------------------
+
+PW_MODULES="${SOS_EVIDENCE_PW_MODULES:-$HOME/.cache/sos-test-tools/pw/node_modules}"
+
+real_ready() {  # every tool the real run needs, or a FAIL naming what is missing
+  local miss=""
+  command -v ffmpeg >/dev/null || miss="$miss ffmpeg"
+  command -v tesseract >/dev/null || miss="$miss tesseract"
+  command -v npx >/dev/null || miss="$miss npx"
+  [ -x "$PW_MODULES/.bin/playwright" ] || miss="$miss $PW_MODULES/.bin/playwright"
+  [ -z "$miss" ] && return 0
+  bad "$CUR tools missing:$miss"
+  return 1
+}
+
+# real_init MASK(yes|no): a repo whose e2e scenario opens one.html, then two.html
+real_init() {
+  R="$(mk_repo)"; EV_TMPS+=("$R")
+  mkdir -p "$R/src" "$R/e2e" "$R/public"
+  cp "$APP/one.html" "$APP/two.html" "$R/public/"
+  printf 'export const Login = () => <button>login</button>;\n' > "$R/src/Login.tsx"
+  printf '{\n  "name": "app",\n  "private": true,\n  "devDependencies": { "@playwright/test": "1.58.1" }\n}\n' > "$R/package.json"
+  printf 'node_modules\n' > "$R/.gitignore"
+  ln -s "$PW_MODULES" "$R/node_modules"
+  cp "$TEMPLATES/evidence-fixture.ts" "$R/e2e/evidence-fixture.ts" 2>/dev/null
+  cat > "$R/e2e/mask.spec.ts" <<'EOF'
+import * as path from "node:path";
+import { test, expect } from "./evidence-fixture";
+
+const page_of = (name: string) => "file://" + path.resolve(__dirname, "..", "public", name);
+
+test("AC-11 비밀 글자가 가려진다 @video", async ({ page }) => {
+  await page.goto(page_of("one.html"));
+  await expect(page.locator(".private")).toHaveCount(1);
+  await page.waitForTimeout(1200);
+  await page.goto(page_of("two.html"));
+  await expect(page.locator("h1")).toHaveText("PAGE TWO");
+  await page.waitForTimeout(1200);
+});
+EOF
+  [ "$1" = yes ] && printf '{ "mask": [".private"] }\n' > "$R/.sos-evidence.json"
+  git -C "$R" add -A && git -C "$R" commit -qm base
+  BASE="$(git -C "$R" rev-parse main)"
+  git -C "$R" checkout -qb feat/x
+  printf 'export const Login = () => <button>sign in</button>;\n' > "$R/src/Login.tsx"
+  git -C "$R" add -A && git -C "$R" commit -qm change
+}
+
+real_run() {
+  local gd
+  (cd "$R" && env SOS_EVIDENCE_TIMEOUT=240 perl -e 'alarm shift; exec @ARGV' 280 \
+    python3 "$EV" run main >"$R.out" 2>"$R.err")
+  RC=$?
+  OUT="$(cat "$R.out")"; ERR="$(cat "$R.err")"
+  LAST="$(printf '%s\n' "$OUT" | sed '/^[[:space:]]*$/d' | tail -n 1)"
+  [ "$RC" = 0 ] || printf '    (run: %s)\n' "$(printf '%s %s' "$OUT" "$ERR" | tail -c 600)"
+  gd="$(dirname "$(ev_result_path)")"
+  RESULT_DIR="$gd"
+}
+
+# ocr_texts: one line per image (screenshot first, then every video frame),
+# "<kind><TAB><what tesseract read, letters and digits only, upper case>"
+ocr_texts() {
+  local f kind path frames img
+  frames="$(mktemp -d "${TMPDIR:-/tmp}/sos-frames.XXXXXX")"; EV_TMPS+=("$frames")
+  while IFS="$TAB" read -r kind path; do
+    [ -n "$path" ] || continue
+    f="$RESULT_DIR/$path"
+    if [ "$kind" = screenshot ]; then
+      printf 'screenshot\t%s\n' "$(tesseract "$f" - 2>/dev/null | tr -cd 'A-Za-z0-9' | tr '[:lower:]' '[:upper:]')"
+    else
+      ffmpeg -nostdin -loglevel error -i "$f" -vf fps=5 "$frames/f%04d.png"
+      for img in "$frames"/f*.png; do
+        printf 'frame\t%s\n' "$(tesseract "$img" - 2>/dev/null | tr -cd 'A-Za-z0-9' | tr '[:lower:]' '[:upper:]')"
+      done
+    fi
+  done < <(rq '"\n".join(f["kind"] + "\t" + f["path"] for a in r["acs"] for f in a["files"])')
+}
+
+tc_011_1() {  # masked: the secret is read nowhere, and there is a video
+  real_ready || return
+  real_init yes; real_run
+  is "exit 0" 0 "$RC"
+  chk "status PASS" status_is PASS
+  is "AC-11 keeps a screenshot and a video" '["screenshot", "video"]' "$(ac_files AC-11)"
+  OCR="$(ocr_texts)"
+  chk "frames were read" grep -q "^frame" <<<"$OCR"
+  chk "the secret is read in no image" eval '! grep -qF "$SECRET" <<<"$OCR"'
+}
+
+tc_011_2() {  # control: without a mask list the secret is read
+  real_ready || return
+  real_init no; real_run
+  is "exit 0" 0 "$RC"
+  OCR="$(ocr_texts)"
+  chk "the screenshot reads the secret" grep -q "^screenshot${TAB}.*$SECRET" <<<"$OCR"
+  chk "a video frame reads the secret" grep -q "^frame${TAB}.*$SECRET" <<<"$OCR"
+}
+
+tc_011_3() {  # after moving to the second page the secret stays hidden
+  real_ready || return
+  real_init yes; real_run
+  OCR="$(ocr_texts)"
+  chk "frames show the second page" grep -q "^frame${TAB}.*PAGETWO" <<<"$OCR"
+  chk "no second-page frame reads the secret" eval '! grep "PAGETWO" <<<"$OCR" | grep -qF "$SECRET"'
+}
+
+main() {
+  local pat fn n=0
+  pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^tc_[0-9]' | sort); do
+    case "$fn" in "$pat"*) ;; *) continue ;; esac
+    case "$fn" in
+      tc_011_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
+    esac
+    n=$((n + 1))
+    CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
+    echo "$CUR"
+    "$fn"
+  done
+  [ "$n" -gt 0 ] || { echo "  FAIL no case matches '${1:-}'"; echo "PASS=$PASS FAIL=1"; exit 1; }
+  summary
+}
+main "$@"

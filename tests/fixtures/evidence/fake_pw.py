@@ -18,6 +18,9 @@ from __future__ import annotations
 #   mode commit     the run makes a commit in its folder (HEAD moves)
 #   mode orphan     leaves a child that ignores SIGTERM and holds stdout, then
 #                   sleeps 30 s (pids in sleep.pids)
+#   marker          JSON body of the evidence fixture's `sos-mask` marker: every
+#                   test attaches it, and the masked `sos-evidence` screenshot
+#                   when the marker says screenshot true
 #   mode attachold  no page screenshot: the test only calls
 #                   testInfo.attach('screenshot', { path: <old PNG> }), which
 #                   Playwright copies to <test folder>/attachments/<name>-<sha1>.png
@@ -26,6 +29,7 @@ from __future__ import annotations
 # sees title and tags; test folders sit in <SOS_EVIDENCE_OUT>/results (the
 # evidence config's outputDir), and the page screenshot is test-finished-1.png,
 # test-failed-1.png when the test failed.
+import base64
 import hashlib
 import json
 import os
@@ -84,6 +88,26 @@ if not rest or rest[0] != "playwright":
     sys.exit("fake npx: only playwright")
 rest = rest[1:]
 STRICT = os.path.exists(os.path.join(F, "pw-strict"))
+
+
+def mask_marker(d, title, n):
+    """What evidence-fixture.ts attaches: the masked screenshot when its marker
+    says so (copied by testInfo.attach to attachments/sos-evidence-<sha1>.png,
+    sha256 appended to masked.sha) and the `sos-mask` JSON body."""
+    body = read("marker")
+    out = []
+    if json.loads(body).get("screenshot"):
+        data = png(f"masked {title}#{n}")
+        p = os.path.join(d, "attachments", f"sos-evidence-{hashlib.sha1(data).hexdigest()}.png")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        with open(os.path.join(F, "masked.sha"), "a", encoding="utf-8") as fh:
+            fh.write(hashlib.sha256(data).hexdigest() + "\n")
+        out.append({"name": "sos-evidence", "contentType": "image/png", "path": p})
+    encoded = base64.b64encode(body.encode()).decode()
+    out.append({"name": "sos-mask", "contentType": "application/json", "body": encoded})
+    return out
 
 
 def hang(extra=()):
@@ -305,6 +329,8 @@ for n, (title, status) in enumerate(picked):
             with open(vid, "wb") as fh:
                 fh.write(b"\x1a\x45\xdf\xa3 fake webm " + title.encode())
             attach.append({"name": "video", "contentType": "video/webm", "path": vid})
+        if read("marker"):
+            attach += mask_marker(d, title, n)
         if status != "passed":
             errors = [{"message": "Error: expect(locator).toBeVisible() failed"}]
             print(f"  1) {title}\n    Error: expect(locator).toBeVisible() failed")
