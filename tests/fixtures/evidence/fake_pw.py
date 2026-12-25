@@ -90,24 +90,59 @@ rest = rest[1:]
 STRICT = os.path.exists(os.path.join(F, "pw-strict"))
 
 
-def mask_marker(d, title, n):
-    """What evidence-fixture.ts attaches: the masked screenshot when its marker
-    says so (copied by testInfo.attach to attachments/sos-evidence-<sha1>.png,
-    sha256 appended to masked.sha) and the `sos-mask` JSON body."""
-    body = read("marker")
-    out = []
-    if json.loads(body).get("screenshot"):
+def mask_marker(d, title, n, attach):
+    """What evidence-fixture.ts attaches, added to `attach`: the masked
+    screenshot when the marker says so (testInfo.attach copies it to
+    attachments/sos-evidence-<sha1>.png; its sha256 goes into the marker when
+    the marker has none, and into masked.sha) and the `sos-mask` JSON body.
+    marker-mode bends it for the PR #103 review cases: dup (a second marker
+    with video true before the real one), plain (the marker as text/plain),
+    foreignshot (an extra unmasked PNG attached as sos-evidence), foreignvideo
+    (the recording lives in another test's folder), pathlessvideo (the
+    recording attachment has no path). Titles holding a line of nomarker get
+    no marker at all."""
+    if any(t and t in title for t in read("nomarker").splitlines()):
+        return
+    body = json.loads(read("marker"))
+    mode = read("marker-mode")
+    if body.get("screenshot"):
         data = png(f"masked {title}#{n}")
-        p = os.path.join(d, "attachments", f"sos-evidence-{hashlib.sha1(data).hexdigest()}.png")
+        p = os.path.join(
+            d, "attachments", f"sos-evidence-{hashlib.sha1(data).hexdigest()}.png"
+        )
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as fh:
             fh.write(data)
+        sha = hashlib.sha256(data).hexdigest()
+        body.setdefault("sha256", sha)
         with open(os.path.join(F, "masked.sha"), "a", encoding="utf-8") as fh:
-            fh.write(hashlib.sha256(data).hexdigest() + "\n")
-        out.append({"name": "sos-evidence", "contentType": "image/png", "path": p})
-    encoded = base64.b64encode(body.encode()).decode()
-    out.append({"name": "sos-mask", "contentType": "application/json", "body": encoded})
-    return out
+            fh.write(sha + "\n")
+        attach.append({"name": "sos-evidence", "contentType": "image/png", "path": p})
+    if mode == "foreignshot":
+        data = png(f"unmasked {title}#{n}")
+        p = os.path.join(
+            d, "attachments", f"sos-evidence-{hashlib.sha1(data).hexdigest()}.png"
+        )
+        with open(p, "wb") as fh:
+            fh.write(data)
+        attach.append({"name": "sos-evidence", "contentType": "image/png", "path": p})
+    for a in attach:
+        if a["name"] != "video":
+            continue
+        if mode == "foreignvideo":
+            other = os.path.join(os.path.dirname(d), f"zz-other-{n}")
+            os.makedirs(other, exist_ok=True)
+            a["path"] = os.path.join(other, "video.webm")
+            with open(a["path"], "wb") as fh:
+                fh.write(b"\x1a\x45\xdf\xa3 other webm")
+        elif mode == "pathlessvideo":
+            del a["path"]
+    kind = "text/plain" if mode == "plain" else "application/json"
+    if mode == "dup":
+        lie = base64.b64encode(json.dumps({**body, "video": True}).encode()).decode()
+        attach.append({"name": "sos-mask", "contentType": kind, "body": lie})
+    encoded = base64.b64encode(json.dumps(body).encode()).decode()
+    attach.append({"name": "sos-mask", "contentType": kind, "body": encoded})
 
 
 def hang(extra=()):
@@ -330,7 +365,7 @@ for n, (title, status) in enumerate(picked):
                 fh.write(b"\x1a\x45\xdf\xa3 fake webm " + title.encode())
             attach.append({"name": "video", "contentType": "video/webm", "path": vid})
         if read("marker"):
-            attach += mask_marker(d, title, n)
+            mask_marker(d, title, n, attach)
         if status != "passed":
             errors = [{"message": "Error: expect(locator).toBeVisible() failed"}]
             print(f"  1) {title}\n    Error: expect(locator).toBeVisible() failed")

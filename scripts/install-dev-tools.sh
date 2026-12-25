@@ -120,6 +120,7 @@ pkg_name() {
             case "$tool" in
                 shellcheck) echo "ShellCheck" ;;
                 gh|jq|bats|pre-commit|tesseract) echo "$tool" ;;
+                ffmpeg) echo "ffmpeg-free" ;;  # Fedora's own build; decodes the WebM recordings
                 *) echo "" ;;
             esac ;;
         pacman)

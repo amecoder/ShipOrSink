@@ -18,9 +18,6 @@ from __future__ import annotations
 # <name>-<sha1> name, so a file the test brought along never matches.
 # The file must also start the way a PNG or a WebM does.
 
-import base64
-import binascii
-import json
 import os
 import re
 import signal
@@ -30,6 +27,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
+
+# scripts/ is on sys.path (sos_evidence.py puts it there before importing this module)
+from sos_evidence_mask import masked_entry  # pyright: ignore[reportMissingImports]  # see above
 
 AC_RE = re.compile(r"(?<![A-Za-z0-9_-])AC-[0-9]+(?![A-Za-z0-9_])")
 PASSED = "passed"
@@ -47,11 +47,6 @@ BROWSER_GONE = "Executable doesn't exist"
 GAP_NOT_RUN = "실행 안 됨"
 GAP_SHOT = "스크린샷 없음"
 GAP_VIDEO = "영상 없음"
-NOTE_VIDEO_CUT = "영상 뺌: 가림 실패"
-# what evidence-fixture.ts attaches: the masked screenshot and its marker
-MASKED_SHOT = "sos-evidence"
-MASK_MARKER = "sos-mask"
-MASKED_NAME = re.compile(r"sos-evidence-[0-9a-f]{40}\.png")
 
 
 @dataclass(frozen=True)
@@ -258,79 +253,6 @@ def _files(test: dict[str, Any], out_dir: Path) -> list[dict[str, str]]:
     return files
 
 
-def _masked_shot(att: dict[str, Any], out_dir: Path) -> bool:
-    """The fixture's masked screenshot, as testInfo.attach copies it:
-    <test folder>/attachments/sos-evidence-<sha1>.png, a real PNG."""
-    path = att.get("path")
-    if att.get("contentType") != "image/png" or not isinstance(path, str):
-        return False
-    try:
-        real = Path(path).resolve(strict=True)
-        if (
-            MASKED_NAME.fullmatch(real.name) is None
-            or real.parent.name != "attachments"
-            or real.parent.parent.parent != (out_dir / RESULTS_DIR).resolve()
-        ):
-            return False
-        with real.open("rb") as fh:
-            head = fh.read(len(MAGIC["screenshot"]) + 1)
-    except OSError:
-        return False
-    return head.startswith(MAGIC["screenshot"]) and len(head) > len(MAGIC["screenshot"])
-
-
-def _marker(test: dict[str, Any]) -> dict[str, bool] | None:
-    """The fixture's `sos-mask` marker of the test's last run, or None."""
-    for att in _dicts(_last_result(test).get("attachments")):
-        if att.get("name") != MASK_MARKER or not isinstance(att.get("body"), str):
-            continue
-        try:
-            value = json.loads(base64.b64decode(att["body"], validate=True))
-        except (binascii.Error, ValueError):
-            return None
-        if isinstance(value, dict) and all(
-            isinstance(value.get(k), bool) for k in ("screenshot", "video")
-        ):
-            return {"screenshot": value["screenshot"], "video": value["video"]}
-        return None
-    return None
-
-
-def _masked_files(
-    test: dict[str, Any], out_dir: Path, marker: dict[str, bool]
-) -> list[dict[str, str]]:
-    """With a mask list: the masked screenshot, and the recording when the
-    marker trusts it. Playwright's own screenshot is never masked."""
-    files = []
-    for att in _dicts(_last_result(test).get("attachments")):
-        name = str(att.get("name"))
-        if name == MASKED_SHOT and marker["screenshot"] and _masked_shot(att, out_dir):
-            files.append({"kind": "screenshot", "path": str(att["path"])})
-        elif (
-            name == "video"
-            and marker["video"]
-            and _evidence_file("video", att, out_dir)
-        ):
-            files.append({"kind": "video", "path": str(att["path"])})
-    # the screenshot first, as Playwright's own captures come
-    return sorted(files, key=lambda f: f["kind"] != "screenshot")
-
-
-def _masked_entry(
-    test: dict[str, Any], out_dir: Path, mask_note: str
-) -> tuple[list[dict[str, str]], list[str], bool]:
-    """Files, notes and whether a missing recording is excused, for one test."""
-    marker = _marker(test)
-    if marker is None:
-        return [], [mask_note], False
-    files = _masked_files(test, out_dir, marker)
-    cut = not marker["video"] and any(
-        str(a.get("name")) == "video"
-        for a in _dicts(_last_result(test).get("attachments"))
-    )
-    return files, [NOTE_VIDEO_CUT] if cut else [], cut
-
-
 def _wants_video(title: str, spec: dict[str, Any]) -> bool:
     """Tagged @video, in the title or as a tag option (the report drops the `@`)."""
     tags = spec.get("tags") if isinstance(spec.get("tags"), list) else []
@@ -389,14 +311,18 @@ def ac_entries(
     without the marker keeps nothing; an unmarked file must not reach a PR.
     """
     by_ac: dict[str, dict[str, Any]] = {}
+    unmarked: set[str] = set()
+    seen: set[str] = set()
     for title, spec in _specs(report):
         ids = [a for a in ac_ids(title) if scope is None or a in scope]
         for test in _dicts(spec.get("tests")):
             status = _status(test)
-            if masked:
-                files, notes, cut = _masked_entry(test, out_dir, mask_note)
-            else:
-                files, notes, cut = _files(test, out_dir), [], False
+            files, notes, cut, ok = _test_files(test, out_dir, masked, mask_note)
+            if not ok:
+                unmarked.update(ids)
+            # a file another test already brought is not this test's evidence
+            files = [f for f in files if f["path"] not in seen]
+            seen.update(f["path"] for f in files)
             got = {
                 "status": status,
                 "files": files,
@@ -405,4 +331,29 @@ def ac_entries(
             }
             for ac in ids:
                 by_ac[ac] = {**_merge(by_ac.get(ac), title, got), "id": ac}
+    for ac in unmarked:
+        by_ac[ac] = _unmarked(by_ac[ac], mask_note)
     return [by_ac[a] for a in sorted(by_ac, key=ac_key)]
+
+
+def _test_files(
+    test: dict[str, Any], out_dir: Path, masked: bool, mask_note: str
+) -> tuple[list[dict[str, str]], list[str], bool, bool]:
+    """Files, notes, excused missing recording, and whether a mask marker held."""
+    if not masked:
+        return _files(test, out_dir), [], False, True
+    atts = _dicts(_last_result(test).get("attachments"))
+    return masked_entry(
+        atts,
+        out_dir,
+        RESULTS_DIR,
+        lambda a: _evidence_file("video", a, out_dir),
+        mask_note,
+    )
+
+
+def _unmarked(entry: dict[str, Any], mask_note: str) -> dict[str, Any]:
+    """An AC with one unmarked test keeps no file at all (AC-12)."""
+    notes = entry["notes"] + ([] if mask_note in entry["notes"] else [mask_note])
+    gaps = entry["gaps"] + ([] if GAP_SHOT in entry["gaps"] else [GAP_SHOT])
+    return {**entry, "files": [], "notes": notes, "gaps": gaps}
