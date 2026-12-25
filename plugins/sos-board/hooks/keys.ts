@@ -15,7 +15,7 @@ const OPENS = new RegExp(`^(?:${NAMES}):`)
 const PAIR = new RegExp(`^(${NAMES}):\\s*(.*)$`)
 // ` / ` and ` · ` part two keywords only when a keyword follows; inside a value they are its own words.
 const SPLIT = new RegExp(`\\s[/·]\\s(?=(?:${NAMES}):)`)
-const REF = /세션\s+(\S+)\s+(\d+)번|(\d+)번/g
+const NUMBER = /^(\d+)번$/
 const SESSION_ID = /^[0-9a-f]{4,}$/i
 
 // One numbered item: the name as the numbered line and its wrapped lines give it, and the keyword values in order.
@@ -46,19 +46,31 @@ export function groupItems(lines: string[], numbered: RegExp): Item[] {
   }, [])
 }
 
+// Refs are whole words parted by commas or spaces: `N번`, or `세션 <id> N번` as three words. `세션` takes the two
+// words after it, so `세션 zz 1번` names nothing rather than this list's 1번; any other word is dropped.
 function refsOf(text: string): Ref[] {
-  return [...text.matchAll(REF)].flatMap((m): Ref[] => {
-    if (m[3] !== undefined) return [{ session: '', number: Number(m[3]) }]
-    return SESSION_ID.test(m[1] ?? '') ? [{ session: m[1] ?? '', number: Number(m[2]) }] : []
-  })
+  const read = (words: string[]): Ref[] => {
+    const [word, ...rest] = words
+    if (word === undefined) return []
+    if (word === '세션') {
+      const [id = '', n = ''] = rest
+      const num = n.match(NUMBER)?.[1]
+      const ref: Ref[] = SESSION_ID.test(id) && num !== undefined ? [{ session: id, number: Number(num) }] : []
+      return [...ref, ...read(rest.slice(2))]
+    }
+    const num = word.match(NUMBER)?.[1]
+    return [...(num === undefined ? [] : [{ session: '', number: Number(num) }]), ...read(rest)]
+  }
+  return read(text.split(/[\s,]+/).filter(w => w !== ''))
 }
 
 // The fields an item's keyword values give: a keyword written twice is joined, an empty one leaves no field.
 export function fieldsOf(keys: [Field, string][]): Partial<Task> {
   const joined = (field: Field) => plain(keys.filter(([f, v]) => f === field && v.trim() !== '').map(([, v]) => v).join(' '))
   const texts = (['ask', 'pick', 'why'] as const).flatMap(f => (joined(f) === '' ? [] : [[f, joined(f)]]))
+  // Each keyword line is read for refs on its own: a ref left unfinished on one line takes nothing from the next.
   const refs = (['after', 'same'] as const).flatMap(f => {
-    const found = refsOf(joined(f))
+    const found = keys.filter(([k]) => k === f).flatMap(([, v]) => refsOf(plain(v)))
     return found.length === 0 ? [] : [[f, found]]
   })
   return Object.fromEntries([...texts, ...refs])

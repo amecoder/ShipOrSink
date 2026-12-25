@@ -121,6 +121,9 @@ LIST_ITEM = re.compile(r"^(?:\s*$|\s+\S|\s*(?:\d+[.)]|[-*•])\s)")
 # A numbered or bulleted item of the list, and a keyword line under one (the output style's 「열쇠말 줄」).
 LIST_HEAD = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s")
 KEY_LINE = re.compile(r"^\s+(?:정할 것|추천|왜|뒤|같은 일):")
+# The item's own state paren, and a 추천 keyword at the head of a keyword line or after its ` / `·` · ` parting.
+WAITING_PAREN = re.compile(r"\(\s*결정 대기\s*\)")
+KEY_PICK = re.compile(r"(?:^\s+|\s[/·]\s)추천:")
 TOKEN_SPLIT = re.compile(r"[\s.,!?~…·\"'“”‘’()\[\]{}<>:;/\\|*`-]+")
 # ㅇㅇ, dmd (응) and tmddls (승인) are the same words typed with the keyboard left in the other layout.
 # "~자" words are a fixed list, not any word ending in 하자: "중지하자", "생략하자", "롤백하자" or a negation
@@ -393,12 +396,16 @@ def marker_zone(reply: str) -> str:
     for line in reply.splitlines():
         if OPEN_TASKS.match(EMPHASIS.sub("", line).strip()):
             in_list = True
+            under_waiting = False
             continue
         if in_list and LIST_ITEM.match(line):
-            if LIST_HEAD.match(line):
-                under_waiting = WAITING in line
-            keyed = under_waiting and bool(KEY_LINE.match(line))
-            waiting = [*waiting, line] if WAITING in line or keyed else waiting
+            if not line.strip():
+                under_waiting = False  # a blank line ends the item, as the board reads the list
+            elif LIST_HEAD.match(line):
+                under_waiting = bool(WAITING_PAREN.search(line))
+            # Under a waiting item only a keyword line's 추천 counts, not other marker words in its values.
+            keyed = under_waiting and bool(KEY_LINE.match(line)) and bool(KEY_PICK.search(line))
+            waiting = [*waiting, line] if WAITING in line else [*waiting, "추천:"] if keyed else waiting
             continue
         in_list = False
         under_waiting = False

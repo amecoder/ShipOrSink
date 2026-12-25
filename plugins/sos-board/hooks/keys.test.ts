@@ -122,3 +122,12 @@ test('TC-008-2 the output style\'s example reads to the fields it teaches', () =
   const t = tasks[0]
   expect([t?.ask, t?.pick, t?.why, t?.after, t?.same]).toEqual([THIRD.ask, THIRD.pick, THIRD.why, THIRD.after, THIRD.same])
 })
+
+// Review of PR #106: a ref is a whole word, and each keyword line is read for refs on its own.
+test('a ref is a whole word: 12번째 and v3번 name nothing', () => {
+  expect(first(under('뒤: 12번째, v3번, 4번'))?.after).toEqual([{ session: '', number: 4 }])
+})
+
+test('a session ref left unfinished on one line takes no number from the next', () => {
+  expect(first(under('뒤: 세션 abcd', '뒤: 2번'))?.after).toEqual([{ session: '', number: 2 }])
+})

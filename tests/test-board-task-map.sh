@@ -115,17 +115,14 @@ list_with() {  # list_with <state> <indented line>: a report whose one open task
 ac_08() {
   echo "== AC-08 the output style teaches keyword lines"
   mod_ac AC-08
-  local block line missing=0
+  local block example
   # The style's code block that holds 「정할 것:」, as the mod test must hold it line for line.
   block="$(awk '/^```/ { if (f) { if (b ~ /정할 것:/) { printf "%s", b; exit } f = 0; b = ""; next } f = 1; next } f { b = b $0 "\n" }' "$STYLE")"
+  # STYLE_EXAMPLE alone, from its opening backtick to the closing one: other constants may hold the same lines.
+  example="$(awk '/^const STYLE_EXAMPLE = `/ { f = 1; sub(/^const STYLE_EXAMPLE = `/, "") } f { if (sub(/`$/, "")) { print; exit } print }' "$BOARD/hooks/keys.test.ts")"
   if [ -z "$block" ]; then bad "AC-08: the style has no code block with 정할 것:"
-  else
-    while IFS= read -r line; do
-      [ -z "${line// }" ] && continue
-      grep -qF -- "$line" "$BOARD/hooks/keys.test.ts" || { bad "AC-08: keys.test.ts lacks the style's line: $line"; missing=1; }
-    done <<<"$block"
-    [ "$missing" -eq 0 ] && ok "AC-08 the style's example block is the one the mod test reads"
-  fi
+  elif [ "$example" = "${block%$'\n'}" ]; then ok "AC-08 the style's example block is the one the mod test reads"
+  else bad "AC-08: STYLE_EXAMPLE in keys.test.ts differs from the style's block"; fi
   if bash "$ROOT/tests/test-output-style.sh" >"$W/style.log" 2>&1; then ok "AC-08 the output style checks pass"
   else bad "AC-08 the output style checks fail: $(grep FAIL "$W/style.log" | head -3)"; fi
 }
@@ -158,6 +155,19 @@ ac_35() {
   gate "$body"
   if [ "$GATE_STATE" = locked ]; then ok "AC-35 an indented marker outside the list does not unlock"
   else bad "AC-35 an indented marker outside the list left the state $GATE_STATE"; fi
+  # Review of PR #106: the state paren decides, only 추천 is a marker, and the list ends at a blank line.
+  gate "$(printf '%s\n\n---\n\n열린 작업 (이 세션)\n  1. 결정 대기 건수 집계 (진행 중)\n     추천: 올린다' "$REPORT")"
+  if [ "$GATE_STATE" = locked ]; then ok "AC-35 결정 대기 in a name is no waiting state"
+  else bad "AC-35 결정 대기 in a name left the state $GATE_STATE"; fi
+  gate "$(list_with '결정 대기' '왜: 이해한 내용 정리')"
+  if [ "$GATE_STATE" = locked ]; then ok "AC-35 a keyword line without 추천 is no marker"
+  else bad "AC-35 a keyword line without 추천 left the state $GATE_STATE"; fi
+  gate "$(printf '%s\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 모델 선택 (결정 대기)\n\n  추천: 올린다' "$REPORT")"
+  if [ "$GATE_STATE" = locked ]; then ok "AC-35 the waiting state ends with the list at a blank line"
+  else bad "AC-35 a line after the list's blank line left the state $GATE_STATE"; fi
+  gate "$(printf '%s\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 모델 선택 (결정 대기)\n열린 작업: 없음\n  추천: 올린다' "$REPORT")"
+  if [ "$GATE_STATE" = locked ]; then ok "AC-35 the waiting state ends at a new list head"
+  else bad "AC-35 a line under a new list head left the state $GATE_STATE"; fi
   gate "$REPORT" "HANDOFF 고쳐 줘"
   if grep -qF '그 아래 열쇠말 줄' <<<"$GATE_OUT"; then ok "AC-35 the locked notice names keyword lines"
   else bad "AC-35 the locked notice does not name keyword lines: ${GATE_OUT:0:200}"; fi
