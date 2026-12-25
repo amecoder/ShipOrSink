@@ -22,7 +22,9 @@
  *      puts an inline `opacity: 0 !important` on each match as it appears, from
  *      a microtask, and microtasks run before the first rendering step);
  *   2. checks every document of every page once it is parsed and when it has
- *      loaded: the init script ran there and every match is transparent.
+ *      loaded: the init script ran there and every match is transparent; and,
+ *      in the page, before every frame is painted, that every match still is
+ *      (a frame where one is not is reported at once).
  *      A document that fails, or is left before it has loaded and been
  *      checked, may have shown the secret: the recording is not trusted. The masking is then put
  *      in again so the final screenshot is still masked;
@@ -161,9 +163,31 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
     }
     return root;
   };
+  // Before every frame is painted: is every match still transparent? Whatever
+  // took the masking away (a theme that edits the sheets in place, anything
+  // the observer cannot see), the frame about to be painted may show the
+  // secret: report it at once to the fixture, which then drops the recording,
+  // and put the masking back.
+  const holds = () =>
+    roots.every((root) =>
+      Array.from(root.querySelectorAll(args.selectors)).every((el) => {
+        const c = getComputedStyle(el);
+        return c.opacity === "0" && c.display !== "contents";
+      }),
+    );
+  const tick = () => {
+    if (!holds()) {
+      (window as unknown as { __sosLeak?: boolean }).__sosLeak = true;
+      const report = (window as unknown as { sosMaskLeak?: () => unknown }).sosMaskLeak;
+      Promise.resolve(report?.()).catch(() => undefined);
+      put();
+    }
+    requestAnimationFrame(tick);
+  };
   w.__sosMask = put;
   put();
   watch(document);
+  requestAnimationFrame(tick);
 }
 
 // Runs in the page: the init script ran here and every match, in the document
@@ -180,6 +204,7 @@ function masked(args: { id: string; selectors: string }): boolean {
   const ours = (root: Document | ShadowRoot) =>
     root.adoptedStyleSheets.some((sh) => (sh as unknown as { sosMask?: string }).sosMask === args.id);
   return (
+    !(window as unknown as { __sosLeak?: boolean }).__sosLeak &&
     roots.every(ours) &&
     roots.every((root) =>
       Array.from(root.querySelectorAll(args.selectors)).every((el) => {
@@ -260,7 +285,12 @@ const masking = base.extend<{ sosEvidenceMask: void }>({
   sosEvidenceMask: [
     async ({ context, page }, use, testInfo) => {
       let videoOk = true;
+      let leaked = false;
       try {
+        // the page reports a frame that lost the masking through this binding
+        await context.exposeBinding("sosMaskLeak", () => {
+          leaked = true;
+        });
         await context.addInitScript(keepMasked, { id: STYLE_ID, css, selectors: list });
       } catch {
         videoOk = false;
@@ -272,7 +302,7 @@ const masking = base.extend<{ sosEvidenceMask: void }>({
       for (const p of pages.filter((q) => !q.isClosed())) {
         checks.push(check(p));
       }
-      videoOk = (await Promise.all(checks)).every(Boolean) && videoOk;
+      videoOk = (await Promise.all(checks)).every(Boolean) && videoOk && !leaked;
       const file = testInfo.outputPath("sos-evidence.png");
       const sha256 = await screenshot(page, file);
       if (sha256 !== null) {
