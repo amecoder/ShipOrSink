@@ -35,11 +35,12 @@ mod_ac() {  # mod_ac AC-NN
   local ac=$1 tc passed failed
   tc="TC-0${ac#AC-}-"
   mod_tests
-  # A TC is counted once, however many times its line is printed.
-  passed="$(grep "^(pass) $tc" <<<"$MOD_OUT" | sed 's/ \[[0-9.]*ms\]$//' | sort -u | grep -c .)"
+  # A TC number is counted once, however many tests carry it.
+  passed="$(grep -o "^(pass) TC-[0-9]*-[0-9]*" <<<"$MOD_OUT" | grep "$tc" | sort -u | grep -c .)"
   failed="$(grep -c "^(fail) $tc" <<<"$MOD_OUT")"
-  if [ "$MOD_RC" -ne 0 ]; then
-    bad "$ac: the mod's tests did not run cleanly (exit $MOD_RC)"
+  # Another AC's failing test also makes the run exit 1: only a run without its pass/fail summary is broken.
+  if [ "$MOD_RC" -ne 0 ] && ! grep -Eq '^ *[0-9]+ fail$' <<<"$MOD_OUT"; then
+    bad "$ac: the mod's tests did not run (exit $MOD_RC)"
   elif [ "$failed" -eq 0 ] && [ "$passed" -ge "${NEED[$ac]}" ]; then
     ok "$ac: $passed of ${NEED[$ac]} TC lines pass, none fail"
   else
@@ -49,13 +50,16 @@ mod_ac() {  # mod_ac AC-NN
 
 ac_03() {
   echo "== AC-03 file sizes"
-  local f n over=0
+  local f n over=0 seen=0
   # awk counts a last line without a newline too; find reaches files in subfolders.
   while IFS= read -r -d '' f; do
+    seen=$((seen + 1))
     n="$(awk 'END { print NR }' "$f")"
     if [ "$n" -gt 800 ]; then bad "AC-03: ${f#"$ROOT"/} has $n lines (over 800)"; over=1; fi
   done < <(find "$BOARD/hooks" "$ROOT/plugins/sos-marks/hooks" -type f \( -name '*.ts' -o -name '*.tsx' \) -print0)
-  [ "$over" -eq 0 ] && ok "AC-03: every hooks file is within 800 lines"
+  # No file read means the folders were not found, not that every file is small.
+  if [ "$seen" -eq 0 ]; then bad "AC-03: no hooks file was found to count"
+  elif [ "$over" -eq 0 ]; then ok "AC-03: every hooks file ($seen) is within 800 lines"; fi
   n="$(awk 'END { print NR }' "$BOARD/hooks/view.tsx")"
   if [ "$n" -le 478 ]; then ok "AC-03: view.tsx has $n lines (no more than 478)"; else bad "AC-03: view.tsx grew to $n lines (over 478)"; fi
 }
