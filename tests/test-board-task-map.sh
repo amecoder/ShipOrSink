@@ -22,10 +22,12 @@ declare -A NEED=(
 SHELL_ACS=(AC-03)
 
 MOD_OUT=""
+MOD_RC=0
 mod_tests() {  # run the mod's tests once per call of this script
   if [ -z "$MOD_OUT" ]; then
-    if ! command -v claude >/dev/null 2>&1; then MOD_OUT="(no claude CLI)"; return; fi
+    if ! command -v claude >/dev/null 2>&1; then MOD_OUT="(no claude CLI)"; MOD_RC=127; return; fi
     MOD_OUT="$(cd "$ROOT" && claude plugin test plugins/sos-board 2>&1)"
+    MOD_RC=$?
   fi
 }
 
@@ -33,9 +35,12 @@ mod_ac() {  # mod_ac AC-NN
   local ac=$1 tc passed failed
   tc="TC-0${ac#AC-}-"
   mod_tests
-  passed="$(grep -c "^(pass) $tc" <<<"$MOD_OUT")"
+  # A TC is counted once, however many times its line is printed.
+  passed="$(grep "^(pass) $tc" <<<"$MOD_OUT" | sed 's/ \[[0-9.]*ms\]$//' | sort -u | grep -c .)"
   failed="$(grep -c "^(fail) $tc" <<<"$MOD_OUT")"
-  if [ "$failed" -eq 0 ] && [ "$passed" -ge "${NEED[$ac]}" ]; then
+  if [ "$MOD_RC" -ne 0 ]; then
+    bad "$ac: the mod's tests did not run cleanly (exit $MOD_RC)"
+  elif [ "$failed" -eq 0 ] && [ "$passed" -ge "${NEED[$ac]}" ]; then
     ok "$ac: $passed of ${NEED[$ac]} TC lines pass, none fail"
   else
     bad "$ac: $passed of ${NEED[$ac]} TC lines pass, $failed fail"
@@ -45,13 +50,13 @@ mod_ac() {  # mod_ac AC-NN
 ac_03() {
   echo "== AC-03 file sizes"
   local f n over=0
-  for f in "$BOARD"/hooks/*.ts "$BOARD"/hooks/*.tsx "$ROOT"/plugins/sos-marks/hooks/*.ts "$ROOT"/plugins/sos-marks/hooks/*.tsx; do
-    [ -f "$f" ] || continue
-    n="$(wc -l <"$f")"
+  # awk counts a last line without a newline too; find reaches files in subfolders.
+  while IFS= read -r -d '' f; do
+    n="$(awk 'END { print NR }' "$f")"
     if [ "$n" -gt 800 ]; then bad "AC-03: ${f#"$ROOT"/} has $n lines (over 800)"; over=1; fi
-  done
+  done < <(find "$BOARD/hooks" "$ROOT/plugins/sos-marks/hooks" -type f \( -name '*.ts' -o -name '*.tsx' \) -print0)
   [ "$over" -eq 0 ] && ok "AC-03: every hooks file is within 800 lines"
-  n="$(wc -l <"$BOARD/hooks/view.tsx")"
+  n="$(awk 'END { print NR }' "$BOARD/hooks/view.tsx")"
   if [ "$n" -le 478 ]; then ok "AC-03: view.tsx has $n lines (no more than 478)"; else bad "AC-03: view.tsx grew to $n lines (over 478)"; fi
 }
 
