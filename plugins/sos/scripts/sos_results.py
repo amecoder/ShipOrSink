@@ -5,6 +5,7 @@ from __future__ import annotations
 #
 # Each check run leaves <common git dir>/sos/results/<HEAD sha>/<check>@<base sha>.json:
 #   {"check": ..., "head": <sha>, "base": <sha>, "status": ..., "details": [...], "at": ...}
+# A check may append its own keys after these six (`extra`; evidence lists its files).
 # The path carries the full commit and the base it was compared with, so a new
 # commit has no result until the check runs again on it, and a run against a
 # nearer base (a narrower diff) never stands in for the run a gate asks for. Status is one of PASS, FAIL, SKIP, ERROR, N/A:
@@ -33,7 +34,7 @@ from typing import Any
 
 STATUSES = ("PASS", "FAIL", "SKIP", "ERROR", "N/A")
 GATE_OK = frozenset({"PASS", "N/A"})
-CHECK_NAMES = frozenset({"comment-check", "lint-rules", "stale-branch"})
+CHECK_NAMES = frozenset({"comment-check", "evidence", "lint-rules", "stale-branch"})
 
 
 def git(cwd: Path, *args: str) -> str | None:
@@ -70,9 +71,18 @@ def result_path(root: Path, check: str, head: str, base: str) -> Path:
 
 
 def write_result(
-    root: Path, check: str, head: str, base: str, status: str, details: list[str]
+    root: Path,
+    check: str,
+    head: str,
+    base: str,
+    status: str,
+    details: list[str],
+    extra: dict[str, Any] | None = None,
 ) -> Path:
-    """Write one result atomically and return its path."""
+    """Write one result atomically and return its path.
+
+    `extra` keys follow the six common ones and may not replace any of them.
+    """
     if status not in STATUSES:
         raise ValueError(f"unknown status {status}")
     path = result_path(root, check, head, base)
@@ -85,6 +95,10 @@ def write_result(
         "details": details,
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+    clash = sorted(set(body) & set(extra or {}))
+    if clash:
+        raise ValueError(f"extra keys replace common ones: {', '.join(clash)}")
+    body = {**body, **(extra or {})}
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{check}.")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(body, f, ensure_ascii=False, indent=1)
