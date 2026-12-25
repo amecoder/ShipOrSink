@@ -311,6 +311,23 @@ r103c_1_no_shot_no_video() {  # a marker that says neither held: both notes stay
   chk "status SKIP" status_is SKIP
 }
 
+r103d_real_1_transition() {  # an element that fades and turns private while on screen
+  real_ready || return
+  real_init yes five; real_run
+  is "exit 0" 0 "$RC"
+  ocr_texts
+  chk "every tool ran" ocr_clean
+  chk "frames show the fifth page" ocr_reads frame PAGEFIVE
+  chk "the secret is read in no image" ocr_never "$SECRET"
+}
+
+r103d_real_2_control_transition() {  # control: unmasked, the faded-in secret is read in frames
+  real_ready || return
+  real_init no five; real_run
+  ocr_texts
+  chk "a video frame reads the secret" ocr_reads frame "$SECRET"
+}
+
 r103b_real_1_display_contents() {  # a match with display: contents and a child that insists on showing
   real_ready || return
   real_init yes four; real_run
@@ -360,10 +377,10 @@ r103_7_wrong_sha() {  # the marker names another screenshot
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     case "$fn" in
-      tc_011_*|r103_real_*|r103b_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
+      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
     esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"

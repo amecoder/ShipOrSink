@@ -57,8 +57,10 @@ const mask = readMask(process.env.SOS_EVIDENCE_MASK);
 const list = mask.join(", ");
 // the style sheet hides the matches and what they hold the moment anything
 // matches; the matches also get an inline `opacity: 0 !important`, which no
-// author style sheet can override
-const css = `:is(${list}) { opacity: 0 !important; } :is(${list}) * { visibility: hidden !important; }`;
+// author style sheet can override. Transitions and animations are turned off
+// on them: a transition outranks even !important while it runs.
+const still = "transition: none !important; animation: none !important;";
+const css = `:is(${list}) { opacity: 0 !important; ${still} } :is(${list}) * { visibility: hidden !important; ${still} }`;
 
 // Runs in the page, before its own scripts, in every document: keeps the style
 // sheet in, and keeps every match transparent with a box of its own
@@ -78,6 +80,8 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
         continue;
       }
       if (s.getPropertyValue("opacity") !== "0" || s.getPropertyPriority("opacity") !== "important") {
+        s.setProperty("transition", "none", "important");
+        s.setProperty("animation", "none", "important");
         s.setProperty("opacity", "0", "important");
       }
       if (getComputedStyle(el).display === "contents") {
