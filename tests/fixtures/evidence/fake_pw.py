@@ -99,11 +99,14 @@ def mask_marker(d, title, n, attach):
     with video true before the real one), plain (the marker as text/plain),
     foreignshot (an extra unmasked PNG attached as sos-evidence), foreignvideo
     (the recording lives in another test's folder), pathlessvideo (the
-    recording attachment has no path). Titles holding a line of nomarker get
+    recording attachment has no path), extravideo (a second recording, as
+    another context leaves, in the test folder). The marker's `pages` is 1
+    unless it gives one. Titles holding a line of nomarker get
     no marker at all."""
     if any(t and t in title for t in read("nomarker").splitlines()):
         return
     body = json.loads(read("marker"))
+    body.setdefault("pages", 1)
     mode = read("marker-mode")
     if body.get("screenshot"):
         data = png(f"masked {title}#{n}")
@@ -137,6 +140,11 @@ def mask_marker(d, title, n, attach):
                 fh.write(b"\x1a\x45\xdf\xa3 other webm")
         elif mode == "pathlessvideo":
             del a["path"]
+    if mode == "extravideo":
+        extra = os.path.join(d, "video-1.webm")
+        with open(extra, "wb") as fh:
+            fh.write(b"\x1a\x45\xdf\xa3 another context")
+        attach.append({"name": "video", "contentType": "video/webm", "path": extra})
     kind = "text/plain" if mode == "plain" else "application/json"
     if mode == "dup":
         lie = base64.b64encode(json.dumps({**body, "video": True}).encode()).decode()

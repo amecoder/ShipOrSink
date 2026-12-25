@@ -13,20 +13,22 @@
  * Without SOS_EVIDENCE_MASK (an ordinary `playwright test`) `test` is
  * @playwright/test's own. With it, an automatic fixture per test:
  *   1. makes every match transparent in every new document of the context,
- *      before the page is painted (context.addInitScript; the style goes in
- *      from a microtask as soon as the root element exists, and microtasks run
- *      before the first rendering step);
- *   2. after every load of every page, checks that this style was there and
- *      that every match is transparent. A document where it was not is a
- *      document whose frames may show the secret: the recording is not trusted.
- *      The style is then put in again so the final screenshot is still masked;
+ *      before the page is painted (context.addInitScript; a MutationObserver
+ *      puts an inline `opacity: 0 !important` on each match as it appears, from
+ *      a microtask, and microtasks run before the first rendering step);
+ *   2. checks every document of every page when it is committed and when it
+ *      has loaded: the init script ran there and every match is transparent.
+ *      A document that fails, or is left before it can be checked, may have
+ *      shown the secret: the recording is not trusted. The masking is then put
+ *      in again so the final screenshot is still masked;
  *   3. when the test ends, checks the page again, takes a full-page screenshot
  *      with the matches and everything inside them masked, attaches it as
  *      `sos-evidence`;
  *   4. attaches the marker `sos-mask`: {"screenshot": bool, "video": bool,
- *      "sha256": <the screenshot's sha256>}. sos_evidence.py keeps only the
- *      `sos-evidence` file with that sha256 and, when `video` is true, the
- *      test's own recording. Playwright's automatic screenshot is not masked
+ *      "sha256": <the screenshot's sha256>, "pages": <pages of the context>}.
+ *      sos_evidence.py keeps only the `sos-evidence` file with that sha256 and,
+ *      when `video` is true and the test folder holds exactly `pages`
+ *      recordings, those recordings. Playwright's automatic screenshot is not masked
  *      and is never kept.
  */
 import { createHash } from "node:crypto";
@@ -49,32 +51,52 @@ function readMask(raw: string | undefined): string[] {
 
 const mask = readMask(process.env.SOS_EVIDENCE_MASK);
 const list = mask.join(", ");
-// opacity on the match hides its whole subtree: a descendant cannot override it
-const css = `:is(${list}) { opacity: 0 !important; } :is(${list}) * { visibility: hidden !important; }`;
+// the style sheet hides what the matches hold; the matches themselves get an
+// inline `opacity: 0 !important`, which no author style sheet can override
+const css = `:is(${list}) * { visibility: hidden !important; }`;
 
-// Runs in the page, before its own scripts: keeps the style in the document.
-function keepStyle(args: { id: string; css: string }): void {
+// Runs in the page, before its own scripts, in every document: keeps the style
+// sheet in, and keeps every match transparent with a box of its own
+// (`display: contents` leaves no box for opacity to act on, so it becomes block).
+function keepMasked(args: { id: string; css: string; selectors: string }): void {
   const put = () => {
     const root = document.head || document.documentElement;
-    if (!root || document.getElementById(args.id)) {
-      return;
+    if (root && !document.getElementById(args.id)) {
+      const style = document.createElement("style");
+      style.id = args.id;
+      style.textContent = args.css;
+      root.appendChild(style);
     }
-    const style = document.createElement("style");
-    style.id = args.id;
-    style.textContent = args.css;
-    root.appendChild(style);
+    for (const el of Array.from(document.querySelectorAll(args.selectors))) {
+      const s = (el as HTMLElement).style;
+      if (!s) {
+        continue;
+      }
+      if (s.getPropertyValue("opacity") !== "0" || s.getPropertyPriority("opacity") !== "important") {
+        s.setProperty("opacity", "0", "important");
+      }
+      if (getComputedStyle(el).display === "contents") {
+        s.setProperty("display", "block", "important");
+      }
+    }
   };
   put();
-  new MutationObserver(put).observe(document, { childList: true, subtree: true });
+  new MutationObserver(put).observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["style", "class", "id"],
+  });
 }
 
-// Runs in the page: the init style is there and every match is transparent.
+// Runs in the page: the init script ran here and every match is transparent.
 function masked(args: { id: string; selectors: string }): boolean {
   return (
     document.getElementById(args.id) !== null &&
-    Array.from(document.querySelectorAll(args.selectors)).every(
-      (el) => getComputedStyle(el).opacity === "0",
-    )
+    Array.from(document.querySelectorAll(args.selectors)).every((el) => {
+      const c = getComputedStyle(el);
+      return c.opacity === "0" && c.display !== "contents";
+    })
   );
 }
 
@@ -83,19 +105,43 @@ async function check(page: Page): Promise<boolean> {
   try {
     ok = await page.evaluate(masked, { id: STYLE_ID, selectors: list });
   } catch {
+    // the document went away before it could be checked: not verified
     ok = false;
   }
   if (!ok) {
     // too late for the frames already recorded; keeps the final screenshot masked
-    await page.addStyleTag({ content: css }).catch(() => undefined);
+    await page
+      .evaluate(keepMasked, { id: STYLE_ID, css, selectors: list })
+      .catch(() => undefined);
   }
   return ok;
 }
 
-function watch(context: BrowserContext, checks: Promise<boolean>[]): void {
+// Every document of every page gets checked once it is parsed, and again when
+// it has loaded (its own style sheets in). A check that ends on a later
+// document than the one it was for does not count for it: that document was
+// left unverified.
+function watch(context: BrowserContext, checks: Promise<boolean>[], pages: Page[]): void {
   const follow = (p: Page) => {
+    pages.push(p);
+    let doc = 0;
+    const checkDoc = async (mine: number, state: "domcontentloaded" | "load") => {
+      try {
+        await p.waitForLoadState(state);
+      } catch {
+        return false;
+      }
+      const ok = await check(p);
+      return ok && doc === mine;
+    };
+    p.on("framenavigated", (frame) => {
+      if (frame === p.mainFrame()) {
+        doc += 1;
+        checks.push(checkDoc(doc, "domcontentloaded"));
+      }
+    });
     p.on("load", () => {
-      checks.push(check(p));
+      checks.push(checkDoc(doc, "load"));
     });
   };
   context.pages().forEach(follow);
@@ -117,22 +163,27 @@ const masking = base.extend<{ sosEvidenceMask: void }>({
     async ({ context, page }, use, testInfo) => {
       let videoOk = true;
       try {
-        await context.addInitScript(keepStyle, { id: STYLE_ID, css });
+        await context.addInitScript(keepMasked, { id: STYLE_ID, css, selectors: list });
       } catch {
         videoOk = false;
       }
       const checks: Promise<boolean>[] = [];
-      watch(context, checks);
+      const pages: Page[] = [];
+      watch(context, checks, pages);
       await use();
-      checks.push(check(page));
+      for (const p of pages.filter((q) => !q.isClosed())) {
+        checks.push(check(p));
+      }
       videoOk = (await Promise.all(checks)).every(Boolean) && videoOk;
       const file = testInfo.outputPath("sos-evidence.png");
       const sha256 = await screenshot(page, file);
       if (sha256 !== null) {
         await testInfo.attach("sos-evidence", { path: file, contentType: "image/png" });
       }
+      // `pages`: how many recordings this context makes; any other recording
+      // in the test folder (another context) is not vouched for
       await testInfo.attach("sos-mask", {
-        body: JSON.stringify({ screenshot: sha256 !== null, video: videoOk, sha256 }),
+        body: JSON.stringify({ screenshot: sha256 !== null, video: videoOk, sha256, pages: pages.length }),
         contentType: "application/json",
       });
     },

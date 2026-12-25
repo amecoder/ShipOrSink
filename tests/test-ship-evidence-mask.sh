@@ -170,8 +170,9 @@ ocr_one() {  # ocr_one KIND IMAGE: "<kind><TAB><letters and digits read, upper c
 }
 
 # ocr_texts: sets OCR, one line per image: the screenshot, then every distinct
-# frame of the recording, "error<TAB>..." when a tool fails. mpdecimate drops
-# only frames that repeat the one before, so a frame that shows anything new
+# frame of the recording, "error<TAB>..." when a tool fails. mpdecimate with
+# zero thresholds drops only frames identical to the one before, so a frame
+# that shows anything new
 # (a secret painted for a moment) is kept; tesseract runs on them in parallel.
 ocr_texts() {
   local f kind path frames n
@@ -185,7 +186,7 @@ ocr_texts() {
       continue
     fi
     rm -f "$frames"/f*.png
-    if ! ffmpeg -nostdin -loglevel error -i "$f" -vf mpdecimate -fps_mode vfr "$frames/f%05d.png"; then
+    if ! ffmpeg -nostdin -loglevel error -i "$f" -vf mpdecimate=hi=0:lo=0:frac=0 -fps_mode vfr "$frames/f%05d.png"; then
       OCR+="error${TAB}ffmpeg failed on $f"$'\n'
       continue
     fi
@@ -286,8 +287,37 @@ r103_2_plain_marker() {  # a marker that is not application/json
 r103_3_pathless_video() {  # a video attachment that is no file excuses nothing
   masked_video_case '{"screenshot": true, "video": false}' pathlessvideo
   is "AC-01 keeps only a screenshot" '["screenshot"]' "$(ac_files AC-01)"
-  chk "no 영상 뺌 note" eval '! ac_notes_have AC-01 "영상 뺌"'
+  chk "the marker's failure is still noted (영상 뺌: 가림 실패)" ac_notes_have AC-01 "영상 뺌: 가림 실패"
   chk "status SKIP (the recording is missing)" status_is SKIP
+}
+
+r103b_1_extra_recording() {  # a recording beyond the fixture's pages: no recording kept
+  masked_video_case '{"screenshot": true, "video": true}' extravideo
+  is "AC-01 keeps only a screenshot" '["screenshot"]' "$(ac_files AC-01)"
+  chk "notes say 영상 뺌: 가림 실패" ac_notes_have AC-01 "영상 뺌: 가림 실패"
+}
+
+r103b_2_video_without_pages() {  # a marker that trusts video but names no page count
+  masked_video_case '{"screenshot": true, "video": true, "pages": 0}'
+  is "AC-01 keeps no file" "[]" "$(ac_files AC-01)"
+  chk "status SKIP" status_is SKIP
+}
+
+r103b_real_1_display_contents() {  # a match with display: contents and a child that insists on showing
+  real_ready || return
+  real_init yes four; real_run
+  is "exit 0" 0 "$RC"
+  ocr_texts
+  chk "every tool ran" ocr_clean
+  chk "frames show the fourth page" ocr_reads frame PAGEFOUR
+  chk "the secret is read in no image" ocr_never "$SECRET"
+}
+
+r103b_real_2_control_display_contents() {  # control: unmasked, it is read
+  real_ready || return
+  real_init no four; real_run
+  ocr_texts
+  chk "the screenshot reads the secret" ocr_reads screenshot "$SECRET"
 }
 
 r103_4_foreign_shot() {  # an unmasked PNG attached as sos-evidence too: no screenshot
@@ -322,10 +352,10 @@ r103_7_wrong_sha() {  # the marker names another screenshot
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     case "$fn" in
-      tc_011_*|r103_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
+      tc_011_*|r103_real_*|r103b_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
     esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"

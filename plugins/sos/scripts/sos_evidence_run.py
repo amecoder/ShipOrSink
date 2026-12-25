@@ -315,14 +315,17 @@ def ac_entries(
     seen: set[str] = set()
     for title, spec in _specs(report):
         ids = [a for a in ac_ids(title) if scope is None or a in scope]
+        if not ids:
+            continue
         for test in _dicts(spec.get("tests")):
             status = _status(test)
             files, notes, cut, ok = _test_files(test, out_dir, masked, mask_note)
             if not ok:
                 unmarked.update(ids)
-            # a file another test already brought is not this test's evidence
-            files = [f for f in files if f["path"] not in seen]
-            seen.update(f["path"] for f in files)
+            if masked:
+                # a file another test already brought is not this test's evidence
+                files = [f for f in files if f["path"] not in seen]
+                seen.update(f["path"] for f in files)
             got = {
                 "status": status,
                 "files": files,
