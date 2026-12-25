@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>app seven</title>
+<style>
+  body { margin: 0; padding: 40px; background: #fff; color: #000; font-family: sans-serif; }
+  h1 { font-size: 64px; font-weight: 900; margin: 0 0 40px; }
+  input { font-size: 72px; font-weight: 900; letter-spacing: 4px; border: 0; width: 900px; font-family: sans-serif; }
+</style></head>
+<body>
+  <h1>PAGE SEVEN</h1>
+  <!-- a theme switch that replaces the adopted style sheets, then a field filled by script (PR #103 review) -->
+  <input id="field" placeholder=" ">
+  <script>
+    setTimeout(() => {
+      const theme = new CSSStyleSheet();
+      theme.replaceSync("body { background: #fff; }");
+      document.adoptedStyleSheets = [theme];
+    }, 200);
+    setTimeout(() => { document.getElementById("field").value = "SECRET7Q4X"; }, 400);
+  </script>
+</body>
+</html>

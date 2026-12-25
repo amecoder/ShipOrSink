@@ -359,6 +359,23 @@ r103f_real_1_structural_selector() {  # .private:last-child keeps matching once 
   chk "the secret is read in no image" ocr_never "$SECRET"
 }
 
+r103g_real_1_theme_swap() {  # a theme replaces adoptedStyleSheets, then a field fills in
+  real_ready || return
+  real_init '["input:not(:placeholder-shown)"]' seven; real_run
+  is "exit 0" 0 "$RC"
+  ocr_texts
+  chk "every tool ran" ocr_clean
+  chk "frames show the seventh page" ocr_reads frame PAGESEVEN
+  chk "the secret is read in no image" ocr_never "$SECRET"
+}
+
+r103g_real_2_control_theme_swap() {  # control: unmasked, the field is read
+  real_ready || return
+  real_init no seven; real_run
+  ocr_texts
+  chk "a video frame reads the secret" ocr_reads frame "$SECRET"
+}
+
 r103b_real_1_display_contents() {  # a match with display: contents and a child that insists on showing
   real_ready || return
   real_init yes four; real_run
@@ -408,10 +425,10 @@ r103_7_wrong_sha() {  # the marker names another screenshot
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_|r103e_|r103f_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_|r103e_|r103f_|r103g_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     case "$fn" in
-      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*|r103e_real_*|r103f_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
+      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*|r103e_real_*|r103f_real_*|r103g_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
     esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"

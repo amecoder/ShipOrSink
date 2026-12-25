@@ -64,9 +64,11 @@ const still = "transition: none !important; animation: none !important;";
 const css = `:is(${list}) { opacity: 0 !important; ${still} } :is(${list}) * { visibility: hidden !important; ${still} }`;
 
 // Runs in the page, before its own scripts, in every document: keeps the style
-// sheet adopted by the document and by every open shadow root (attachShadow is wrapped
-// so later ones are seen too), and keeps every match transparent with a box of
-// its own (`display: contents` leaves no box for opacity to act on: it becomes block).
+// sheet adopted by the document (and in a <style> of its head) and by every
+// open shadow root (attachShadow is wrapped so later ones are seen too),
+// whatever the page later assigns to adoptedStyleSheets; and keeps every match
+// transparent with a box of its own (`display: contents` leaves no box for
+// opacity to act on: it becomes block).
 function keepMasked(args: { id: string; css: string; selectors: string }): void {
   const w = window as unknown as { __sosMask?: () => void };
   if (w.__sosMask) {
@@ -96,7 +98,34 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
     if (!root.adoptedStyleSheets.includes(mine)) {
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, mine];
     }
+    // the document also keeps a <style> in its head (a theme that swaps the
+    // adopted sheets cannot drop it; the head's children are not page content)
+    const head = root instanceof Document ? root.head : null;
+    if (head && !head.querySelector(`style[data-sos="${args.id}"]`)) {
+      const style = document.createElement("style");
+      style.setAttribute("data-sos", args.id);
+      style.textContent = args.css;
+      head.appendChild(style);
+    }
   };
+  // a page that replaces adoptedStyleSheets (a theme switch) keeps ours in
+  for (const proto of [Document.prototype, ShadowRoot.prototype]) {
+    const d = Object.getOwnPropertyDescriptor(proto, "adoptedStyleSheets");
+    if (d && d.set && d.get) {
+      const { get, set } = d;
+      Object.defineProperty(proto, "adoptedStyleSheets", {
+        configurable: true,
+        enumerable: d.enumerable,
+        get(this: Document | ShadowRoot) {
+          return get.call(this);
+        },
+        set(this: Document | ShadowRoot, value: CSSStyleSheet[]) {
+          const keep = known.has(this) && !value.includes(mine) ? [...value, mine] : value;
+          set.call(this, keep);
+        },
+      });
+    }
+  }
   function put(): void {
     for (const root of roots) {
       root.querySelectorAll("*").forEach((el) => {
