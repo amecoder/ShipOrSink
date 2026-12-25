@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>app nine</title>
+<style>
+  body { margin: 0; padding: 40px; background: #fff; color: #000; font-family: sans-serif; }
+  h1 { font-size: 64px; font-weight: 900; margin: 0 0 40px; }
+</style></head>
+<body>
+  <h1>PAGE NINE</h1>
+  <!-- a web component whose theme edits its adopted sheets in place and fills a field in the same frame (PR #103 review) -->
+  <login-box></login-box>
+  <script>
+    customElements.define("login-box", class extends HTMLElement {
+      connectedCallback() {
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = '<input id="field" placeholder=" " style="font-size: 72px; font-weight: 900; letter-spacing: 4px; border: 0; width: 900px; font-family: sans-serif">';
+        // the theme swap and the field fill happen in one frame callback, after the fixture's own
+        setTimeout(() => requestAnimationFrame(() => {
+          const theme = new CSSStyleSheet();
+          theme.replaceSync(":host { display: block; }");
+          root.adoptedStyleSheets.splice(0, root.adoptedStyleSheets.length, theme);
+          root.getElementById("field").value = "SECRET7Q4X";
+        }), 300);
+        // any later DOM change lets a repair-only fixture put the masking back before its last check
+        setTimeout(() => { root.appendChild(document.createElement("span")); }, 900);
+      }
+    });
+  </script>
+</body>
+</html>

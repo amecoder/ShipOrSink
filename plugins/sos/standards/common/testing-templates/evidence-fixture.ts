@@ -97,10 +97,22 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
   const mine = new CSSStyleSheet();
   mine.replaceSync(args.css);
   (mine as unknown as { sosMask: string }).sosMask = args.id;
+  // a root that had the sheet and lost it may already have painted a frame
+  // without it: that is reported before the sheet goes back in
+  const installed = new WeakSet<Document | ShadowRoot>();
+  const lost = () => {
+    (window as unknown as { __sosLeak?: boolean }).__sosLeak = true;
+    const report = (window as unknown as { sosMaskLeak?: () => unknown }).sosMaskLeak;
+    Promise.resolve(report?.()).catch(() => undefined);
+  };
   const sheet = (root: Document | ShadowRoot) => {
     if (!root.adoptedStyleSheets.includes(mine)) {
+      if (installed.has(root)) {
+        lost();
+      }
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, mine];
     }
+    installed.add(root);
     // the document also keeps a <style> in its head (a theme that swaps the
     // adopted sheets cannot drop it; the head's children are not page content)
     const head = root instanceof Document ? root.head : null;
@@ -182,9 +194,7 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
     );
   const tick = () => {
     if (!holds()) {
-      (window as unknown as { __sosLeak?: boolean }).__sosLeak = true;
-      const report = (window as unknown as { sosMaskLeak?: () => unknown }).sosMaskLeak;
-      Promise.resolve(report?.()).catch(() => undefined);
+      lost();
       put();
     }
     requestAnimationFrame(tick);

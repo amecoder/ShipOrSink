@@ -394,6 +394,16 @@ r103h_real_2_control_sheets_edited_in_place() {  # control: unmasked, the field 
   chk "a video frame reads the secret" ocr_reads frame "$SECRET"
 }
 
+r103i_real_1_same_frame() {  # theme swap and field fill in one frame callback, repaired later
+  real_ready || return
+  real_init '["input:not(:placeholder-shown)"]' nine; real_run
+  is "exit 0" 0 "$RC"
+  is "the lost sheet dropped the recording" '["screenshot"]' "$(ac_files AC-11)"
+  chk "notes say 영상 뺌: 가림 실패" ac_notes_have AC-11 "영상 뺌: 가림 실패"
+  ocr_texts
+  chk "the secret is read in no image" ocr_never "$SECRET"
+}
+
 r103b_real_1_display_contents() {  # a match with display: contents and a child that insists on showing
   real_ready || return
   real_init yes four; real_run
@@ -443,10 +453,10 @@ r103_7_wrong_sha() {  # the marker names another screenshot
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_|r103e_|r103f_|r103g_|r103h_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_|r103e_|r103f_|r103g_|r103h_|r103i_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     case "$fn" in
-      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*|r103e_real_*|r103f_real_*|r103g_real_*|r103h_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
+      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*|r103e_real_*|r103f_real_*|r103g_real_*|r103h_real_*|r103i_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
     esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
