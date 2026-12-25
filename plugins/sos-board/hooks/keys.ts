@@ -46,8 +46,9 @@ export function groupItems(lines: string[], numbered: RegExp): Item[] {
   }, [])
 }
 
-// Refs are whole words parted by commas or spaces: `N번`, or `세션 <id> N번` as three words. `세션` takes the two
-// words after it, so `세션 zz 1번` names nothing rather than this list's 1번; any other word is dropped.
+// Refs are whole words: `N번`, or `세션 <id> N번` as three words. A comma ends a ref, so the value is read part by
+// part; within a part `세션` takes up to two words after it, so `세션 zz 1번` names nothing rather than this list's
+// 1번. Any other word is dropped.
 function refsOf(text: string): Ref[] {
   const read = (words: string[]): Ref[] => {
     const [word, ...rest] = words
@@ -61,7 +62,7 @@ function refsOf(text: string): Ref[] {
     const num = word.match(NUMBER)?.[1]
     return [...(num === undefined ? [] : [{ session: '', number: Number(num) }]), ...read(rest)]
   }
-  return read(text.split(/[\s,]+/).filter(w => w !== ''))
+  return text.split(',').flatMap(part => read(part.split(/\s+/).filter(w => w !== '')))
 }
 
 // The fields an item's keyword values give: a keyword written twice is joined, an empty one leaves no field.

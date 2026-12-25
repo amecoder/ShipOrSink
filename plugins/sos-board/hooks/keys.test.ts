@@ -131,3 +131,10 @@ test('a ref is a whole word: 12번째 and v3번 name nothing', () => {
 test('a session ref left unfinished on one line takes no number from the next', () => {
   expect(first(under('뒤: 세션 abcd', '뒤: 2번'))?.after).toEqual([{ session: '', number: 2 }])
 })
+
+test('a comma ends a session ref: what follows it is read on its own', () => {
+  const after = (line: string) => first(under(line))?.after
+  expect(after('뒤: 세션, 2번, 3번')).toEqual([{ session: '', number: 2 }, { session: '', number: 3 }])
+  expect(after('뒤: 세션 abcd, 2번')).toEqual([{ session: '', number: 2 }])
+  expect(after('뒤: 세션 abcd, 세션 beef 2번')).toEqual([{ session: 'beef', number: 2 }])
+})
