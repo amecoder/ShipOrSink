@@ -380,6 +380,8 @@ r103h_real_1_sheets_edited_in_place() {  # a shadow root's sheets are spliced, t
   real_ready || return
   real_init '["input:not(:placeholder-shown)"]' eight; real_run
   is "exit 0" 0 "$RC"
+  is "the lost masking dropped the recording" '["screenshot"]' "$(ac_files AC-11)"
+  chk "notes say 영상 뺌: 가림 실패" ac_notes_have AC-11 "영상 뺌: 가림 실패"
   ocr_texts
   chk "every tool ran" ocr_clean
   chk "the secret is read in no image" ocr_never "$SECRET"

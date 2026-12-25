@@ -31,7 +31,8 @@
  *   3. when the test ends, checks the page again, takes a full-page screenshot
  *      with the matches and everything inside them masked, attaches it as
  *      `sos-evidence`;
- *   4. attaches the marker `sos-mask`: {"screenshot": bool, "video": bool,
+ *   4. closes the context's pages (which ends their recordings), then attaches
+ *      the marker `sos-mask`: {"screenshot": bool, "video": bool,
  *      "sha256": <the screenshot's sha256>, "pages": <pages of the context>}.
  *      sos_evidence.py keeps only the `sos-evidence` file with that sha256 and,
  *      when `video` is true and the test folder holds exactly `pages`
@@ -168,12 +169,16 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
   // the observer cannot see), the frame about to be painted may show the
   // secret: report it at once to the fixture, which then drops the recording,
   // and put the masking back.
+  // a root that lost the sheet counts too: something may come to match later
+  // in the same frame (a field filled from another frame callback)
   const holds = () =>
-    roots.every((root) =>
-      Array.from(root.querySelectorAll(args.selectors)).every((el) => {
-        const c = getComputedStyle(el);
-        return c.opacity === "0" && c.display !== "contents";
-      }),
+    roots.every(
+      (root) =>
+        root.adoptedStyleSheets.includes(mine) &&
+        Array.from(root.querySelectorAll(args.selectors)).every((el) => {
+          const c = getComputedStyle(el);
+          return c.opacity === "0" && c.display !== "contents";
+        }),
     );
   const tick = () => {
     if (!holds()) {
@@ -302,12 +307,15 @@ const masking = base.extend<{ sosEvidenceMask: void }>({
       for (const p of pages.filter((q) => !q.isClosed())) {
         checks.push(check(p));
       }
-      videoOk = (await Promise.all(checks)).every(Boolean) && videoOk && !leaked;
+      videoOk = (await Promise.all(checks)).every(Boolean) && videoOk;
       const file = testInfo.outputPath("sos-evidence.png");
       const sha256 = await screenshot(page, file);
       if (sha256 !== null) {
         await testInfo.attach("sos-evidence", { path: file, contentType: "image/png" });
       }
+      // end the recordings here, so no frame comes after the verdict below
+      await Promise.all(pages.map((p) => p.close().catch(() => undefined)));
+      videoOk = videoOk && !leaked;
       // `pages`: how many recordings this context makes; any other recording
       // in the test folder (another context) is not vouched for
       await testInfo.attach("sos-mask", {
