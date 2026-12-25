@@ -64,7 +64,7 @@ const still = "transition: none !important; animation: none !important;";
 const css = `:is(${list}) { opacity: 0 !important; ${still} } :is(${list}) * { visibility: hidden !important; ${still} }`;
 
 // Runs in the page, before its own scripts, in every document: keeps the style
-// sheet in the document and in every open shadow root (attachShadow is wrapped
+// sheet adopted by the document and by every open shadow root (attachShadow is wrapped
 // so later ones are seen too), and keeps every match transparent with a box of
 // its own (`display: contents` leaves no box for opacity to act on: it becomes block).
 function keepMasked(args: { id: string; css: string; selectors: string }): void {
@@ -87,16 +87,15 @@ function keepMasked(args: { id: string; css: string; selectors: string }): void 
       watch(root);
     }
   };
+  // an adopted style sheet: it adds no node, so no structural selector
+  // (:last-child, :only-child, :nth-child) changes what it matches
+  const mine = new CSSStyleSheet();
+  mine.replaceSync(args.css);
+  (mine as unknown as { sosMask: string }).sosMask = args.id;
   const sheet = (root: Document | ShadowRoot) => {
-    const holder = root instanceof Document ? root.head || root.documentElement : root;
-    if (!holder || holder.querySelector(`style[data-sos="${args.id}"]`)) {
-      return;
+    if (!root.adoptedStyleSheets.includes(mine)) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, mine];
     }
-    const style = document.createElement("style");
-    style.id = args.id;
-    style.setAttribute("data-sos", args.id);
-    style.textContent = args.css;
-    holder.appendChild(style);
   };
   function put(): void {
     for (const root of roots) {
@@ -149,12 +148,10 @@ function masked(args: { id: string; selectors: string }): boolean {
       }
     });
   }
+  const ours = (root: Document | ShadowRoot) =>
+    root.adoptedStyleSheets.some((sh) => (sh as unknown as { sosMask?: string }).sosMask === args.id);
   return (
-    document.getElementById(args.id) !== null &&
-    roots.every(
-      (root) =>
-        root === document || root.querySelector(`style[data-sos="${args.id}"]`) !== null,
-    ) &&
+    roots.every(ours) &&
     roots.every((root) =>
       Array.from(root.querySelectorAll(args.selectors)).every((el) => {
         const c = getComputedStyle(el);

@@ -117,7 +117,7 @@ real_ready() {  # every tool the real run needs, or a FAIL naming what is missin
   return 1
 }
 
-# real_init MASK(yes|no) [PAGE...]: a repo whose e2e scenario opens each page
+# real_init MASK(yes|no|<JSON list>) [PAGE...]: a repo whose e2e scenario opens each page
 # of tests/fixtures/evidence-app/ in turn (default: one two)
 real_init() {
   local mask=$1 pages name
@@ -142,7 +142,10 @@ real_init() {
     done
     printf '%s\n' '});'
   } > "$R/e2e/mask.spec.ts"
-  [ "$mask" = yes ] && printf '{ "mask": [".private"] }\n' > "$R/.sos-evidence.json"
+  case "$mask" in
+    yes) printf '{ "mask": [".private"] }\n' > "$R/.sos-evidence.json" ;;
+    "["*) printf '{ "mask": %s }\n' "$mask" > "$R/.sos-evidence.json" ;;
+  esac
   git -C "$R" add -A && git -C "$R" commit -qm base
   BASE="$(git -C "$R" rev-parse main)"
   git -C "$R" checkout -qb feat/x
@@ -346,6 +349,16 @@ r103e_real_2_control_shadow_dom() {  # control: unmasked, it is read
   chk "a video frame reads the secret" ocr_reads frame "$SECRET"
 }
 
+r103f_real_1_structural_selector() {  # .private:last-child keeps matching once masking is in
+  real_ready || return
+  real_init '[".private:last-child"]' six; real_run
+  is "exit 0" 0 "$RC"
+  ocr_texts
+  chk "every tool ran" ocr_clean
+  chk "frames show the sixth page" ocr_reads frame PAGESIX
+  chk "the secret is read in no image" ocr_never "$SECRET"
+}
+
 r103b_real_1_display_contents() {  # a match with display: contents and a child that insists on showing
   real_ready || return
   real_init yes four; real_run
@@ -395,10 +408,10 @@ r103_7_wrong_sha() {  # the marker names another screenshot
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_|r103e_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r103_|r103b_|r103c_|r103d_|r103e_|r103f_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     case "$fn" in
-      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*|r103e_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
+      tc_011_*|r103_real_*|r103b_real_*|r103d_real_*|r103e_real_*|r103f_real_*) [ "${SOS_EVIDENCE_REAL:-}" = 1 ] || { echo "SKIP $fn (SOS_EVIDENCE_REAL=1 needed)"; continue; } ;;
     esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
