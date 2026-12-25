@@ -8,7 +8,8 @@
  * 주의:
  *   - 가림 목록이 있는데 이 파일의 test 를 쓰지 않은 테스트의 화면은 PR 에 올라가지 않는다
  *   - 시험용 계정과 고정 데이터를 쓴다. 가림은 실수를 줄이는 장치이지 실제 고객 데이터를 다뤄도 된다는 뜻이 아니다
- *   - iframe 안의 요소는 확인하지 않는다. 가릴 것은 맨 위 문서에 둔다
+ *   - iframe 안과 닫힌(closed) Shadow DOM 안의 요소는 가리지도 확인하지도 못한다. 가릴 것은 맨 위
+ *     문서나 열린(open) Shadow DOM 에 둔다
  *   - 막는 것은 보통 E2E 시험에서 실수로 생기는 노출이다. 시험 코드가 일부러 가림을 걷어 내거나
  *     (예: 문서가 로드되기 전에 page.evaluate 로 인라인 스타일을 지우고 바로 다시 넣기),
  *     같은 테스트에서 다른 브라우저 컨텍스트를 열어 녹화하면서 이 컨텍스트의 녹화가 깨지는 경우는
@@ -63,45 +64,103 @@ const still = "transition: none !important; animation: none !important;";
 const css = `:is(${list}) { opacity: 0 !important; ${still} } :is(${list}) * { visibility: hidden !important; ${still} }`;
 
 // Runs in the page, before its own scripts, in every document: keeps the style
-// sheet in, and keeps every match transparent with a box of its own
-// (`display: contents` leaves no box for opacity to act on, so it becomes block).
+// sheet in the document and in every open shadow root (attachShadow is wrapped
+// so later ones are seen too), and keeps every match transparent with a box of
+// its own (`display: contents` leaves no box for opacity to act on: it becomes block).
 function keepMasked(args: { id: string; css: string; selectors: string }): void {
-  const put = () => {
-    const root = document.head || document.documentElement;
-    if (root && !document.getElementById(args.id)) {
-      const style = document.createElement("style");
-      style.id = args.id;
-      style.textContent = args.css;
-      root.appendChild(style);
-    }
-    for (const el of Array.from(document.querySelectorAll(args.selectors))) {
-      const s = (el as HTMLElement).style;
-      if (!s) {
-        continue;
-      }
-      if (s.getPropertyValue("opacity") !== "0" || s.getPropertyPriority("opacity") !== "important") {
-        s.setProperty("transition", "none", "important");
-        s.setProperty("animation", "none", "important");
-        s.setProperty("opacity", "0", "important");
-      }
-      if (getComputedStyle(el).display === "contents") {
-        s.setProperty("display", "block", "important");
-      }
+  const w = window as unknown as { __sosMask?: () => void };
+  if (w.__sosMask) {
+    w.__sosMask();
+    return;
+  }
+  // the document and every open shadow root, the ones made later included
+  const roots: (Document | ShadowRoot)[] = [document];
+  const known = new WeakSet<Node>([document]);
+  const watch = (root: Document | ShadowRoot) => {
+    // any attribute may make an element match a selector
+    new MutationObserver(put).observe(root, { childList: true, subtree: true, attributes: true });
+  };
+  const addRoot = (root: ShadowRoot) => {
+    if (!known.has(root)) {
+      known.add(root);
+      roots.push(root);
+      watch(root);
     }
   };
+  const sheet = (root: Document | ShadowRoot) => {
+    const holder = root instanceof Document ? root.head || root.documentElement : root;
+    if (!holder || holder.querySelector(`style[data-sos="${args.id}"]`)) {
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = args.id;
+    style.setAttribute("data-sos", args.id);
+    style.textContent = args.css;
+    holder.appendChild(style);
+  };
+  function put(): void {
+    for (const root of roots) {
+      root.querySelectorAll("*").forEach((el) => {
+        if (el.shadowRoot) {
+          addRoot(el.shadowRoot);
+        }
+      });
+    }
+    for (const root of roots) {
+      sheet(root);
+      for (const el of Array.from(root.querySelectorAll(args.selectors))) {
+        const s = (el as HTMLElement).style;
+        if (!s) {
+          continue;
+        }
+        if (s.getPropertyValue("opacity") !== "0" || s.getPropertyPriority("opacity") !== "important") {
+          s.setProperty("transition", "none", "important");
+          s.setProperty("animation", "none", "important");
+          s.setProperty("opacity", "0", "important");
+        }
+        if (getComputedStyle(el).display === "contents") {
+          s.setProperty("display", "block", "important");
+        }
+      }
+    }
+  }
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init: ShadowRootInit): ShadowRoot {
+    const root = attach.call(this, init);
+    if (init.mode === "open") {
+      addRoot(root);
+      queueMicrotask(put);
+    }
+    return root;
+  };
+  w.__sosMask = put;
   put();
-  // any attribute may make an element match a selector
-  new MutationObserver(put).observe(document, { childList: true, subtree: true, attributes: true });
+  watch(document);
 }
 
-// Runs in the page: the init script ran here and every match is transparent.
+// Runs in the page: the init script ran here and every match, in the document
+// and in every open shadow root, is transparent.
 function masked(args: { id: string; selectors: string }): boolean {
+  const roots: (Document | ShadowRoot)[] = [document];
+  for (let i = 0; i < roots.length; i++) {
+    roots[i].querySelectorAll("*").forEach((el) => {
+      if (el.shadowRoot) {
+        roots.push(el.shadowRoot);
+      }
+    });
+  }
   return (
     document.getElementById(args.id) !== null &&
-    Array.from(document.querySelectorAll(args.selectors)).every((el) => {
-      const c = getComputedStyle(el);
-      return c.opacity === "0" && c.display !== "contents";
-    })
+    roots.every(
+      (root) =>
+        root === document || root.querySelector(`style[data-sos="${args.id}"]`) !== null,
+    ) &&
+    roots.every((root) =>
+      Array.from(root.querySelectorAll(args.selectors)).every((el) => {
+        const c = getComputedStyle(el);
+        return c.opacity === "0" && c.display !== "contents";
+      }),
+    )
   );
 }
 

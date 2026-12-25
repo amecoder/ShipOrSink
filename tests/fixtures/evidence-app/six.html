@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>app six</title>
+<style>
+  body { margin: 0; padding: 40px; background: #fff; color: #000; font-family: sans-serif; }
+  h1 { font-size: 64px; font-weight: 900; margin: 0 0 40px; }
+</style></head>
+<body>
+  <h1>PAGE SIX</h1>
+  <!-- a web component that fills its open shadow root from an API answer (PR #103 review) -->
+  <user-card></user-card>
+  <script>
+    customElements.define("user-card", class extends HTMLElement {
+      connectedCallback() {
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = '<style>.private { font-size: 72px; font-weight: 900; letter-spacing: 4px; padding: 20px 0; }</style><div id="slot">loading</div>';
+        setTimeout(() => {
+          const div = document.createElement("div");
+          div.className = "private";
+          div.textContent = "SECRET7Q4X";
+          root.getElementById("slot").replaceWith(div);
+        }, 300);
+      }
+    });
+  </script>
+</body>
+</html>
