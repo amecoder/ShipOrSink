@@ -600,7 +600,8 @@ check "-R is passed to the lookup"   pass 'gh pr merge 1 -d -R o/r' bypassPermis
 grep -q -- '-R o/r' "$FAKE_GH_LOG" && ok "lookup got -R o/r" || bad "lookup lost -R: $(cat "$FAKE_GH_LOG")"
 : >"$FAKE_GH_LOG"
 check "looked up where cd went"      pass "cd $GHDIR/repo && gh pr merge 1 -d" bypassPermissions "$GHDIR" plugin
-grep -q "^$GHDIR/repo ::" "$FAKE_GH_LOG" && ok "lookup ran in the cd folder" || bad "lookup ran elsewhere: $(cat "$FAKE_GH_LOG")"
+# macOS: the temp dir is under /var, a link to /private/var, and the log holds the real path
+grep -q "^$(cd "$GHDIR/repo" && pwd -P) ::" "$FAKE_GH_LOG" && ok "lookup ran in the cd folder" || bad "lookup ran elsewhere: $(cat "$FAKE_GH_LOG")"
 : >"$FAKE_GH_LOG"
 check "merge without delete"         pass 'gh pr merge 2 --squash' bypassPermissions "$GHDIR"
 check "--delete-branch=false"        pass 'gh pr merge 2 --delete-branch=false' bypassPermissions "$GHDIR"

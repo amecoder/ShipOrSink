@@ -73,7 +73,8 @@ R="$(approved_repo)"; G="$(tmpd)"; SHA="$(git -C "$R" rev-parse HEAD)"
 stub "$G" gh "case \"\$*\" in *'pr checks'*) echo \"\$*\" >> \"\${CHECKS_LOG:-/dev/null}\"; [ -n \"\${HEAD_AFTER:-}\" ] && echo \"\$HEAD_AFTER\" > \"\$CHECKS_LOG.head\"; [ -n \"\${CHECKS_SLEEP:-}\" ] && sleep \"\$CHECKS_SLEEP\"; exit \"\${CHECKS_RC:-0}\";; *statusCheckRollup*) [ \"\${ROLLUP:-1}\" = fail ] && exit 1; echo \"\${ROLLUP:-1}\";; *actions/workflows*) [ \"\${ACTIVE_WF:-0}\" = fail ] && exit 1; echo \"\${ACTIVE_WF:-0}\";; *'pr view'*) cat \"\${CHECKS_LOG:-/dev/null}.head\" 2>/dev/null || echo \"\${PR_HEAD:-\$(git rev-parse HEAD)}\";; esac"
 gate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1); }
 RV="$(python3 "$CLI" --cwd "$R" review-path --pr 7)"; RV9="$(python3 "$CLI" --cwd "$R" review-path --pr 9)"
-case "$RV" in "$R"/.git/*) ok "review path is inside .git, outside the worktree";; *) bad "review path: $RV";; esac
+# macOS: the temp dir is under /var, a link to /private/var, and the script prints the real path
+case "$RV" in "$(cd "$R" && pwd -P)"/.git/*) ok "review path is inside .git, outside the worktree";; *) bad "review path: $RV";; esac
 case "$RV" in *"pr-7-${SHA:0:12}.md") ok "review path names the reviewed HEAD";; *) bad "review path: $RV";; esac
 [ -d "$(dirname "$RV")" ] && ok "review-path makes its folder" || bad "no review folder"
 printf '[필수] 0건\n' > "$RV"
