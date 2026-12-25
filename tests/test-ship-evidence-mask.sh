@@ -169,10 +169,12 @@ ocr_one() {  # ocr_one KIND IMAGE: "<kind><TAB><letters and digits read, upper c
   printf '%s\t%s\n' "$1" "$(printf '%s' "$text" | tr -cd 'A-Za-z0-9' | tr '[:lower:]' '[:upper:]')"
 }
 
-# ocr_texts: sets OCR, one line per image: the screenshot, then every frame of
-# the recording (all of them, not a sample), "error<TAB>..." when a tool fails
+# ocr_texts: sets OCR, one line per image: the screenshot, then every distinct
+# frame of the recording, "error<TAB>..." when a tool fails. mpdecimate drops
+# only frames that repeat the one before, so a frame that shows anything new
+# (a secret painted for a moment) is kept; tesseract runs on them in parallel.
 ocr_texts() {
-  local f kind path frames img n
+  local f kind path frames n
   frames="$(mktemp -d "${TMPDIR:-/tmp}/sos-frames.XXXXXX")"; EV_TMPS+=("$frames")
   OCR=""
   while IFS="$TAB" read -r kind path; do
@@ -183,17 +185,17 @@ ocr_texts() {
       continue
     fi
     rm -f "$frames"/f*.png
-    if ! ffmpeg -nostdin -loglevel error -i "$f" -fps_mode passthrough "$frames/f%05d.png"; then
+    if ! ffmpeg -nostdin -loglevel error -i "$f" -vf mpdecimate -fps_mode vfr "$frames/f%05d.png"; then
       OCR+="error${TAB}ffmpeg failed on $f"$'\n'
       continue
     fi
-    n=0
-    for img in "$frames"/f*.png; do
-      [ -f "$img" ] || continue
-      n=$((n + 1))
-      OCR+="$(ocr_one frame "$img")"$'\n'
-    done
-    [ "$n" -gt 0 ] || OCR+="error${TAB}no frame in $f"$'\n'
+    n="$(find "$frames" -name 'f*.png' | wc -l | tr -d ' ')"
+    if [ "$n" -eq 0 ]; then
+      OCR+="error${TAB}no frame in $f"$'\n'
+      continue
+    fi
+    export -f ocr_one
+    OCR+="$(find "$frames" -name 'f*.png' -print0 | xargs -0 -P "$(nproc 2>/dev/null || echo 4)" -I{} bash -c 'ocr_one frame "$1"' _ {})"$'\n'
   done < <(rq '"\n".join(f["kind"] + "\t" + f["path"] for a in r["acs"] for f in a["files"])')
 }
 
@@ -201,13 +203,23 @@ ocr_clean() { ! grep -q "^error" <<<"$OCR"; }
 ocr_reads() { grep -q "^$1${TAB}.*$2" <<<"$OCR"; }
 ocr_never() { ! grep -qF -- "$1" <<<"$OCR"; }
 
+# masked_run: the masked run of one.html then two.html, done once per script
+# run and shared by TC-011-1 and TC-011-3 (same input, same scenario)
+MASKED_DONE=""
+masked_run() {
+  if [ -z "$MASKED_DONE" ]; then
+    real_init yes; real_run; ocr_texts
+    MASKED_DONE="$RC"; MASKED_OCR="$OCR"; MASKED_R="$R"; MASKED_BASE="$BASE"; MASKED_DIR="$RESULT_DIR"
+  fi
+  RC="$MASKED_DONE"; OCR="$MASKED_OCR"; R="$MASKED_R"; BASE="$MASKED_BASE"; RESULT_DIR="$MASKED_DIR"
+}
+
 tc_011_1() {  # masked: the secret is read nowhere, and there is a video
   real_ready || return
-  real_init yes; real_run
+  masked_run
   is "exit 0" 0 "$RC"
   chk "status PASS" status_is PASS
   is "AC-11 keeps a screenshot and a video" '["screenshot", "video"]' "$(ac_files AC-11)"
-  ocr_texts
   chk "every tool ran" ocr_clean
   chk "frames read the open text (OCR works on them)" ocr_reads frame PAGEONE
   chk "the secret is read in no image" ocr_never "$SECRET"
@@ -225,8 +237,7 @@ tc_011_2() {  # control: without a mask list the secret is read
 
 tc_011_3() {  # after moving to the second page the secret stays hidden
   real_ready || return
-  real_init yes; real_run
-  ocr_texts
+  masked_run
   chk "every tool ran" ocr_clean
   chk "frames show the second page" ocr_reads frame PAGETWO
   chk "no second-page frame reads the secret" eval '! grep "PAGETWO" <<<"$OCR" | grep -qF "$SECRET"'
