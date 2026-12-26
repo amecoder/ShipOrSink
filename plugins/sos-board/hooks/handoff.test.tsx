@@ -130,3 +130,95 @@ test('TC-006-4 older saved blocks read to the same values', () => {
     { label: '세션 bbbb2222 · 12-20 00:38 저장', tasks: [{ when: '날짜 없음', text: '옛 목록의 일 그대로 두기', state: '보류', note: '' }] },
   ])
 })
+
+// The example block of plugins/sos-board/HANDOFF-FORMAT.md, word for word (tests/test-board-task-map.sh AC-12).
+const FORMAT_EXAMPLE = `<!-- open-tasks:start -->
+## 직전 세션 열린 작업 — 세션이 끝날 때 자동 저장 (세션별 · 새로 저장한 목록이 위)
+
+<!-- open-tasks:session id=aaaa1111-1111-2222-3333-444455556666 saved=2026-12-22T14:54:56+09:00 -->
+### 세션 aaaa1111 · 2026-12-22 11:26 에 쓴 목록 · 2026-12-22 14:54 저장 (닫힘: other)
+
+열린 작업 (이 세션)
+  1. 지금 — 로그인 오류 고치는 PR 올리기 (진행 중)
+  2. 지금 — 메인 모델을 올릴지 정하기 (결정 대기)
+     정할 것: 올릴지 / 추천: 올린다 — 같은 값에 성능이 높아
+
+끝난 일 (이 세션) 3
+  - 리눅스에서 pull 뒤 import 하기
+
+<!-- open-tasks:session id=bbbb2222-1111-2222-3333-444455556666 saved=2026-12-20T00:38:00+09:00 -->
+### 세션 bbbb2222 · 2026-12-20 00:21 에 쓴 목록 · 2026-12-20 00:38 저장 (/clear)
+
+열린 작업 (이 세션)
+  1. 날짜 없음 — 서버 로그 보관 기간 다시 보기 (보류)
+
+<!-- open-tasks:end -->`
+
+// One session section whose body is the given lines.
+const section = (...lines: string[]) =>
+  handoff([`<!-- open-tasks:session id=cccc3333-1 saved=2026-12-23T10:00:00+09:00 -->\n${lines.join('\n')}`])
+const LIST = ['열린 작업 (이 세션)', '  1. 지금 — 첫 일 (진행 중)', '  2. 지금 — 둘째 일 (사용자)']
+const only = (text: string) => parseSaved(text)[0]
+
+test('TC-010-1 each session section keeps its whole id', () => {
+  const saved = parseSaved(TWO)
+  expect(saved.map(s => s.id)).toEqual(['aaaa1111-1111-2222-3333-444455556666', 'bbbb2222-1111-2222-3333-444455556666'])
+  expect(saved.map(s => s.label)).toEqual(['세션 aaaa1111 · 12-22 14:54 저장', '세션 bbbb2222 · 12-20 00:38 저장'])
+})
+
+test('TC-010-2 the older single-list block has no id', () => {
+  const saved = parseSaved('<!-- open-tasks:start -->\n열린 작업 (이 세션)\n  1. 예전 모양 (결정 대기)\n<!-- open-tasks:end -->')
+  expect(saved).toHaveLength(1)
+  expect('id' in (saved[0] ?? {})).toBe(false)
+})
+
+test('TC-011-1 the done block reads to a count and names', () => {
+  expect(only(section(...LIST, '', '끝난 일 (이 세션) 3', '  - 리눅스에서 pull 뒤 import 하기'))?.done)
+    .toEqual({ count: 3, names: ['리눅스에서 pull 뒤 import 하기'] })
+})
+
+test('TC-011-2 without a number the names are counted', () => {
+  expect(only(section(...LIST, '', '끝난 일 (이 세션)', '  - 하나', '  - 둘'))?.done?.count).toBe(2)
+})
+
+test('TC-011-3 more names than the number counts the names', () => {
+  expect(only(section(...LIST, '', '끝난 일 (이 세션) 1', '  - 하나', '  - 둘'))?.done?.count).toBe(2)
+})
+
+test('TC-011-4 a record of none is not a missing record', () => {
+  expect(only(section(...LIST, '', '끝난 일 (이 세션) 0'))?.done).toEqual({ count: 0, names: [] })
+  expect('done' in (only(section(...LIST)) ?? {})).toBe(false)
+})
+
+test('TC-011-5 the done block\'s lines are never open tasks', () => {
+  const right = only(section(...LIST, '끝난 일 (이 세션) 1', '  - 끝낸 일'))
+  const above = only(section('끝난 일 (이 세션) 1', '  - 끝낸 일', '', ...LIST))
+  for (const s of [right, above]) {
+    expect(s?.tasks.map(t => t.text)).toEqual(['첫 일', '둘째 일'])
+    expect(JSON.stringify(s?.tasks)).not.toContain('끝낸 일')
+    expect(s?.done?.names).toEqual(['끝낸 일'])
+  }
+})
+
+test('TC-011-6 a section with done tasks alone is kept', () => {
+  const s = only(section('열린 작업: 없음', '', '끝난 일 (이 세션) 3', '  - 하나'))
+  expect(s?.tasks).toEqual([])
+  expect(s?.done?.count).toBe(3)
+})
+
+test('TC-011-7 a section with nothing is left out as before', () => {
+  expect(parseSaved(section('열린 작업: 없음'))).toEqual([])
+})
+
+test('TC-011-8 a heading with no number after it is no done block', () => {
+  const s = only(section(...LIST, '', '끝난 일 (이 세션) 많음', '  - 하나'))
+  expect('done' in (s ?? {})).toBe(false)
+})
+
+test('TC-012-2 the format note\'s example reads to the values it states', () => {
+  const saved = parseSaved(FORMAT_EXAMPLE)
+  expect(saved).toHaveLength(2)
+  expect(saved.map(s => s.tasks.length)).toEqual([2, 1])
+  expect(saved[0]?.done?.count).toBe(3)
+  expect('done' in (saved[1] ?? {})).toBe(false)
+})
