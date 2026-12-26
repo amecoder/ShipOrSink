@@ -9,7 +9,8 @@ export type Tone = 'blue' | 'orange' | 'gray'
 export type MapNode = { id: string; no: number | null; text: string; mark: string; tone: Tone; isDone: boolean }
 // key: 'now', a session id, or `old:<n>` for the older single-list block. tag: the card's tag (mapsvg.ts).
 export type MapGroup = { key: string; title: string; tag: string; nodes: MapNode[] }
-export type Edge = { from: string; to: string; kind: 'after' | 'same' | 'doc'; isGuess: boolean; hint: string }
+// isMutual: the other end also pointed back; the one line stays, but neither hangs under the other (EC-04).
+export type Edge = { from: string; to: string; kind: 'after' | 'same' | 'doc'; isGuess: boolean; hint: string; isMutual?: boolean }
 export type TaskMap = { groups: MapGroup[]; edges: Edge[]; cut: number } // cut: past sessions left out
 
 export const PAST_SHOWN = 6
@@ -76,8 +77,10 @@ function waitedFor(tasks: Task[], i: number): number | null {
 function linksOf(built: Built[]): Edge[] {
   const edges: Edge[] = []
   const add = (e: Edge) => {
-    const isTaken = edges.some(o => (o.from === e.from && o.to === e.to) || (o.from === e.to && o.to === e.from))
-    if (e.from !== e.to && !isTaken) edges.push(e)
+    if (e.from === e.to || edges.some(o => o.from === e.from && o.to === e.to)) return
+    const back = edges.findIndex(o => o.from === e.to && o.to === e.from)
+    if (back < 0) edges.push(e)
+    else if (edges[back]?.kind === e.kind) edges[back] = { ...(edges[back] as Edge), isMutual: true }
   }
   const each = (f: (b: Built, at: number, t: Task, i: number) => void) => built.forEach((b, at) => b.tasks.forEach((t, i) => f(b, at, t, i)))
   each((b, at, t, i) => {
@@ -123,10 +126,12 @@ export function mapOf(tasks: Task[], past: Saved[], isMine: (t: Task) => boolean
 // Nothing to draw: no open task here and no past conversation.
 export const isBlank = (map: TaskMap) => map.groups.length === 1 && map.groups[0]?.nodes.length === 0
 
-const groupOf = (id: string) => id.slice(0, id.indexOf(':'))
+// The group a node belongs to, looked up rather than cut from the id: the older block's key `old:<n>` has a colon too.
+const groupsOf = (map: TaskMap) => new Map(map.groups.flatMap(g => g.nodes.map(n => [n.id, g.key] as const)))
 // How a line names a task: `N번` in its own group, else with the group's name.
 function where(map: TaskMap, id: string, from: string): string {
-  const g = map.groups.find(x => x.key === groupOf(id))
+  const key = groupsOf(map).get(id)
+  const g = map.groups.find(x => x.key === key)
   const no = g?.nodes.find(n => n.id === id)?.no ?? 0
   if (g === undefined || g.key === from) return `${no}번`
   if (g.key === NOW) return `이 대화 ${no}번`
@@ -136,8 +141,11 @@ function where(map: TaskMap, id: string, from: string): string {
 // The tree the surfaces without the drawing read, and the drawing's alt (AC-29): one string per line.
 export function treeText(map: TaskMap): string[] {
   const after = map.edges.filter(e => e.kind === 'after')
-  // A task hangs under the first task of its own group it waits for, unless that walks back to itself.
-  const parent = (id: string) => after.find(e => e.to === id && groupOf(e.from) === groupOf(id))
+  const keys = groupsOf(map)
+  const groupOf = (id: string) => keys.get(id) ?? ''
+  // A task hangs under the first task of its own group it waits for, unless that walks back to itself
+  // or the two wait for each other.
+  const parent = (id: string) => after.find(e => e.to === id && !e.isMutual && groupOf(e.from) === groupOf(id))
   const isRoot = (id: string) => {
     const seen = new Set<string>()
     let at: string | undefined = id
@@ -153,6 +161,7 @@ export function treeText(map: TaskMap): string[] {
       ...map.edges.filter(e => e.kind === 'doc' && e.from === id).map(e => `┄┄ 같은 문서(짐작): ${where(map, e.to, groupOf(id))} · ${e.hint}`),
       ...map.edges.filter(e => e.kind === 'same' && e.from === id).map(e => `── 같은 일: ${where(map, e.to, groupOf(id))}`),
       ...after.filter(e => e.to === id && e !== up).map(e => `${e.isGuess ? '┄┄ 뒤(짐작)' : '── 뒤'}: ${where(map, e.from, groupOf(id))}`),
+      ...after.filter(e => e.isMutual && e.from === id).map(e => `── 뒤: ${where(map, e.to, groupOf(id))}`),
     ]
   }
   const nodeOf = (id: string) => map.groups.flatMap(g => g.nodes).find(n => n.id === id)

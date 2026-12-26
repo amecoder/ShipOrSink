@@ -291,3 +291,18 @@ test('TC-030-2 the count line appears only when names are missing', () => {
   expect(of(3, ['가', '나', '다']).some(l => l.includes('외'))).toBe(false)
   expect(of(3, ['가'])).toEqual(['├─ ✓ 가', '└─ ✓ 외 2개'])
 })
+
+test('TC-029-7 two tasks that wait for each other keep one line and neither hangs under the other (EC-04)', () => {
+  const m = list(task('하나', '보류', { after: [{ session: '', number: 2 }] }), task('둘', '보류', { after: [{ session: '', number: 1 }] }))
+  expect(m.edges).toHaveLength(1)
+  expect(treeText(m)).toEqual(['이 대화 · 열린 일 2개', '├─ ○ 1. 하나', '│  ── 뒤: 2번', '└─ ○ 2. 둘', '   ── 뒤: 1번'])
+})
+
+test('TC-029-8 a link into the older single-list block names its task by number', () => {
+  const old: Saved[] = [{ label: '', tasks: [task('옛 일', '보류', { note: 'docs/a.md' }), task('옛 둘', '보류')] }]
+  const tree = treeText(mapOf([task('지금 일', '보류', { note: 'docs/a.md', after: [{ session: '', number: 1 }] })], old, isMine))
+  expect(tree.slice(0, 3)).toEqual(['이 대화 · 열린 일 1개', '└─ ○ 1. 지금 일', '   ┄┄ 같은 문서(짐작): 지난 대화 1번 · docs/a.md'])
+  const inOld = treeText(mapOf([], [{ label: '', tasks: [task('옛 일', '보류'), task('옛 둘', '보류', { after: [{ session: '', number: 1 }] })] }], isMine))
+  expect(inOld).toContain('└─ ○ 1. 옛 일')
+  expect(inOld).toContain('   └─ ○ 2. 옛 둘')
+})
