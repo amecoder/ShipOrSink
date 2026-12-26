@@ -64,6 +64,17 @@ async function sendAnswer($: EngineInterface, reply: Reply) {
   if (context !== null && decisions.length > 0) await changeLog($, log => recordAnswer(log, context.task, decisions))
 }
 
+// A task button's words go once: a press while a turn runs, or right after another press, sends nothing. The engine's
+// turn.start and turn.complete keep the value from there; a refusal gives it back and says why.
+async function sendWords($: EngineInterface, text: string) {
+  if (await read($, runningAtom)) return
+  await update($, runningAtom, () => true)
+  const refused = await submitted($, text)
+  if (refused === null) return
+  await update($, runningAtom, () => false)
+  $.ui.toast(`보내지 못했어: ${refused}`)
+}
+
 export function registerView(on: On) {
   // Let go of the knob: what a surface module posts is checked before it is saved.
   on('ui.message', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -92,6 +103,7 @@ export function registerView(on: On) {
       flip: id => flip($, id),
       fold: g => fold($, g),
       answer: r => sendAnswer($, r),
+      send: text => sendWords($, text),
     }
     if (screen.at === 'task') return detail($, kit, screen.task)
     if (screen.at === 'decisions') return everyDecision($, kit)

@@ -36,6 +36,7 @@ export type Kit = {
   flip: (id: string) => Promise<void>
   fold: (group: Group) => Promise<void>
   answer: (reply: Reply) => Promise<void>
+  send: (text: string) => Promise<void> // a task button's words, as the person's (view.tsx)
 }
 
 export const day = (at: number) => {
