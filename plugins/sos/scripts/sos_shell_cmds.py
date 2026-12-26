@@ -149,22 +149,22 @@ def literal_dir(token: str) -> bool:
 
 
 def moved(
-    bases: tuple[Path, ...],
-    target: str,
-    fallback: tuple[Path, ...],
-    stay_if_missing: bool = False,
+    bases: tuple[Path, ...], target: str, fallback: tuple[Path, ...]
 ) -> tuple[Path, ...]:
-    """Bases after changing directory to `target`; unknown targets keep every candidate.
-
-    stay_if_missing is for a shell cd whose failure lets the next command run
-    (`cd missing; rm tests/x`, `cd missing || true; ...`): the shell stays
-    where it was, so a base whose target folder is not there is kept too.
-    `git -C`, `env -C` and `cd x && ...` do not run on a failed move."""
+    """Bases after changing directory to `target`; unknown targets keep every candidate."""
     if literal_dir(target):
-        moved_to = [_resolve(b / target) for b in bases]
-        stayed = [b for b, m in zip(bases, moved_to) if stay_if_missing and not _is_dir(m)]
-        return tuple(dict.fromkeys((*moved_to, *stayed)))
+        return tuple(dict.fromkeys(_resolve(b / target) for b in bases))
     return tuple(dict.fromkeys((*bases, *fallback)))
+
+
+def failed_cd_bases(bases: tuple[Path, ...], target: str) -> tuple[Path, ...]:
+    """The bases a shell cd to `target` cannot leave: its literal target is not there.
+
+    Such a cd fails and the shell stays put; token_bases puts these bases back
+    where the `&&` chain after the cd ends (`cd missing; rm tests/x`)."""
+    if not literal_dir(target):
+        return ()
+    return tuple(b for b in bases if not _is_dir(_resolve(b / target)))
 
 
 def _is_dir(path: Path) -> bool:

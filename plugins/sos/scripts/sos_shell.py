@@ -26,6 +26,7 @@ from sos_shell_cmds import (
     fragments,
     short_flags,
     literal_dir,
+    failed_cd_bases,
     moved,
     strip_grouping,
     Target,
@@ -346,6 +347,7 @@ def token_bases(
     seg_words: list[str] = []
     out: list[tuple[Path, ...]] = []
     followed = 0
+    stayed: tuple[Path, ...] = ()  # where a failed cd leaves the shell
     for i, raw in enumerate(tokens):
         stack.extend([current] * (len(raw) - len(raw.lstrip("("))))
         w = word(raw)
@@ -353,7 +355,9 @@ def token_bases(
         if not seg_words and w in CD_WORDS | {"popd"} and raw.lstrip("(") == w:
             followed += 1
             target = cd_target(tokens, i) if w != "popd" else ""
-            current = moved(current, target, fallback, cd_may_fail_on(tokens, i))
+            if w != "popd":
+                stayed = tuple(dict.fromkeys((*stayed, *failed_cd_bases(current, target))))
+            current = moved(current, target, fallback)
             seg_base = current
         elif w == "git" and tool_moves:
             for step in git_moves(tokens, i):
@@ -367,25 +371,14 @@ def token_bases(
         if raw in SEPARATORS or raw.endswith(";") or closers(raw):
             for _ in range(closers(raw)):
                 current = stack.pop() if stack else current
+            if stayed and raw != "&&":
+                # a failed cd skipped only its && chain: what follows runs where the shell stayed
+                current, stayed = tuple(dict.fromkeys((*current, *stayed))), ()
             seg_base, seg_words = current, []
     if followed != len(DIR_WORD_RE.findall(command)) or DYNAMIC_RE.search(command):
         every = tuple(dict.fromkeys((*seen, *fallback)))
         return [every] * len(tokens)
     return out
-
-
-def cd_may_fail_on(tokens: list[str], i: int) -> bool:
-    """Some command after the cd at i runs even when the cd fails.
-
-    A failed cd skips only the `&&` (and pipe) chain right after it; the first
-    `;`, `||` or `&` after it starts a command that runs where the shell still
-    is (`cd missing && make; rm tests/x`)."""
-    for raw in tokens[i + 1 :]:
-        if raw in SEPARATORS and raw not in ("&&", "|", "|&"):
-            return True
-        if raw.endswith(";"):
-            return True
-    return False
 
 
 def segments(tokens: list[str]) -> list[list[int]]:
