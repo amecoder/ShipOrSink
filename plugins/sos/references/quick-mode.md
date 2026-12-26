@@ -93,26 +93,91 @@ quick 은 가볍게 유지한다. `STATE.md` 와 Done Loop 표는 **첫 실패 �
 
 **리뷰를 요청했을 때(`--review` 또는 요청 문장에 "리뷰")만 실행한다** — 요청이 없으면 2-A 만 하고 결과에 "Codex 리뷰 생략(요청 없음)" 을 적는다.
 
-컨텍스트 수집과 Codex 호출을 **하나의 bash 블록**에서 실행한다 (변수 스코프 보장). `codex-advisor` 에이전트 또는 `/codex:review` 커맨드로 위임해도 된다:
+컨텍스트 수집과 Codex 호출을 **하나의 bash 블록**에서 실행한다 (변수 스코프 보장). `codex-advisor` 에이전트 또는 `/codex:review` 커맨드로 위임해도 된다.
+
+- **비교 범위는 `HEAD` 와 작업 트리 전체다.** 스테이징한 변경, 스테이징하지 않은 변경, 아직 추적하지 않는 새 파일이 모두 들어간다. `git diff` 만 쓰면 앞의 둘 중 하나와 새 파일이 빠진다.
+- **전체 diff 는 파일로 두고 Codex 가 직접 읽게 한다.** 프롬프트에는 앞부분만 넣는다. 잘랐으면 프롬프트와 결과에 잘렸다고 적는다 — 잘린 줄 모르면 Codex 는 받은 것이 전부라고 보고 리뷰한다.
+- 스펙과 `CLAUDE.md` 도 잘랐으면 같은 식으로 알린다.
+- 100,000바이트가 넘는 새 파일은 목록에만 넣고 내용은 보내지 않는다. 빌드 산출물이나 무시 목록에서 빠진 큰 파일이 Codex 로 나가지 않게 하려는 것이고, 건너뛴 파일은 프롬프트와 결과에 적는다.
+- 변경이 없으면 Codex 를 부르지 않고 "변경 없음" 을 적는다. Codex 가 실패하면 옛 결과 파일을 지우고 실패를 적는다.
+- 블록은 zsh 에서도 돈다. 매치가 없을 수 있는 글로브(`docs/specs/*.md`)를 쓰지 않는다. `set -e` 가 켜진 셸에서도 끝까지 돌도록 처음에 끈다.
+- 블록은 저장소 맨 위 폴더로 옮겨 가서 돈다. 하위 폴더에서 불러도 저장소 전체의 새 파일이 들어간다.
+- 프롬프트는 표준 입력으로 넘긴다(`codex exec … -`). 한 인자로 넘기면 길 때 운영 체제의 인자 길이 한도에 걸린다.
 
 ```bash
 # 컨텍스트 수집 + Codex 호출을 단일 블록에서 실행
-SPEC=$(head -c 4000 spec.md 2>/dev/null || head -c 4000 docs/specs/*.md 2>/dev/null || echo "No spec")
-ARCH=$(head -c 2000 CLAUDE.md 2>/dev/null || echo "No CLAUDE.md")
-CHANGED_FILES=$(git diff --name-only 2>/dev/null)
-RELATED=""
-for f in $CHANGED_FILES; do
-  fname=$(basename "$f" | sed 's/\.[^.]*$//')
-  hits=$(rg -l --max-count=3 "$fname" --type-add 'src:*.{ts,tsx,js,jsx,py,java,kt,go}' -t src 2>/dev/null | grep -v "$f" | head -3)
-  [ -n "$hits" ] && RELATED="$RELATED $hits"
+set +e  # git diff --no-index and grep return 1 on normal results
+cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || exit 1  # untracked files outside a subfolder count too
+REVIEW_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sos-quick-review.XXXXXXXX")
+DIFF_FILE="$REVIEW_DIR/changes.diff"
+LIST_FILE="$REVIEW_DIR/changed-files.txt"
+DIFF_LIMIT=30000
+
+# clip <file> <limit> <label>: print the head of a file, and a notice when it was cut
+clip() {
+  local size; size=$(wc -c < "$1" | tr -d ' ')
+  head -c "$2" "$1"
+  if [ "$size" -gt "$2" ]; then
+    printf '\n[NOTE: %s truncated: showing the first %s of %s bytes. Read the full file: %s]\n' "$3" "$2" "$size" "$1"
+    echo "sos: $3 truncated ($2 of $size bytes) — full: $1" >&2
+  fi
+}
+
+# No glob here: zsh stops the whole block on a glob that matches nothing.
+SPEC_SRC=""
+[ -f spec.md ] && SPEC_SRC=spec.md
+[ -z "$SPEC_SRC" ] && [ -d docs/specs ] && SPEC_SRC=$(find docs/specs -maxdepth 1 -name '*.md' -type f 2>/dev/null | sort | head -1)
+if [ -n "$SPEC_SRC" ]; then SPEC=$(clip "$SPEC_SRC" 4000 "spec $SPEC_SRC" 2>>"$REVIEW_DIR/notes.txt"); else SPEC="No spec"; fi
+if [ -f CLAUDE.md ]; then ARCH=$(clip CLAUDE.md 2000 "CLAUDE.md" 2>>"$REVIEW_DIR/notes.txt"); else ARCH="No CLAUDE.md"; fi
+
+# Every change against HEAD: staged, unstaged, and untracked files.
+# quotepath=off keeps Korean and spaced names as they are; ext diff, color and
+# noprefix settings of the user must not leak into the file Codex reads.
+_sos_git() { command git -c core.quotepath=off -c color.ui=never -c diff.noprefix=false "$@"; }
+BASE=HEAD
+git rev-parse -q --verify HEAD >/dev/null || BASE=4b825dc642cb6eb9a060e54bf8d69288fbee4904  # empty tree
+UNTRACKED_MAX=100000
+# One line per file: git C-quotes only names with quotes, backslashes or control
+# characters (a newline too), so the list stays one name per line. Korean and spaces stay plain.
+{ _sos_git diff --name-only "$BASE"; _sos_git ls-files --others --exclude-standard; } 2>/dev/null | sort -u > "$LIST_FILE"
+_sos_git diff --no-ext-diff --no-color "$BASE" > "$DIFF_FILE" 2>/dev/null
+_sos_git ls-files -z --others --exclude-standard 2>/dev/null | while IFS= read -r -d '' f; do
+  # Only regular files: a broken link or a nested repo has no size to read.
+  if [ ! -f "$f" ] || [ -L "$f" ]; then
+    printf '[NOTE: untracked entry skipped (not a regular file): %s]\n' "$f" >> "$REVIEW_DIR/skipped.txt"
+  elif [ "$(wc -c < "$f" | tr -d ' ')" -gt "$UNTRACKED_MAX" ]; then
+    printf '[NOTE: untracked file skipped (over %s bytes): %s]\n' "$UNTRACKED_MAX" "$f" >> "$REVIEW_DIR/skipped.txt"
+  else
+    _sos_git diff --no-ext-diff --no-color --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null || true
+  fi
 done
-RELATED=$(echo "$RELATED" | tr ' ' '\n' | sort -u | head -10 | tr '\n' ' ')
-DIFF_CONTENT=$(git diff | head -c 30000)
+if [ ! -s "$LIST_FILE" ]; then
+  echo "Codex 리뷰 생략: 변경 없음"
+  rm -rf "$REVIEW_DIR"
+else
+DIFF_CONTENT=$(clip "$DIFF_FILE" "$DIFF_LIMIT" "diff" 2>>"$REVIEW_DIR/notes.txt")
+
+RELATED=""
+while IFS= read -r f <&3; do
+  fname=$(basename -- "$f" | sed 's/\.[^.]*$//')
+  [ -n "$fname" ] || continue
+  hits=$(rg -lF --max-count=3 --type-add 'src:*.{ts,tsx,js,jsx,py,java,kt,go}' -t src -e "$fname" -- . </dev/null 2>/dev/null | sed 's|^\./||' | grep -vxF -e "$f" | head -3)
+  [ -n "$hits" ] && RELATED="$RELATED$hits
+"  # one path per line: paths may hold spaces
+done 3< "$LIST_FILE"
+RELATED=$(printf '%s' "$RELATED" | grep -v '^$' | sort -u | head -10 | sed 's/^/  - /')
 
 # 프롬프트를 임시 파일에 작성 (shell injection 방지)
-PROMPT_FILE=$(mktemp ${TMPDIR:-/tmp}/sos-quick-prompt-XXXXXXXX.txt)
+PROMPT_FILE="$REVIEW_DIR/prompt.txt"
 cat > "$PROMPT_FILE" << REVIEWEOF
 You are reviewing code with FULL PROJECT CONTEXT.
+
+SCOPE: all changes against HEAD in this working tree (staged, unstaged and untracked files).
+CHANGED FILES (full list): $LIST_FILE
+$(head -200 "$LIST_FILE")
+$([ "$(wc -l < "$LIST_FILE")" -gt 200 ] && echo "[NOTE: file list truncated: showing 200 of $(wc -l < "$LIST_FILE" | tr -d ' ') files. Read the full list: $LIST_FILE]")
+FULL DIFF: $DIFF_FILE
+Read the full diff file and the changed files themselves; do not review from the excerpt alone.
 
 PROJECT SPEC:
 $SPEC
@@ -120,9 +185,11 @@ $SPEC
 ARCHITECTURE (CLAUDE.md):
 $ARCH
 
-RELATED FILES (callers/dependents): $RELATED
+RELATED FILES (callers/dependents):
+$RELATED
+$(cat "$REVIEW_DIR/skipped.txt" 2>/dev/null)
 
-CODE CHANGES:
+CODE CHANGES (excerpt):
 $DIFF_CONTENT
 
 Review for:
@@ -136,10 +203,23 @@ Review for:
 For each: severity (Critical/Warning/Suggestion), file:line, explanation.
 REVIEWEOF
 
-codex exec -s read-only -o ${TMPDIR:-/tmp}/sos-quick-codex.txt "$(cat "$PROMPT_FILE")" 2>/dev/null
-rm -f "$PROMPT_FILE"
-echo "Codex review 완료: $(wc -l < ${TMPDIR:-/tmp}/sos-quick-codex.txt 2>/dev/null || echo 0) lines"
+CODEX_OUT="${TMPDIR:-/tmp}/sos-quick-codex.txt"
+rm -f "$CODEX_OUT"  # an old result must not pass for this run
+# The prompt goes through stdin ("-"): a long prompt as one argument hits the OS argument limit.
+if codex exec -s read-only -o "$CODEX_OUT" - < "$PROMPT_FILE" 2>"$REVIEW_DIR/codex-err.txt" && [ -s "$CODEX_OUT" ]; then
+  echo "Codex review 완료: $(wc -l < "$CODEX_OUT" | tr -d ' ') lines, 변경 파일 $(wc -l < "$LIST_FILE" | tr -d ' ')개"
+else
+  echo "Codex 리뷰 실패: $(tail -1 "$REVIEW_DIR/codex-err.txt" 2>/dev/null)"
+  rm -f "$CODEX_OUT"
+fi
+# Report every cut; Codex was told to read the full files.
+[ -s "$REVIEW_DIR/notes.txt" ] && sed 's/ — full: .*$/ — Codex 에 전체 파일을 읽게 했다/' "$REVIEW_DIR/notes.txt"
+[ -s "$REVIEW_DIR/skipped.txt" ] && cat "$REVIEW_DIR/skipped.txt"
+rm -rf "$REVIEW_DIR"
+fi
 ```
+
+결과를 사용자에게 보고할 때 위 `truncated` 줄이 나왔으면 무엇이 잘렸는지 함께 적는다.
 
 Codex 실패/타임아웃 시 → Claude 단독 리뷰로 진행 (Codex는 품질 보너스, 게이트 아님)
 
