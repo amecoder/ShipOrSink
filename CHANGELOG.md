@@ -11,10 +11,18 @@
 
 대화를 비운 직후에도 남은 일이 보인다. 새 대화의 첫 답이 오기 전까지, 직전 대화가 저장한 열린 일이 작업 현황 패널 첫 화면의 「직전 대화가 남긴 일」 묶음에 나온다. 첫 답이 오면 이 대화의 일만 남는다.
 
-두 mod(sos-board·sos-marks)는 0.14.0 이다. sos 자체는 버전만 올랐다. 쓰려면 sos 를 올리고 `/sos:mods` 로 두 mod 를 다시 깐 뒤 `/reload-plugins` 를 치거나 새 창을 연다.
+두 mod(sos-board·sos-marks)는 0.14.0 이다. sos 자체는 버전만 올랐다. 이미 깔았으면 터미널에서 아래를 차례로 치고 새 창을 연다. 처음 깔면 `/sos:mods install board`, `/sos:mods install marks` 를 친다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-board@shiporsink
+claude plugin update sos-marks@shiporsink
+```
 
 - **#114** `205d1e7` 기능: 첫 답 전 첫 화면에 직전 대화의 일 보이기
   - 대화를 비운 뒤 첫 답이 오기 전까지, 직전 대화가 `HANDOFF.md` 에 저장한 열린 일이 작업 현황 패널 첫 화면의 「직전 대화가 남긴 일」 묶음에 나온다. 첫 답이 오면 지금처럼 이 대화의 일만 남는다
+  - 저장이 늦으면 바로 안 보일 수 있다. 첫 답 전 30초 동안 2초마다 다시 읽고, `/fold` 로 열 때도 읽는다
 
 ## 0.15.0 (2026-12-26)
 
