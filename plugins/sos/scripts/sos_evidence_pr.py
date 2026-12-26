@@ -24,6 +24,7 @@ from __future__ import annotations
 # pinned as it is. ship runs verify right after `gh pr create`, so the window is
 # one command; closing it would need sos to run the upload itself.
 
+import hashlib
 import json
 import os
 import re
@@ -36,7 +37,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # scripts/ is put on sys.path just above, which neither Ruff nor Pyright follow
 from sos_evidence_store import folder_name  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
-from sos_results import read_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_results import read_result, write_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 
 START = "<!-- sos:evidence:start -->"
 END = "<!-- sos:evidence:end -->"
@@ -69,7 +70,9 @@ def ref(kind: str, label: str, path: str, sha: str) -> list[str]:
     """A file marker and its local reference (the body sits in the evidence folder)."""
     name = path.rsplit("/", 1)[-1]
     mark = f"<!-- sos:file {name} sha256={sha[:12]} -->"
-    return [mark, f"./{name}" if kind == "video" else f"![{label}](./{name})"]
+    # gh 2.107.0 turns a lone ![..](./x.webm) line into the bare asset URL,
+    # which GitHub shows as a player; a bare ./x.webm line it leaves alone
+    return [mark, f"![{label}](./{name})"]
 
 
 def expected_files(result: dict[str, Any]) -> list[dict[str, str]]:
@@ -328,6 +331,13 @@ def compare(
         if parsed["entries"] or not parsed["no_evidence"]:
             problems.append(f"증거가 없는 커밋인데 영역이 「{NO_EVIDENCE}」가 아니야.")
         return problems
+    if not result.get("acs") or any(
+        not any(f["kind"] == "screenshot" for f in a["files"])
+        for a in result.get("acs") or []
+    ):
+        problems.append(
+            "PASS 인데 증거 파일이 없는 AC 가 있어. sos_evidence.py run 이 쓴 결과가 아니야."
+        )
     return problems + _entry_problems(result, parsed)
 
 
@@ -431,6 +441,9 @@ def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
         print(f"요약 파일을 읽지 못했어: {e}")
         return 2
     body = summary
+    if data["status"] == "PASS" and not data.get("acs"):
+        print("증거 결과가 PASS 인데 파일이 없어. sos_evidence.py run 으로 다시 찍어.")
+        return 1
     if data["status"] == "PASS":
         try:
             body = replace_region(summary, render_region(data))
@@ -547,3 +560,85 @@ def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
         print(f"gh pr edit {pr} 가 실패했어: {out}")
     checked = cmd_verify(root, store, head, base, pr)
     return 2 if rc != 0 else checked
+
+
+def _file_problems(store: Path, head: str, data: dict[str, Any]) -> list[str]:
+    """Every file the result records is there with the sha256 it records."""
+    problems = []
+    head_dir = store / "results" / head
+    recorded = [f for a in data.get("acs") or [] for f in a["files"]]
+    recorded += list(data.get("as_is") or [])
+    for f in recorded:
+        p = head_dir / f["path"]
+        try:
+            digest = hashlib.sha256(p.read_bytes()).hexdigest()
+        except OSError:
+            problems.append(f"evidence: 기록된 증거 파일이 없어: {f['path']}")
+            continue
+        if digest != f.get("sha256"):
+            problems.append(f"evidence: 증거 파일이 찍은 뒤 바뀌었어: {f['path']}")
+    return problems
+
+
+def cmd_gate(
+    root: Path,
+    store: Path,
+    head: str,
+    base: str,
+    pr: int | None,
+    kinds: tuple[bool, bool] | None,
+) -> int:
+    """The stealth merge gate: compare, never take again (done.sh checks the tests).
+
+    kinds is (browser screen changed, native screen changed) for base...head,
+    sorted again here so a result written by hand cannot say N/A for a screen."""
+    if kinds is None:
+        print("evidence: 바뀐 파일을 읽지 못했어.")
+        return 2
+    if not any(kinds):
+        write_result(
+            store,
+            CHECK,
+            head,
+            base,
+            "N/A",
+            ["화면 파일을 바꾸지 않았어(관문이 다시 가름)."],
+        )
+        print("evidence: N/A — 화면 파일을 바꾸지 않았어.")
+        return 0
+    if pr is None:
+        print("evidence: 화면을 바꿨는데 PR 번호가 없어 증거 영역을 대조할 수 없어.")
+        return 1
+    data = read_result(store, CHECK, head, base)
+    if data is None or data.get("head") != head or data.get("base") != base:
+        print(
+            f"evidence: 화면을 바꿨는데 이 커밋({head[:12]})의 증거 결과가 없어. sos_evidence.py run 으로 찍어."
+        )
+        return 1
+    if data.get("status") != "PASS":
+        shown = "; ".join(str(d) for d in (data.get("details") or [])[:3])
+        print(
+            f"evidence: 화면을 바꿨는데 증거 결과가 {data.get('status')} 야. {shown}".rstrip()
+        )
+        return 1
+    problems = _file_problems(store, head, data)
+    state = pr_state(root, pr)
+    if isinstance(state, str):
+        print(f"evidence: {state}")
+        return 2
+    body, pr_head = state
+    parsed = parse_region(body)
+    problems += [f"evidence: {p}" for p in compare(data, parsed, pr_head)]
+    if not problems:
+        if not _pin_path(store, head, base, pr).is_file():
+            problems.append(
+                "evidence: 올린 뒤 대조한 기록이 없어. gh pr create 바로 뒤에 sos_evidence.py verify 를 돌려."
+            )
+        else:
+            problems += [
+                f"evidence: {p}"
+                for p in pin_problems(store, head, base, pr, uploaded(parsed))
+            ]
+    for p in problems:
+        print(p)
+    return 1 if problems else 0

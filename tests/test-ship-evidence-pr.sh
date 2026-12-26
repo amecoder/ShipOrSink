@@ -464,4 +464,5 @@ main() {
   [ "$n" -gt 0 ] || { echo "  FAIL no case matches '${1:-}'"; echo "PASS=$PASS FAIL=1"; exit 1; }
   summary
 }
-main "$@"
+# run only when called directly: test-ship-evidence-wiring.sh sources this file for its helpers
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

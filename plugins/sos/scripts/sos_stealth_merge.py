@@ -16,7 +16,10 @@ from __future__ import annotations
 #   「[필수] 0건」 line (a review without the count line is no review),
 # - the comment check and the overlap check, run here by the gate itself on
 #   that HEAD against the default base, leave a PASS (or N/A) result for that
-#   HEAD and base (sos_results): a result file written by hand is overwritten.
+#   HEAD and base (sos_results): a result file written by hand is overwritten,
+# - the screen evidence (sos_evidence.py gate): N/A when no screen changed,
+#   else a PASS result whose files are intact and whose PR region matches; it
+#   compares and never takes the evidence again (done.sh runs the tests).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
 # (`sos_stealth.py review-path --pr N`), so saving one changes no commit. The
 # file name carries the reviewed HEAD: after a new push the old review no longer
@@ -42,7 +45,7 @@ from sos_results import (  # pyright: ignore[reportMissingImports]  # a sibling 
 from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
 
 HERE = Path(__file__).resolve().parent
-GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch")
+GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence")
 CHECK_TIMEOUT = 60  # each; they read git history (lint-rules: an exported tree) and finish in seconds
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
@@ -83,11 +86,15 @@ def review_problem(review: Path) -> str | None:
     return None
 
 
-def check_problems(root: Path, head: str, git: Any) -> tuple[list[str], float]:
-    """(why the comment, lint-rule and overlap checks do not pass at `head`, seconds spent).
+def check_problems(
+    root: Path, head: str, git: Any, pr: int | None = None
+) -> tuple[list[str], float]:
+    """(why the comment, lint-rule, overlap and evidence checks do not pass at `head`, seconds spent).
 
-    The gate runs both checks itself so their result is for this HEAD and the
-    default base, then reads the results they recorded."""
+    The gate runs each check itself so its result is for this HEAD and the
+    default base, then reads the results they recorded. The evidence check
+    reads PR `pr` and judges by its own exit code: its PASS comes from the
+    run before the PR, so that result is not removed first."""
     started = time.monotonic()
     base_ref = default_base(root)
     base = git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}") if base_ref else None
@@ -101,6 +108,9 @@ def check_problems(root: Path, head: str, git: Any) -> tuple[list[str], float]:
     }
     problems: list[str] = []
     for check in GATE_CHECKS:
+        if check == "evidence":
+            problems += evidence_problems(root, head, base, pr)
+            continue
         # an earlier result must not stand in for this run when this run breaks
         result_path(store, check, head, base).unlink(missing_ok=True)
         rc, out = run(runs[check], root, CHECK_TIMEOUT)
@@ -112,6 +122,18 @@ def check_problems(root: Path, head: str, git: Any) -> tuple[list[str], float]:
         if why:
             problems.append(why)
     return problems, time.monotonic() - started
+
+
+def evidence_problems(root: Path, head: str, base: str, pr: int | None) -> list[str]:
+    argv = [sys.executable, str(HERE / "sos_evidence.py"), "--cwd", str(root), "gate", base, "--head", head]
+    # without a PR number the gate still passes a change that touches no screen
+    rc, out = run([*argv, *(["--pr", str(pr)] if pr is not None else [])], root, CHECK_TIMEOUT)
+    if rc == 0:
+        return []
+    lines = [ln for ln in out.strip().splitlines() if ln.strip()]
+    if rc == 1:
+        return lines or ["evidence: 증거 관문이 이유 없이 막았어."]
+    return [f"evidence 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."]
 
 
 def done_timeout() -> int:
@@ -263,7 +285,7 @@ def gate(
         problems.append(
             "작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."
         )
-    found, spent = check_problems(root, head, git)
+    found, spent = check_problems(root, head, git, pr)
     problems += found
     done = fd / "done.sh"
     if not copies_match(fd):
