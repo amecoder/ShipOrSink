@@ -13,11 +13,12 @@ export const PANE = {
 export const NOON = new Date(2026, 11, 20, 12).getTime()
 export const SETTINGS = JSON.stringify({ enabledPlugins: { 'sos@shiporsink': true } })
 
-// `set`, `sent` and `toasts` collect what the mod asked of the engine; `deny` and `drop` make the engine refuse.
+// `set`, `sent` and `toasts` collect what the mod asked of the engine; `deny` and `drop` make the engine refuse,
+// `raise` makes prompt.submit throw.
 export type Opts = {
   placed?: boolean; settings?: string | Error; store?: Record<string, unknown>; percent?: number; root?: string; now?: number
   handoff?: string // the project's HANDOFF.md; missing when undefined
-  set?: { key: string; value: unknown }[]; sent?: { text: string; origin: any }[]; toasts?: string[]; deny?: string; drop?: string
+  set?: { key: string; value: unknown }[]; sent?: { text: string; origin: any }[]; toasts?: string[]; deny?: string; drop?: string; raise?: string
 }
 export const sosSettings = (options: Record<string, unknown>) =>
   JSON.stringify({ enabledPlugins: { 'sos@shiporsink': true }, pluginConfigs: { 'sos@shiporsink': { options } } })
@@ -49,6 +50,7 @@ export const world = (on: any, opts: Opts = {}) => {
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
   on('prompt.submit', (_: any, e: any) => {
+    if (opts.raise !== undefined) throw new Error(opts.raise)
     opts.sent?.push({ text: e.text, origin: e.origin })
     return opts.drop === undefined ? { text: e.text } : { drop: opts.drop }
   })
