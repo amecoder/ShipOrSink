@@ -14,7 +14,8 @@ const DONE_NAME = /^\s+-\s+(.+)$/
 
 type Part = { label: string; id?: string; lines: string[] }
 
-// The section's lines without its done block, and what the block says; done is undefined without a block.
+// The section's lines without its done block, and what the block says; done is undefined without a block. A section
+// has one done block (HANDOFF-FORMAT.md): only the first is taken off.
 function splitDone(lines: string[]): { rest: string[]; done?: Done } {
   const at = lines.findIndex(l => DONE_HEAD.test(l))
   if (at < 0) return { rest: lines }
@@ -31,7 +32,8 @@ const labelOf = (m: RegExpMatchArray) => {
   return `세션 ${id.slice(0, 8)}${at}`
 }
 
-// One list per session, newest first as the file keeps them; [] without both markers or a numbered item.
+// One list per session, newest first as the file keeps them; [] without both markers. A section with neither an open
+// task nor a done block is left out.
 export function parseSaved(text: string): Saved[] {
   const lines = text.split('\n').map(l => l.trimEnd())
   const from = lines.findIndex(l => l.trim() === START)
@@ -45,7 +47,8 @@ export function parseSaved(text: string): Saved[] {
     return [...out.slice(0, -1), { ...last, lines: [...last.lines, line] }]
   }, [{ label: '', lines: [] }])
   return parts.flatMap((p): Saved[] => {
-    const { rest, done } = splitDone(p.lines)
+    // The done block is a session section's (AC-11); the older single-list block reads every line as before.
+    const { rest, done } = p.id === undefined ? { rest: p.lines } : splitDone(p.lines)
     const tasks = parseTasks(rest.join('\n')) ?? []
     if (tasks.length === 0 && done === undefined) return []
     return [{ label: p.label, ...(p.id === undefined ? {} : { id: p.id }), tasks, ...(done === undefined ? {} : { done }) }]

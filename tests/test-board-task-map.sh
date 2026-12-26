@@ -121,7 +121,7 @@ ac_08() {
   # STYLE_EXAMPLE alone, from its opening backtick to the closing one: other constants may hold the same lines.
   example="$(awk '/^const STYLE_EXAMPLE = `/ { f = 1; sub(/^const STYLE_EXAMPLE = `/, "") } f { if (sub(/`$/, "")) { print; exit } print }' "$BOARD/hooks/keys.test.ts")"
   if [ -z "$block" ]; then bad "AC-08: the style has no code block with 정할 것:"
-  elif [ "$example" = "${block%$'\n'}" ]; then ok "AC-08 the style's example block is the one the mod test reads"
+  elif [ "$example" = "$block" ]; then ok "AC-08 the style's example block is the one the mod test reads"
   else bad "AC-08: STYLE_EXAMPLE in keys.test.ts differs from the style's block"; fi
   if bash "$ROOT/tests/test-output-style.sh" >"$W/style.log" 2>&1; then ok "AC-08 the output style checks pass"
   else bad "AC-08 the output style checks fail: $(grep FAIL "$W/style.log" | head -3)"; fi
@@ -154,7 +154,7 @@ ac_12() {
   block="$(awk '/^```/ { if (f) { if (b ~ /open-tasks:start/) { printf "%s", b; exit } f = 0; b = ""; next } f = 1; next } f { b = b $0 "\n" }' "$note")"
   example="$(awk '/^const FORMAT_EXAMPLE = `/ { f = 1; sub(/^const FORMAT_EXAMPLE = `/, "") } f { if (sub(/`$/, "")) { print; exit } print }' "$BOARD/hooks/handoff.test.tsx")"
   if [ -z "$block" ]; then bad "AC-12: the note has no code block with open-tasks:start"
-  elif [ "$example" = "${block%$'\n'}" ]; then ok "AC-12 the note's example block is the one the mod test reads"
+  elif [ "$example" = "$block" ]; then ok "AC-12 the note's example block is the one the mod test reads"
   else bad "AC-12: FORMAT_EXAMPLE in handoff.test.tsx differs from the note's block"; fi
 }
 

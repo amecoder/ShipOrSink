@@ -122,13 +122,12 @@ test('the saved group folds, and a saved task opens on its own screen as saved',
 test('TC-006-4 older saved blocks read to the same values', () => {
   const single = '<!-- open-tasks:start -->\n## 직전 세션 열린 작업\n\n열린 작업 (이 세션)\n  1. 예전 모양 (결정 대기)\n\n<!-- open-tasks:end -->'
   expect(parseSaved(single)).toEqual([{ label: '', tasks: [{ when: '', text: '예전 모양', state: '결정 대기', note: '' }] }])
-  // A session section keeps its label and tasks; the id it gained with T2 (TC-010-1) is not part of this check.
-  expect(parseSaved(TWO).map(({ label, tasks }) => ({ label, tasks }))).toEqual([
-    { label: '세션 aaaa1111 · 12-22 14:54 저장', tasks: [
+  expect(parseSaved(TWO)).toEqual([
+    { label: '세션 aaaa1111 · 12-22 14:54 저장', id: 'aaaa1111-1111-2222-3333-444455556666', tasks: [
       { when: '지금', text: 'sos mod 작업 이어 가기', state: '진행 중', note: '/clear 뒤에 시작' },
       { when: '지금', text: '리눅스에서 git pull 뒤 import 하기', state: '사용자', note: '' },
     ] },
-    { label: '세션 bbbb2222 · 12-20 00:38 저장', tasks: [{ when: '날짜 없음', text: '옛 목록의 일 그대로 두기', state: '보류', note: '' }] },
+    { label: '세션 bbbb2222 · 12-20 00:38 저장', id: 'bbbb2222-1111-2222-3333-444455556666', tasks: [{ when: '날짜 없음', text: '옛 목록의 일 그대로 두기', state: '보류', note: '' }] },
   ])
 })
 
@@ -222,4 +221,10 @@ test('TC-012-2 the format note\'s example reads to the values it states', () => 
   expect(saved.map(s => s.tasks.length)).toEqual([2, 1])
   expect(saved[0]?.done?.count).toBe(3)
   expect('done' in (saved[1] ?? {})).toBe(false)
+})
+
+// Review of PR #107: the done block belongs to session sections; the older block reads its lines as before.
+test('the older single-list block keeps a done-looking line in the name', () => {
+  const old = '<!-- open-tasks:start -->\n열린 작업 (이 세션)\n  1. 확인할 문구\n     끝난 일 (이 세션) 3\n<!-- open-tasks:end -->'
+  expect(parseSaved(old)).toEqual([{ label: '', tasks: [{ when: '', text: '확인할 문구 끝난 일 (이 세션) 3', state: '', note: '' }] }])
 })
