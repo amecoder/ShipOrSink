@@ -1261,6 +1261,8 @@ cd nonexistent || true; rm tests/test_auth.py
 cd ./no/such/dir ; cp /dev/null tests/test_auth.py
 pushd missing; rm -f tests/test_auth.py
 cd docs; cd nonexistent; echo x > ../tests/test_auth.py
+cd missing && make; rm tests/test_auth.py
+git -C missing show HEAD:tests/test_auth.py > tests/test_auth.py
 EOF
 check 0 "$R" <<'EOF'
 cd nonexistent; echo x > out.log

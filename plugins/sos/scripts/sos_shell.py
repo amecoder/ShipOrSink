@@ -321,7 +321,11 @@ def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]
 
 
 def token_bases(
-    tokens: list[str], cwd: Path, root: Path, command: str
+    tokens: list[str],
+    cwd: Path,
+    root: Path,
+    command: str,
+    tool_moves: bool = True,
 ) -> list[tuple[Path, ...]]:
     """Directories each token's relative path may be read from.
 
@@ -351,10 +355,10 @@ def token_bases(
             target = cd_target(tokens, i) if w != "popd" else ""
             current = moved(current, target, fallback, cd_may_fail_on(tokens, i))
             seg_base = current
-        elif w == "git":
+        elif w == "git" and tool_moves:
             for step in git_moves(tokens, i):
                 seg_base = moved(seg_base, step, fallback)
-        elif w == "env":
+        elif w == "env" and tool_moves:
             for step in env_moves(tokens, i):
                 seg_base = moved(seg_base, step, fallback)
         seen.extend(seg_base)
@@ -371,11 +375,14 @@ def token_bases(
 
 
 def cd_may_fail_on(tokens: list[str], i: int) -> bool:
-    """The command after the cd at i runs even when the cd fails: it ends with
-    `;`, `||`, `&` or a newline, not `&&`."""
-    for raw in tokens[i:]:
-        if raw in SEPARATORS:
-            return raw != "&&"
+    """Some command after the cd at i runs even when the cd fails.
+
+    A failed cd skips only the `&&` (and pipe) chain right after it; the first
+    `;`, `||` or `&` after it starts a command that runs where the shell still
+    is (`cd missing && make; rm tests/x`)."""
+    for raw in tokens[i + 1 :]:
+        if raw in SEPARATORS and raw not in ("&&", "|", "|&"):
+            return True
         if raw.endswith(";"):
             return True
     return False
@@ -442,15 +449,27 @@ def command_index(tokens: list[str], seg: list[int]) -> int | None:
 
 
 def coarse_targets(
-    tokens: list[str], bases: list[tuple[Path, ...]]
+    tokens: list[str],
+    bases: list[tuple[Path, ...]],
+    shell: list[tuple[Path, ...]] | None = None,
 ) -> tuple[list[tuple[int, Target]], set[int]]:
     """Redirect targets, plus every token when a mutating word is in the command.
 
     This is the 0.4.2 rule and stays command-wide: `rm`, `sed -i`, `git
-    checkout` anywhere make every path token a target.
+    checkout` anywhere make every path token a target. A redirect is opened
+    by the shell before the command runs, in the shell's own directory, so
+    `git -C x show ... > tests/a` writes tests/a where the shell is: `shell`
+    holds those bases (git -C and env -C not followed).
     """
     found, used = redirect_targets(tokens)
-    out = [(i, t) for i, tok in found for t in targets([strip_grouping(tok)], bases[i])]
+    out = [
+        (i, t)
+        for i, tok in found
+        for t in targets(
+            [strip_grouping(tok)],
+            tuple(dict.fromkeys((*bases[i], *(shell[i] if shell else ())))),
+        )
+    ]
     if not is_mutating(tokens):
         return out, used
     near = {
@@ -593,7 +612,8 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
             if piece
             for t in targets([piece], bases[i], ancestor=True)
         ]
-    coarse, used = coarse_targets(tokens, bases)
+    shell = token_bases(tokens, cwd, root, command, tool_moves=False)
+    coarse, used = coarse_targets(tokens, bases, shell)
     per_seg = [
         (set(seg), command_targets(tokens, seg, used, bases, root, depth))
         for seg in segments(tokens)
