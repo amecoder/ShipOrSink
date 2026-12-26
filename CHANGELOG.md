@@ -11,7 +11,7 @@
 
 대화를 비운 직후에도 남은 일이 보인다. 새 대화의 첫 답이 오기 전까지, 직전 대화가 저장한 열린 일이 작업 현황 패널 첫 화면의 「직전 대화가 남긴 일」 묶음에 나온다. 첫 답이 오면 이 대화의 일만 남는다.
 
-두 mod(sos-board·sos-marks)는 0.14.0 이다. sos 자체는 버전만 올랐다. 이미 깔았으면 터미널에서 아래를 차례로 치고 새 창을 연다. 처음 깔면 `/sos:mods install board`, `/sos:mods install marks` 를 친다.
+두 mod(sos-board·sos-marks)는 0.14.0 이다. sos 자체는 버전만 올랐다. 이미 깔았으면 터미널에서 아래를 차례로 치고 새 창을 연다. 처음 깔면 `/sos:mods install board`, `/sos:mods install marks` 를 친 뒤 `/reload-plugins` 와 `/clear` 를 친다.
 
 ```bash
 claude plugin marketplace update shiporsink
