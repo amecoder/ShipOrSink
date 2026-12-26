@@ -1254,6 +1254,20 @@ for py in "${pys[@]}"; do
   expect "$py: blocked: Edit of a long part followed by .. into a locked test" 2 "$(hook_rc "$py" "$(edit_in "$R" Edit "$R/$LONG/../tests/test_auth.py")")"
 done
 
+echo "T47 a cd into a folder that is not there fails, so the command stays where it was"
+check 2 "$R" <<'EOF'
+cd nonexistent; echo x > tests/test_auth.py
+cd nonexistent || true; rm tests/test_auth.py
+cd ./no/such/dir ; cp /dev/null tests/test_auth.py
+pushd missing; rm -f tests/test_auth.py
+cd docs; cd nonexistent; echo x > ../tests/test_auth.py
+EOF
+check 0 "$R" <<'EOF'
+cd nonexistent; echo x > out.log
+cd docs; echo x > notes.md
+cd docs && rm -f notes.md
+EOF
+
 echo "T46 an unreadable lock blocks, and a word with many slashes is judged quickly"
 R3="$(mk_repo)"
 mkdir -p "$R3/tests" && echo 'x' > "$R3/tests/test_auth.py"
