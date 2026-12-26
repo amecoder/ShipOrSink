@@ -15,7 +15,7 @@ const STEP = 5
 
 export function list($: EngineInterface, k: Kit) {
   const { e, board, gauge, screen, options, isTerminal, isAsked, past } = k
-  const { Box, Text, Button, small, markOn, dot, row, group, keyedRow } = pieces($, k)
+  const { Box, Text, Button, explained, small, markOn, dot, row, group, keyedRow } = pieces($, k)
   const { context, steps } = board
   const ended = steps.filter(s => s.status === 'completed').map(s => s.content)
   const current = steps.find(s => s.status === 'in_progress')
@@ -64,7 +64,7 @@ export function list($: EngineInterface, k: Kit) {
       <Box flexDirection="row" gap={1} width="100%">
         <Box flexShrink={0} width={isTerminal ? 1 : 0.4} backgroundColor={ORANGE} />
         <Box flexDirection="column" gap="sm" flexGrow={1} flexShrink={1}>
-          {row(markOn('pulse-ask', ORANGE, '?', true), small('정해 줘'))}
+          {explained('ask', row(markOn('pulse-ask', ORANGE, '?', true), small('정해 줘')))}
           {about === '' ? null : <Text maxLines={4}>{about}</Text>}
           {replyFor(board.asks).map((r, i) => (
             <Button key={`answer:${i}`} variant={r.isPick ? 'primary' : 'secondary'} label={r.isPick && board.asks[0]?.kind === 'pick' && board.asks.length === 1 ? `${r.label} · 추천` : r.label} onPress={() => k.answer(r)} />
@@ -123,8 +123,8 @@ export function list($: EngineInterface, k: Kit) {
             </Button>
           )}
         </Box>
-      ))}
-      {isEmpty ? small('작업 답이 오면 여기에 지금 하는 일을 보여 줄게') : group('now', '지금', null, nowRows)}
+      ), 'mine')}
+      {isEmpty ? small('작업 답이 오면 여기에 지금 하는 일을 보여 줄게') : group('now', '지금', null, nowRows, 'now')}
       {later.length === 0 ? null : group('later', '예정', later.length, () => (
         <Box flexDirection="column" gap="sm">{later.map((t, i) => taskRow(t, mine.length + i))}</Box>
       ))}
@@ -140,7 +140,7 @@ export function list($: EngineInterface, k: Kit) {
         {isTerminal ? null : <Box width="100%" height={0.06} backgroundColor="promptBorder" />}
         {link('decisions', '결정 모아 보기')}
         {options === null ? null : link('settings', '설정')}
-        {link('map', `작업 지도 · 지난 대화 ${past.length}개`)}
+        {explained('map', link('map', `작업 지도 · 지난 대화 ${past.length}개`))}
       </Box>
     </Box>
   )
