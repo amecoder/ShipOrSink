@@ -349,7 +349,7 @@ def token_bases(
         if not seg_words and w in CD_WORDS | {"popd"} and raw.lstrip("(") == w:
             followed += 1
             target = cd_target(tokens, i) if w != "popd" else ""
-            current = moved(current, target, fallback)
+            current = moved(current, target, fallback, cd_may_fail_on(tokens, i))
             seg_base = current
         elif w == "git":
             for step in git_moves(tokens, i):
@@ -368,6 +368,17 @@ def token_bases(
         every = tuple(dict.fromkeys((*seen, *fallback)))
         return [every] * len(tokens)
     return out
+
+
+def cd_may_fail_on(tokens: list[str], i: int) -> bool:
+    """The command after the cd at i runs even when the cd fails: it ends with
+    `;`, `||`, `&` or a newline, not `&&`."""
+    for raw in tokens[i:]:
+        if raw in SEPARATORS:
+            return raw != "&&"
+        if raw.endswith(";"):
+            return True
+    return False
 
 
 def segments(tokens: list[str]) -> list[list[int]]:

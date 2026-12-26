@@ -149,16 +149,20 @@ def literal_dir(token: str) -> bool:
 
 
 def moved(
-    bases: tuple[Path, ...], target: str, fallback: tuple[Path, ...]
+    bases: tuple[Path, ...],
+    target: str,
+    fallback: tuple[Path, ...],
+    stay_if_missing: bool = False,
 ) -> tuple[Path, ...]:
     """Bases after changing directory to `target`; unknown targets keep every candidate.
 
-    A cd into a folder that is not there fails and the shell stays where it
-    was (`cd missing; rm tests/x` runs in the old folder), so such a base is
-    kept next to the one the cd names."""
+    stay_if_missing is for a shell cd whose failure lets the next command run
+    (`cd missing; rm tests/x`, `cd missing || true; ...`): the shell stays
+    where it was, so a base whose target folder is not there is kept too.
+    `git -C`, `env -C` and `cd x && ...` do not run on a failed move."""
     if literal_dir(target):
         moved_to = [_resolve(b / target) for b in bases]
-        stayed = [b for b, m in zip(bases, moved_to) if not _is_dir(m)]
+        stayed = [b for b, m in zip(bases, moved_to) if stay_if_missing and not _is_dir(m)]
         return tuple(dict.fromkeys((*moved_to, *stayed)))
     return tuple(dict.fromkeys((*bases, *fallback)))
 

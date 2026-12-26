@@ -1266,6 +1266,9 @@ check 0 "$R" <<'EOF'
 cd nonexistent; echo x > out.log
 cd docs; echo x > notes.md
 cd docs && rm -f notes.md
+mkdir -p scratch-new/tests && cd scratch-new && echo x > tests/test_auth.py
+git clone ./source scratch-new && git -C scratch-new checkout HEAD -- tests/test_auth.py
+unzip a.zip -d extracted-new
 EOF
 
 echo "T46 an unreadable lock blocks, and a word with many slashes is judged quickly"
