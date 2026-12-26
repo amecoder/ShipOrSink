@@ -8,11 +8,15 @@ from __future__ import annotations
 #   sos_evidence.py [--cwd DIR] body   <base> --summary-file FILE
 #   sos_evidence.py [--cwd DIR] update <base> --pr N
 #   sos_evidence.py [--cwd DIR] verify <base> --pr N
+#   sos_evidence.py [--cwd DIR] gate   <base> --head SHA --pr N
 #
 # body, update and verify write and check the PR body region (sos_evidence_pr).
 # run --preview-dir takes the as-is shots of the design preview (as-is.png,
 # as-is.AC-02.png): the to-be shots are taken at the as-is width and both sides
-# are kept with the evidence.
+# are kept with the evidence. gate is the stealth merge gate's check: it sorts
+# the changed files again (N/A when no screen changed, written by itself), and
+# for a screen change wants a PASS result whose files are intact and whose PR
+# region matches what the first verify pinned. It never takes the evidence again.
 #
 # run sorts the files changed since <base>, checks the tools, runs the E2E
 # tests whose title names an AC ID through Playwright, and records
@@ -74,7 +78,7 @@ from sos_evidence_run import (  # noqa: E402  # pyright: ignore[reportMissingImp
     run_proc,
     scenarios_of,
 )
-from sos_evidence_pr import cmd_body, cmd_update, cmd_verify  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_evidence_pr import cmd_body, cmd_gate, cmd_update, cmd_verify  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence_store import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     as_is_shots,
     discard,
@@ -657,6 +661,10 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         p.add_argument("base")
         p.add_argument("--pr", type=int, required=True)
+    gate = sub.add_parser("gate", help="the stealth merge gate's evidence check")
+    gate.add_argument("base")
+    gate.add_argument("--head", required=True)
+    gate.add_argument("--pr", type=int, required=True)
     a = ap.parse_args(argv)
     cwd = Path(a.cwd).resolve()
     if a.cmd == "run":
@@ -668,7 +676,8 @@ def pr_command(cwd: Path, a: argparse.Namespace) -> int:
     """body / update / verify: HEAD and base resolved as run does."""
     root_s = git(cwd, "rev-parse", "--show-toplevel")
     store = sos_root(cwd)
-    head = git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    rev = getattr(a, "head", None) or "HEAD"
+    head = git(cwd, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
     base = git(cwd, "rev-parse", "--verify", "--quiet", f"{a.base}^{{commit}}")
     if not root_s or store is None or not head or not base:
         print("git 저장소, HEAD 나 기준 커밋을 찾지 못했어.")
@@ -677,6 +686,9 @@ def pr_command(cwd: Path, a: argparse.Namespace) -> int:
         return cmd_body(store, head, base, Path(a.summary_file))
     if a.cmd == "update":
         return cmd_update(Path(root_s), store, head, base, a.pr)
+    if a.cmd == "gate":
+        kinds = classify(Path(root_s), base, head)
+        return cmd_gate(Path(root_s), store, head, base, a.pr, kinds)
     return cmd_verify(Path(root_s), store, head, base, a.pr)
 
 

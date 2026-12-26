@@ -30,17 +30,29 @@ description: >-
    ```
    이 브랜치에서 새로 더한 줄 가운데 주석과 억제 표시만 본다. exit 1 이면 PR 을 만들지 않는다. `BLOCK` 줄은 두 가지다. `stopgap` 은 hack·workaround·임시 같은 임시방편 낱말이 든 주석이다. 지우거나 할 일을 바르게 적는다. `suppress` 는 대상 규칙이나 사유가 없는 억제 표시다(`# noqa`, `eslint-disable`, `@SuppressWarnings` 등). 출력에 나온 형식대로 대상 규칙과 사유를 적는다. 꼭 남겨야 하는 줄은 `docs/COMMENT-LEDGER.md` 표(`| file | line_text | reason | approved_by | approved_at |`, 칸 안의 `|` 는 `\|`)에 승인 칸을 비운 채 줄을 더하고 사람에게 승인을 받는다. 승인 칸은 사람이 채운다. exit 2 는 실행 오류다.
 6. **독립 리뷰**: 새 컨텍스트 서브에이전트에게 SPEC.md 와 `git diff <기준>...HEAD` 를 주고 "모든 AC 가 구현됐고 TC 의 경계·오류 경우에 테스트가 있는지"를 보게 한다. 스타일 지적은 건너뛰게 한다. `--review` 면 독립 모델(예: codex)의 적대 리뷰를 더한다. codex 는 Claude Code 샌드박스 밖에서 돌린다([external-review.md](../../references/external-review.md)) — [verify-compound.md](../../references/verify-compound.md#적대-게이트-ⓑ--spec-grounded-최종-코드-리뷰-공통-하드-게이트-pr-생성-직전).
-7. **겹침 검사**: 푸시 직전에 기본 브랜치를 받아 오고, 이 브랜치가 갈라진 뒤 기본 브랜치에서도 같은 파일이 바뀌었는지 본다.
+7. **증거**: 화면 증거를 찍는다. 시안 폴더가 있으면 `--preview-dir` 로 넘겨 as-is 와 같은 너비로 찍는다.
+   ```bash
+   python3 "$SOS_ROOT/scripts/sos_evidence.py" run origin/main --preview-dir docs/features/<기능>/preview   # 기준 브랜치에 맞춘다. 시안이 없으면 --preview-dir 를 뺀다
+   ```
+   마지막 줄 `EVIDENCE <상태> <설명>` 의 설명을 PR 표의 증거 줄에 옮긴다. `N/A` 는 화면 파일을 바꾸지 않은 것이다. `SKIP` 은 찍거나 올릴 수 없는 것(「지원 안 함: 네이티브 화면」, 「건너뜀: gh 2.45.0」 등)이라 표에 이유를 적고 넘어간다. `FAIL`(E2E 실패, 앱이 뜨지 않음, 시간 초과)이면 PR 을 만들지 않고 `sos:done` 으로 돌아간다. `ERROR` 는 출력대로 고친다(커밋하지 않은 변경 등). 찍은 파일은 작업 트리 밖에 남고 커밋하지 않는다. 화면 AC 의 E2E 제목에는 `AC-01` 처럼 AC ID 가 있어야 시나리오로 잡힌다.
+
+   PR 은 9단계에서 `body` 가 만든 본문으로 연다. `body` 의 첫 줄은 본문 파일이고, 나머지 줄은 `gh` 에 그대로 넘길 `--attach` 인자다. PR 을 연 바로 뒤에 `verify` 로 올라간 증거를 대조한다. exit 0 이어야 하고, 이 대조가 올린 주소를 고정한다. PR 을 연 뒤 커밋이 바뀌면(리뷰 반영, rebase, merge) `run` 으로 다시 찍고 `update` 로 본문의 증거 영역만 바꾼다. `update` 는 바꾼 뒤 `verify` 까지 돌린다.
+   ```bash
+   python3 "$SOS_ROOT/scripts/sos_evidence.py" body origin/main --summary-file <요약 파일>   # 첫 줄: 본문 파일, 나머지: --attach 인자
+   python3 "$SOS_ROOT/scripts/sos_evidence.py" verify origin/main --pr <번호>
+   python3 "$SOS_ROOT/scripts/sos_evidence.py" update origin/main --pr <번호>   # 커밋이 바뀐 뒤, run 다음에
+   ```
+8. **겹침 검사**: 푸시 직전에 기본 브랜치를 받아 오고, 이 브랜치가 갈라진 뒤 기본 브랜치에서도 같은 파일이 바뀌었는지 본다.
    ```bash
    git fetch origin
    bash "$SOS_ROOT/scripts/stale-branch.sh" --base origin/main   # 기준 브랜치에 맞춘다
    ```
    exit 0 이면 넘어간다. 검사할 수 없을 때도 0 이지만 stderr 에 `건너뜀:` 과 이유가 나온다. 그때는 이유(기준 브랜치가 없음, 얕은 clone 등)를 고쳐 다시 돌리고, 고칠 수 없으면 PR 표의 겹침 줄에 「건너뜀」과 이유를 적는다.
 
-   exit 1 이면 `git rebase origin/main` 으로 다시 얹는다. 이미 푸시한 브랜치라면 강제 푸시를 하지 않으려고 rebase 대신 `git merge origin/main` 으로 합친다. 출력에 나온 겹친 파일마다 기본 브랜치 쪽 변경이 살아 있는지 diff 로 직접 확인한다. 코드가 바뀌었으니 1~6단계(주석 검사와 리뷰 포함)를 다시 돌리고, 7단계를 다시 돌려 exit 0 이 나와야 푸시한다. 그사이 기본 브랜치가 또 움직였으면 같은 절차를 되풀이한다.
+   exit 1 이면 `git rebase origin/main` 으로 다시 얹는다. 이미 푸시한 브랜치라면 강제 푸시를 하지 않으려고 rebase 대신 `git merge origin/main` 으로 합친다. 출력에 나온 겹친 파일마다 기본 브랜치 쪽 변경이 살아 있는지 diff 로 직접 확인한다. 코드가 바뀌었으니 1~7단계(주석 검사, 리뷰, 증거 포함)를 다시 돌리고, 8단계를 다시 돌려 exit 0 이 나와야 푸시한다. 이미 PR 이 있으면 증거는 `run` 뒤 `update` 로 바꾼다. 그사이 기본 브랜치가 또 움직였으면 같은 절차를 되풀이한다.
 
    rebase 나 merge 에서 충돌이 나면 `git rebase --abort`(merge 였으면 `git merge --abort`)로 브랜치를 원래대로 돌린다. 충돌을 고치는 일은 사용자에게 알리고 함께 정한다. 스텔스에서는 되돌린 뒤 그 작업을 실패로 보고 cycle 「스텔스」 5번(재시도 한 번, 그다음 초안)으로 간다.
-8. **PR**: 푸시와 PR 생성 전에 사용자에게 한 번 묻는다. 본문 맨 위에 쉬운 말 요약 2~3줄을 두고, 아래 표를 붙인다.
+9. **PR**: 푸시와 PR 생성 전에 사용자에게 한 번 묻는다. 본문 맨 위에 쉬운 말 요약 2~3줄을 두고, 아래 표를 붙인다. 이 요약과 표를 요약 파일에 써서 7단계의 `body` 에 주고, 나온 본문 파일과 `--attach` 인자로 `gh pr create --body-file <본문 파일> <나머지 줄>` 을 돌린 뒤 `verify` 를 돌린다.
 
    | 검사 | 명령 | 결과 |
    |---|---|---|
@@ -50,13 +62,14 @@ description: >-
    | 주석 검사 | `comment-check.py origin/main` | OK |
    | 린트 규칙 | `lint-rules-check.py origin/main` | PASS (규칙 8개) 또는 N/A |
    | 리뷰 | 독립 서브에이전트 | 지적 0건 |
+   | 증거 | `sos_evidence.py run origin/main` | PASS AC 2개, 스크린샷 2, 영상 1 (verify exit 0) 또는 N/A |
    | 겹침 | `stale-branch.sh --base origin/main` | exit 0 |
 
-9. **잠금 풀기**: PR 이 열리면 `bash "$SOS_ROOT/scripts/sos-lock.sh" off`. 리뷰 반영으로 다시 고칠 때는 `sos:build` 가 다시 잠근다.
-10. **학습 남기기**(선택): [verify-compound.md Phase 4](../../references/verify-compound.md#phase-4-compound-학습-환류) 대로 `docs/solutions/` 에 배운 것을 남긴다. 같은 학습이 이미 있으면 새 파일 대신 그 파일의 `seen` 을 올리고, 두 번째로 나온 기계로 찾을 수 있는 실수는 린트 규칙 후보로 알린다(같은 절 Step 10·12). 규칙은 이 PR 에서 만들지 않는다.
+10. **잠금 풀기**: PR 이 열리면 `bash "$SOS_ROOT/scripts/sos-lock.sh" off`. 리뷰 반영으로 다시 고칠 때는 `sos:build` 가 다시 잠근다.
+11. **학습 남기기**(선택): [verify-compound.md Phase 4](../../references/verify-compound.md#phase-4-compound-학습-환류) 대로 `docs/solutions/` 에 배운 것을 남긴다. 같은 학습이 이미 있으면 새 파일 대신 그 파일의 `seen` 을 올리고, 두 번째로 나온 기계로 찾을 수 있는 실수는 린트 규칙 후보로 알린다(같은 절 Step 10·12). 규칙은 이 PR 에서 만들지 않는다.
 
 머지는 하지 않는다. 머지는 사용자가 한다.
 
 ## 끝나는 조건
 
-PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사와 주석 검사가 OK 이고, 린트 규칙 검사가 PASS 나 N/A 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다).
+PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사와 주석 검사가 OK 이고, 린트 규칙 검사가 PASS 나 N/A 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다). 증거는 푸시한 커밋의 결과가 `PASS` 이고 `verify` 가 exit 0 이거나, `N/A` 다. `SKIP` 이면 표의 증거 줄에 이유가 있다.
