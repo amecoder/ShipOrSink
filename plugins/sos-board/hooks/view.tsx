@@ -38,9 +38,9 @@ async function fold($: EngineInterface, group: Group) {
   await $.store.set(GROUPS_KEY, next)
 }
 
-async function show($: EngineInterface, at: Screen['at'], task = '') {
+async function show($: EngineInterface, at: Screen['at'], task = '', from?: 'saved') {
   if (at === 'settings') await readSos($)
-  await update($, screenAtom, () => ({ at, task, opened: [] }))
+  await update($, screenAtom, (): Screen => ({ at, task, opened: [], ...(from === undefined ? {} : { from }) }))
 }
 
 async function flip($: EngineInterface, id: string) {
@@ -88,7 +88,7 @@ export function registerView(on: On) {
       isAsked: board.asks.length > 0 && !isRunning,
       isTerminal: e.surface === 'terminal',
       savedTasks: saved.flatMap(s => s.tasks),
-      show: (at, task) => show($, at, task),
+      show: (at, task, from) => show($, at, task, from),
       flip: id => flip($, id),
       fold: g => fold($, g),
       answer: r => sendAnswer($, r),

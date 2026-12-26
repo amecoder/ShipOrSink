@@ -9,8 +9,10 @@ export function detail($: EngineInterface, k: Kit, name: string) {
   const { board, log, isRunning, savedTasks } = k
   const { Box, Text, small, dot, row, part, back, decisionRow } = pieces($, k)
   const { context } = board
-  const isNow = context !== null && context.task === name
-  const listed = board.tasks.find(t => t.text === name) ?? board.tasks.find(t => sameTask(t.text, name))
+  // Opened from the saved list, the screen is that saved task's even when the task in hand has the same name.
+  const isFromSaved = k.screen.from === 'saved' && savedTasks.some(t => t.text === name)
+  const isNow = !isFromSaved && context !== null && context.task === name
+  const listed = isFromSaved ? undefined : board.tasks.find(t => t.text === name) ?? board.tasks.find(t => sameTask(t.text, name))
   const isSaved = listed === undefined && savedTasks.some(t => t.text === name)
   const task = listed ?? savedTasks.find(t => t.text === name)
   const entry = entryFor(log, name)

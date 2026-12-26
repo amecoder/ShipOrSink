@@ -245,6 +245,8 @@ test('TC-016-3 this conversation\'s own section is not a past one, an older bloc
   await $.turn.start({ text: '다시', turnId: 't2' })
   ui = await $.ui.mount(PANE)
   expect(await texts(ui)).toContain('작업 지도 · 지난 대화 1개')
+  await ui.press({ key: 'open:map' })
+  expect(await texts(ui)).toContain('예전 모양')
   await ui.unmount()
 })
 
@@ -282,6 +284,9 @@ test('TC-017-1 the map screen lists the saved open tasks once each under their s
   expect(all).toContain('세션 bbbb2222')
   expect(all.split('리눅스에서 git pull 뒤 import 하기').length - 1).toBe(1)
   expect(all).not.toContain('sos mod 작업 이어 가기')
+  // The newer section keeps the repeated task: it sits between the two labels.
+  const [a, t, b] = ['세션 aaaa1111', '리눅스에서 git pull 뒤 import 하기', '세션 bbbb2222'].map(w => all.indexOf(w))
+  expect(a < (t ?? 0) && (t ?? 0) < (b ?? 0)).toBe(true)
   await ui.unmount()
 })
 
@@ -334,5 +339,33 @@ test('TC-017-5 the saved list is read again as a turn starts', async ($: any, on
   const ui = await $.ui.mount(PANE)
   await openMap(ui)
   expect(await texts(ui)).toContain('sos mod 작업 이어 가기')
+  await ui.unmount()
+})
+
+// Review of PR #108: the fold of the saved list outlives the conversation, and a saved task keeps its saved state
+// even when its name is the name of the task in hand.
+test('TC-017-2 the saved list stays folded in the next conversation', async ($: any, on: any) => {
+  world(on, { handoff: TWO })
+  await start($)
+  let ui = await $.ui.mount(PANE)
+  await openMap(ui)
+  await ui.press({ key: 'group:saved' })
+  await ui.unmount()
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} })
+  await start($)
+  ui = await $.ui.mount(PANE)
+  await openMap(ui)
+  expect(await texts(ui)).not.toContain('sos mod 작업 이어 가기')
+  await ui.unmount()
+})
+
+test('TC-017-3 a saved task named as the task in hand opens as saved', async ($: any, on: any) => {
+  world(on, { handoff: TWO })
+  await start($)
+  await finish($, reply([ASK], '▶ [맥 · my-app] 작업: sos mod 작업 이어 가기 — 시작 (남은 것: 확인)'))
+  const ui = await $.ui.mount(PANE)
+  await openMap(ui)
+  await ui.press({ key: 'saved:0:sos mod 작업 이어 가기' })
+  expect(await texts(ui)).toContain('HANDOFF 에 저장됨')
   await ui.unmount()
 })
