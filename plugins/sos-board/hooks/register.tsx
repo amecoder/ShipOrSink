@@ -41,7 +41,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.props.isSummary) return next(e)
     const tasks = splitOpenTasks(e.props.text)
-    if (tasks === null || parseTasks(e.props.text) === null) return next(e) // a list the pane cannot read stays
+    const listed = parseTasks(e.props.text)
+    if (tasks === null || listed === null) return next(e) // a list the pane cannot read stays
     const { Box, Text, Button } = $.ui.resolve(e)
     const body = tasks.body === '' ? null : await next({ ...e, props: { ...e.props, text: tasks.body } })
     const open = await read($, expanded)
@@ -62,10 +63,10 @@ export const register: Register = (on, options) => {
             </>
           ) : e.surface === 'desktop' ? (
             <Button key="open-tasks" plain dimColor onPress={async () => { await showBoard($) }}>
-              {`▸ 열린 작업 ${tasks.items.length}개 · 패널에서 보기`}
+              {`▸ 열린 작업 ${listed.length}개 · 패널에서 보기`}
             </Button>
           ) : (
-            <Text color={FOLD}>{`▸ 열린 작업 ${tasks.items.length}개 접힘 · /fold 로 보기`}</Text>
+            <Text color={FOLD}>{`▸ 열린 작업 ${listed.length}개 접힘 · /fold 로 보기`}</Text>
           )}
         </Box>
       </Box>

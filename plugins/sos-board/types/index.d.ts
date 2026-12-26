@@ -4,7 +4,13 @@ export type Expanded = boolean
 // The work board pane (hooks/board.ts).
 export type Context = { place: string; task: string; now: string; next: string }
 export type Step = { content: string; status: 'pending' | 'in_progress' | 'completed' }
-export type Task = { when: string; text: string; state: string; note: string }
+// An item a keyword line points at: `N번` of the same list (session ''), or `세션 <id> N번` of another session's list.
+export type Ref = { session: string; number: number }
+// The keyword lines under an item (`정할 것`·`추천`·`왜`·`뒤`·`같은 일`) add these; an item without them has none.
+export type Task = {
+  when: string; text: string; state: string; note: string
+  ask?: string; pick?: string; why?: string; after?: Ref[]; same?: Ref[]
+}
 export type Board = {
   context: Context | null
   earlier: string[] // names of the tasks before this one, newest first
