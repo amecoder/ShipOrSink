@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#119** `a536de1` 기능: ship 증거 단계와 스텔스 관문 증거 검사 (화면 증거 T4)
+  - ship 7단계 「증거」(겹침 8, PR 9), cycle 스텔스 2·5·6번, `sos_evidence.py gate`, 관문 `GATE_CHECKS` 에 `evidence`. 결과는 갈라진 지점(merge-base) 기준. 영상은 혼자 있는 `![..](./x.webm)` 줄로 써야 gh 가 재생기 주소로 바꾼다(AC-20 실측)
 - **#118** `b3deb35` 기능: PR 본문 증거 영역 body·update·verify (화면 증거 T3)
   - `sos_evidence.py body|update|verify` 와 `sos_evidence_pr.py`. 파일마다 표식과 해시를 두고, 첫 대조 때 올린 주소를 고정해 바꿔치기와 옛 커밋 주소를 막는다. `run --preview-dir` 로 as-is 와 같은 너비에서 찍는다. 아직 ship 이 부르지 않는다(T4)
 - **#117** `27a7ce7` 수정: Codex·agy 를 Claude Code 샌드박스 밖에서 돌리게 하기
