@@ -19,6 +19,7 @@ out=""; prompt=""
 while [ $# -gt 0 ]; do
   case "$1" in -o) out="$2"; shift 2 ;; -s) shift 2 ;; exec) shift ;; *) prompt="$1"; shift ;; esac
 done
+[ "${STUB_FAIL:-0}" = 1 ] && exit 3
 printf '%s' "$prompt" > "$CAPTURE/prompt.txt"
 : > "$CAPTURE/files.txt"
 for p in $(printf '%s' "$prompt" | grep -oE '/[^ ]*sos-quick-review[^ ]*/[A-Za-z0-9._-]+' | sort -u); do
@@ -29,11 +30,11 @@ exit 0
 EOF
 chmod +x "$STUB/codex"
 
-# run_block <repo>: run the 2-B block in the repo; stdout goes to $CAPTURE/stdout.txt
+# run_block <repo> [shell]: run the 2-B block in the repo; stdout goes to $CAPTURE/stdout.txt
 run_block() {
   CAPTURE="$(mktemp -d "${TMPDIR:-/tmp}/sos-qr-cap.XXXXXX")"
   export CAPTURE
-  (cd "$1" && PATH="$STUB:$PATH" bash -c "$BLOCK") > "$CAPTURE/stdout.txt" 2>/dev/null
+  (cd "$1" && PATH="$STUB:$PATH" "${2:-bash}" -c "$BLOCK") > "$CAPTURE/stdout.txt" 2>/dev/null
 }
 seen() { grep -qF -- "$1" "$CAPTURE/prompt.txt" "$CAPTURE/files.txt" 2>/dev/null; }
 has() { if "$@"; then echo 0; else echo 1; fi; }
@@ -76,6 +77,54 @@ for i in $(seq 1 400); do echo "spec line $i about the feature"; done > "$R/spec
 git -C "$R" add spec.md && git -C "$R" commit -qm spec
 echo 'X = 7' >> "$R/app.py"; run_block "$R"
 expect "spec notice" 0 "$(has grep -qiE 'spec.*truncated|truncated.*spec' "$CAPTURE/prompt.txt")"; rm -rf "$R" "$CAPTURE"
+
+echo "Q7 related files are searched for every changed file"
+if command -v rg >/dev/null; then
+  setup_repo
+  printf 'alpha = 1\n' > "$R/alpha.py"; printf 'beta = 1\n' > "$R/beta.py"
+  printf 'import alpha\n' > "$R/use_alpha.py"; printf 'import beta\n' > "$R/use_beta.py"
+  git -C "$R" add -A && git -C "$R" commit -qm mods
+  echo 'alpha = 2' > "$R/alpha.py"; echo 'beta = 2' > "$R/beta.py"; run_block "$R"
+  expect "caller of first file" 0 "$(has grep -qF use_alpha.py "$CAPTURE/prompt.txt")"
+  expect "caller of second file" 0 "$(has grep -qF use_beta.py "$CAPTURE/prompt.txt")"; rm -rf "$R" "$CAPTURE"
+else
+  ok "rg missing, skipped"
+fi
+
+echo "Q8 Korean and spaced file names are listed as they are"
+setup_repo; echo 'K = 1' > "$R/한글 파일.py"; run_block "$R"
+expect "plain name listed" 0 "$(has grep -qF '한글 파일.py' "$CAPTURE/prompt.txt")"
+expect "no quoted octal" 1 "$(has grep -qF '\355' "$CAPTURE/prompt.txt")"; rm -rf "$R" "$CAPTURE"
+
+echo "Q9 a repo with no commit yet still sends staged files"
+R="$(mk_repo)"; echo 'FIRST_MARK = 1' > "$R/first.py"; git -C "$R" add first.py; run_block "$R"
+expect "staged in empty repo seen" 0 "$(has seen FIRST_MARK)"; rm -rf "$R" "$CAPTURE"
+
+echo "Q10 no change: Codex is not called"
+setup_repo; run_block "$R"
+expect "codex not called" 1 "$(has test -f "$CAPTURE/prompt.txt")"
+expect "says no change" 0 "$(has grep -qF '변경 없음' "$CAPTURE/stdout.txt")"; rm -rf "$R" "$CAPTURE"
+
+echo "Q11 the block runs under zsh with no docs/specs folder"
+if command -v zsh >/dev/null; then
+  setup_repo; echo 'ZSH_MARK = 1' >> "$R/app.py"; run_block "$R" zsh
+  expect "zsh run reaches codex" 0 "$(has seen ZSH_MARK)"; rm -rf "$R" "$CAPTURE"
+else
+  ok "zsh missing, skipped"
+fi
+
+echo "Q12 a failed Codex run is reported, not an old result"
+setup_repo; echo 'Y = 1' >> "$R/app.py"
+echo "stale old review" > "${TMPDIR:-/tmp}/sos-quick-codex.txt"
+STUB_FAIL=1 run_block "$R"
+expect "failure reported" 0 "$(has grep -qF 'Codex 리뷰 실패' "$CAPTURE/stdout.txt")"
+expect "stale result gone" 1 "$(has test -f "${TMPDIR:-/tmp}/sos-quick-codex.txt")"; rm -rf "$R" "$CAPTURE"
+
+echo "Q13 a large untracked file is listed but its content is not sent"
+setup_repo; head -c 300000 /dev/zero | tr '\0' 'x' > "$R/big.txt"; echo 'Z = 1' >> "$R/app.py"; run_block "$R"
+expect "big file listed" 0 "$(has grep -qF big.txt "$CAPTURE/prompt.txt")"
+expect "big file skipped notice" 0 "$(has grep -qiE 'skipped.*big.txt|big.txt.*skipped' "$CAPTURE/prompt.txt")"
+expect "full diff stays small" 0 "$(has test "$(wc -c < "$CAPTURE/files.txt")" -lt 100000)"; rm -rf "$R" "$CAPTURE"
 
 rm -rf "$STUB"
 summary
