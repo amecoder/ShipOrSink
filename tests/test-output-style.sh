@@ -48,4 +48,19 @@ for word in '`정할 것`' '`추천`' '`왜`' '`뒤`' '`같은 일`' '꼭 쓴다
   printf '%s\n' "$section" | grep -qF -- "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
 done
 
+echo "O9 a scheduled item carries a 24-hour time, not a vague word"
+printf '%s\n' "$section" | grep -qF '12-20 이후' && bad "the vague example 12-20 이후 is still there" || ok "no vague dated example"
+for word in '24시간제' '제안한 시각' '`무렵`·`이후`·`전`' '마감보다 앞선 시각'; do
+  printf '%s\n' "$section" | grep -qF -- "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
+done
+# Every dated item of the example list says the hour too: MM-DD HH:MM or YYYY-MM-DD HH:MM.
+dated="$(printf '%s\n' "$items" | sed -E 's/^  [0-9]+\. //' | grep -E '^([0-9]{4}-)?[0-9]{2}-[0-9]{2}')"
+[ -n "$dated" ] && ok "example has a dated item" || bad "example has no dated item"
+printf '%s\n' "$dated" | grep -qvE '^([0-9]{4}-)?[0-9]{2}-[0-9]{2} [0-2][0-9]:[0-5][0-9] — ' && bad "a dated example item has no HH:MM" || ok "dated example items say HH:MM"
+
+echo "O10 work for another machine goes to the hand-off's own section, not the open tasks list"
+for word in '다른 기기에서 할 일' '`open-tasks` 표식 사이에는 적지 않는다' '절에서 지운다' '다른 저장소의 일은 그 저장소의 목록'; do
+  printf '%s\n' "$section" | grep -qF -- "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
+done
+
 summary
