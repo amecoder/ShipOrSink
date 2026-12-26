@@ -164,5 +164,10 @@ setup_repo; mkdir -p "$R/many"; for i in $(seq 1 600); do : > "$R/many/f_$i.txt"
 expect "prompt via stdin" 0 "$(has test -f "$CAPTURE/via.txt")"
 expect "list notice" 0 "$(has grep -qiE 'file list truncated' "$CAPTURE/prompt.txt")"; rm -rf "$R" "$CAPTURE"
 
+echo "Q20 a file name with a newline counts as one file"
+setup_repo; printf 'NL_MARK = 1\n' > "$R/$(printf 'two\nlines.py')"; run_block "$R"
+expect "one changed file" 0 "$(has grep -qF '변경 파일 1개' "$CAPTURE/stdout.txt")"
+expect "newline name content seen" 0 "$(has seen NL_MARK)"; rm -rf "$R" "$CAPTURE"
+
 rm -rf "$STUB" "$TMPDIR"
 summary

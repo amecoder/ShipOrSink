@@ -137,15 +137,16 @@ _sos_git() { command git -c core.quotepath=off -c color.ui=never -c diff.noprefi
 BASE=HEAD
 git rev-parse -q --verify HEAD >/dev/null || BASE=4b825dc642cb6eb9a060e54bf8d69288fbee4904  # empty tree
 UNTRACKED_MAX=100000
-# -z: names with quotes, backslashes or tabs come out as they are, not escaped.
-{ _sos_git diff --name-only -z "$BASE"; _sos_git ls-files -z --others --exclude-standard; } 2>/dev/null | tr '\0' '\n' | sort -u > "$LIST_FILE"
+# One line per file: git C-quotes only names with quotes, backslashes or control
+# characters (a newline too), so the list stays one name per line. Korean and spaces stay plain.
+{ _sos_git diff --name-only "$BASE"; _sos_git ls-files --others --exclude-standard; } 2>/dev/null | sort -u > "$LIST_FILE"
 _sos_git diff --no-ext-diff --no-color "$BASE" > "$DIFF_FILE" 2>/dev/null
 _sos_git ls-files -z --others --exclude-standard 2>/dev/null | while IFS= read -r -d '' f; do
   # Only regular files: a broken link or a nested repo has no size to read.
   if [ ! -f "$f" ] || [ -L "$f" ]; then
-    echo "[NOTE: untracked entry skipped (not a regular file): $f]" >> "$REVIEW_DIR/skipped.txt"
+    printf '[NOTE: untracked entry skipped (not a regular file): %s]\n' "$f" >> "$REVIEW_DIR/skipped.txt"
   elif [ "$(wc -c < "$f" | tr -d ' ')" -gt "$UNTRACKED_MAX" ]; then
-    echo "[NOTE: untracked file skipped (over $UNTRACKED_MAX bytes): $f]" >> "$REVIEW_DIR/skipped.txt"
+    printf '[NOTE: untracked file skipped (over %s bytes): %s]\n' "$UNTRACKED_MAX" "$f" >> "$REVIEW_DIR/skipped.txt"
   else
     _sos_git diff --no-ext-diff --no-color --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null || true
   fi
