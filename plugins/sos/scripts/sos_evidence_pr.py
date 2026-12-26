@@ -9,11 +9,20 @@ from __future__ import annotations
 #   ### AC-01 — <title>           ![AC-01 1](./AC-01-1.png), a video as a line ./AC-01-2.webm
 #   <!-- sos:evidence:end -->
 #
-# References are local (./name, next to the body file in the evidence folder);
-# `gh pr create|edit --body-file F --attach <file>` (gh 2.99+) rewrites each one
-# to the uploaded asset. verify counts https:// references per AC and reports
-# any ./ reference left, which is how a failed upload shows. update swaps the
-# region whole and leaves every byte outside it as it was.
+# Each file is a marker line `<!-- sos:file <name> sha256=<12> -->` and, under
+# it, the one line that shows it: `![..](./name)` or a bare `./name` (video).
+# `gh pr create|edit --body-file F --attach <file>` (gh 2.99+) rewrites each
+# local reference to the uploaded asset. verify wants, for every file of the
+# result, its marker with the same sha256 and a GitHub asset URL on the line
+# under it; any other URL or ./ reference in the region is a problem. The first
+# verify after an upload pins the URLs it saw (<sos>/results/<HEAD>/
+# evidence-pins/); later verifies need the same URLs and refuse a URL pinned for
+# another commit of the same PR. update swaps the region whole, leaves every
+# byte outside it as it was, and pins again after its upload.
+#
+# Accepted limit: a URL swapped for another asset before that first verify is
+# pinned as it is. ship runs verify right after `gh pr create`, so the window is
+# one command; closing it would need sos to run the upload itself.
 
 import json
 import os
@@ -40,6 +49,9 @@ AC_HEADING_RE = re.compile(r"^### (AC-[0-9]+)(?![0-9])")
 URL_ANY_RE = re.compile(r"https?://[^\s)\]>]+")
 FILE_MARK_RE = re.compile(r"^<!-- sos:file (\S+) sha256=([0-9a-f]{12}) -->$")
 ASSET = "https://github.com/user-attachments/assets/"
+SHOWN_RE = re.compile(
+    r"^!\[[^\]]*\]\((https://[^)\s]+|\./[^)\s]+)\)$|^(https://\S+|\./\S+)$"
+)
 LOCAL_RE = re.compile(r"\]\((\./[^)\s]+)\)|^\s*(\./\S+)\s*$")
 TITLE_NOISE_RE = re.compile(r"AC-[0-9]+|@\w+")
 
@@ -175,6 +187,18 @@ def _refs(line: str) -> list[tuple[str, bool]]:
     return [(r, local) for _, r, local in sorted(found)]
 
 
+def _shown(line: str) -> tuple[str, bool] | None:
+    """The one reference a line shows on GitHub: an image `![..](x)` or a bare x.
+
+    A URL anywhere else (in a comment, a link text, after other words) shows no
+    picture, so it is not a file's reference."""
+    m = SHOWN_RE.match(line.strip())
+    if not m:
+        return None
+    r = m.group(1) or m.group(2)
+    return r, r.startswith("./")
+
+
 def parse_region(body: str) -> dict[str, Any] | None:
     """The one region of body: sha, file entries under their markers, loose references.
 
@@ -204,20 +228,19 @@ def parse_region(body: str) -> dict[str, Any] | None:
                 pending = None
             section = _section_of(line)
             parsed["sections"].append(section)
-            continue
         mark = FILE_MARK_RE.match(line.strip())
         if mark:
             if pending:
                 parsed["entries"].append({**pending, "ref": None, "local": False})
             pending = {"section": section, "name": mark.group(1), "sha": mark.group(2)}
             continue
-        refs = _refs(line)
-        if pending and refs:
-            first, local = refs[0]
-            parsed["entries"].append({**pending, "ref": first, "local": local})
-            refs, pending = refs[1:], None
+        shown = _shown(line) if pending and not line.startswith("### ") else None
+        if shown:
+            parsed["entries"].append({**pending, "ref": shown[0], "local": shown[1]})
+            pending = None
+            continue
         parsed["loose"] += [
-            {"section": section, "ref": r, "local": lo} for r, lo in refs
+            {"section": section, "ref": r, "local": lo} for r, lo in _refs(line)
         ]
     if pending:
         parsed["entries"].append({**pending, "ref": None, "local": False})
@@ -412,8 +435,12 @@ def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
     return 0
 
 
+PINS = "evidence-pins"
+
+
 def _pin_path(store: Path, head: str, base: str, pr: int) -> Path:
-    return store / "results" / head / folder_name(base) / f"pr-{pr}-urls.json"
+    """Outside the evidence folder: a new run at this HEAD replaces that folder whole."""
+    return store / "results" / head / PINS / f"pr-{pr}@{base}.json"
 
 
 def pin_problems(
@@ -433,7 +460,7 @@ def pin_problems(
             [] if pinned == urls else ["처음 대조한 뒤로 증거 영역의 주소가 바뀌었어."]
         )
     older: set[str] = set()
-    for other in (store / "results").glob(f"*/evidence@*/pr-{pr}-urls.json"):
+    for other in (store / "results").glob(f"*/{PINS}/pr-{pr}@*.json"):
         if other != pin:
             try:
                 older |= set(json.loads(other.read_text(encoding="utf-8")).values())
@@ -501,6 +528,8 @@ def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
         for f in attachments(data, store / "results" / head):
             args += ["--attach", str(f)]
     rc, out = gh(root, args)
+    # a new upload hands out new URLs: the pin of this commit is taken again
+    _pin_path(store, head, base, pr).unlink(missing_ok=True)
     if rc != 0:
         print(f"gh pr edit {pr} 가 실패했어: {out}")
     checked = cmd_verify(root, store, head, base, pr)

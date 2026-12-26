@@ -4,7 +4,7 @@
 # GitHub holds against the result; plus the as-is pair from the preview folder.
 # gh is faked (tests/fixtures/evidence/fake_gh.py), Playwright too.
 # Usage: test-ship-evidence-pr.sh [TC-prefix]   e.g. TC-008 runs only the AC-08 cases,
-# R-T3 only the PR review regressions.
+# R-T3 only the PR review regressions (R-T3B the second review's).
 # A prefix that matches no case exits 1, so an empty run never reads as a pass.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -341,7 +341,7 @@ r_t3_2c_old_commit_url() {  # after update, one URL from commit A put back
   local old; old="$(printf '%s\n' "$A_URLS" | head -n 1)"
   next_commit; ev_run run main
   ev_run update main --pr 7
-  rm -f "$(dirname "$(ev_result_path)")/evidence@$BASE/pr-7-urls.json"
+  rm -f "$(dirname "$(ev_result_path)")"/evidence-pins/pr-7@"$BASE".json
   edit_body "re.sub(r\"https://github.com/user-attachments/assets/[0-9]+\", \"$old\", t, count=1)"
   ev_run verify main --pr 7
   is "verify exit 1" 1 "$RC"
@@ -387,10 +387,38 @@ for body in ("x\n\n\n", "x", "x\n", "  \n"):
 EOF
 }
 
+# --- PR review regressions (codex, T3 second review) ---
+r_t3b_1_update_twice_same_commit() {  # verified, then updated again at the same commit
+  make_pr
+  ev_run verify main --pr 7
+  ev_run update main --pr 7
+  is "second update exit 0" 0 "$RC"
+}
+r_t3b_2_rerun_keeps_pin() {  # a new run at the same HEAD must not drop the pin
+  make_pr
+  ev_run verify main --pr 7
+  ev_run run main
+  edit_body 're.sub(r"https://github.com/user-attachments/assets/[0-9]+", "https://github.com/user-attachments/assets/9999", t, count=1)'
+  ev_run verify main --pr 7
+  is "verify after rerun and swap exit 1" 1 "$RC"
+}
+r_t3b_3_image_hidden_in_comment() {  # the picture line turned into an HTML comment
+  make_pr
+  edit_body 're.sub(r"!\[AC-01 1\]\((https://[^)]+)\)", r"<!-- \1 -->", t, count=1)'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+r_t3b_4_image_on_heading_line() {  # an old image put on the AC heading line
+  make_pr
+  edit_body 're.sub(r"(### AC-01[^\n]*)", r"\1 ![old](https://github.com/user-attachments/assets/9999)", t, count=1)'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r_t3_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r_t3_|r_t3b_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
