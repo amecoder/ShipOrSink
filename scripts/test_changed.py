@@ -16,6 +16,8 @@ from __future__ import annotations
 #   file importing it, directly or through other modules; a file under
 #   plugins/sos/standards/<lang>/ also selects *.bats sharing a name token with
 #   <lang> (java-spring -> enforcement-java*.bats) or naming <lang>/;
+#   a file of a mod folder plugins/<mod>/ (any but sos) also selects the
+#   tests naming that folder (plugins/sos-board/hooks/x.tsx -> test-mods.sh);
 # - changed *.md files are linted with markdownlint-cli2 (version from ci.yml).
 # Files no test mentions are listed as a warning: the full suite before merge
 # still covers them (CLAUDE.md 「고친 뒤 검사」).
@@ -109,6 +111,17 @@ def lang_bats(lang: str, bats_all: list[str], texts: dict[str, str]) -> set[str]
     }
 
 
+def mod_tests(path: str, texts: dict[str, str]) -> set[str]:
+    """Tests naming the mod folder a file sits in: plugins/<mod>/, any but sos.
+    The name must start and end there: plugins/sos-board takes neither
+    plugins/sos-boardish, plugins/sos-board.old nor myplugins/sos-board."""
+    parts = path.split("/")
+    if len(parts) < 3 or parts[0] != "plugins" or parts[1] == "sos":
+        return set()
+    folder = re.compile(rf"(?<![\w.-])plugins/{re.escape(parts[1])}(?![\w.-])")
+    return {n for n, text in texts.items() if folder.search(text)}
+
+
 def select(root: Path, files: list[str]) -> Selection:
     tests = root / "tests"
     shell_all = sorted(p.name for p in tests.glob("test-*.sh"))
@@ -141,6 +154,7 @@ def select(root: Path, files: list[str]) -> Selection:
         if path.startswith(STANDARDS):
             lang = path[len(STANDARDS) :].split("/", 1)[0]
             hits |= lang_bats(lang, bats_all, texts)
+        hits |= mod_tests(path, texts)
         sel.shell.update(h for h in hits if h.endswith(".sh"))
         sel.bats.update(h for h in hits if h.endswith(".bats"))
         if not hits and not NO_TEST_NEEDED.search(path):

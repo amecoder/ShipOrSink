@@ -134,6 +134,27 @@ rm -rf "$B"; git -C "$R" checkout -q -- .
 OUT="$(python3 "$TC" --root "$R" --base nope --list 2>&1)"; RC=$?
 expect "an unknown base fails loudly" 1 "$RC"
 
+echo "T8 a file of a mod folder selects the tests naming that folder"
+mkdir -p "$R/plugins/sos-board/hooks"; printf 'x\n' > "$R/plugins/sos-board/hooks/detail.tsx"
+printf 'BOARD="$ROOT/plugins/sos-board"\n' > "$R/tests/test-board.sh"
+printf 'echo plugins/sos-boardish\n' > "$R/tests/test-boardish.sh"
+printf 'echo plugins/sos-board.old\n' > "$R/tests/test-boardold.sh"
+printf 'echo myplugins/sos-board\n' > "$R/tests/test-myboard.sh"
+printf '@test b { ls "$PROJECT_ROOT/plugins/sos-board"; }\n' > "$R/tests/mods.bats"
+git -C "$R" add -A && git -C "$R" commit -qm "a mod" && git -C "$R" branch -qf base
+echo 'y' > "$R/plugins/sos-board/hooks/detail.tsx"
+OUT="$(pick)"
+has '셸 테스트' test-board.sh && ok "a mod file selects the test naming its folder" || bad "mod: $OUT"
+has '셸 테스트' test-boardish.sh && bad "selected a test of a longer folder name" || ok "a longer folder name is another folder"
+has '셸 테스트' test-boardold.sh && bad "selected a test of plugins/sos-board.old" || ok "a dotted folder name is another folder"
+has '셸 테스트' test-myboard.sh && bad "selected a test of myplugins/sos-board" || ok "a folder under another name is another folder"
+has 'bats' mods.bats && ok "a mod file selects the bats naming its folder" || bad "mod bats: $OUT"
+printf '%s' "$OUT" | grep -q '경고: plugins/sos-board' && bad "warned about a mod file: $OUT" || ok "no warning for a mod file"
+git -C "$R" checkout -q -- .
+echo 'z' > "$R/plugins/sos/scripts/lonely.py"; OUT="$(pick)"
+has '셸 테스트' test-board.sh && bad "a sos file selected a mod test" || ok "plugins/sos/ is no mod folder"
+git -C "$R" checkout -q -- .
+
 echo "T6 the repo rule points at it"
 grep -q 'test_changed.py' "$ROOT/CLAUDE.md" && ok "CLAUDE.md names test_changed.py" || bad "CLAUDE.md lacks it"
 grep -q '머지 직전' "$ROOT/CLAUDE.md" && ok "CLAUDE.md keeps the full run before merge" || bad "CLAUDE.md lacks the full run"
