@@ -18,7 +18,8 @@ export function detail($: EngineInterface, k: Kit, name: string) {
   const isNow = !isFromSaved && context !== null && context.task === name
   const listed = isFromSaved ? undefined : board.tasks.find(t => t.text === name) ?? board.tasks.find(t => sameTask(t.text, name))
   const isSaved = listed === undefined && savedTasks.some(t => t.text === name)
-  const task = listed ?? savedTasks.find(t => t.text === name)
+  // The task in hand that no list holds is no saved task of the same name: it takes neither its fields nor buttons.
+  const task = listed ?? (isNow ? undefined : savedTasks.find(t => t.text === name))
   const entry = entryFor(log, name)
   const isOwn = entry === null || entry.name === name || sameTask(entry.name, name)
   const { mark, color } = task === undefined ? { mark: '–', color: GRAY } : markOf(task)

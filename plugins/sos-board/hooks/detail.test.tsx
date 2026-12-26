@@ -39,10 +39,30 @@ test('TC-020-1 the task screen shows 정할 것, 내 추천 and 왜 in that orde
   const ui = await mounted($, on, SAMPLE)
   await open(ui, MODEL)
   const lines = await textList(ui)
-  const at = (t: string) => lines.findIndex(l => l === t || l.startsWith(`${t}  `))
+  const at = (t: string) => lines.findIndex((l: string) => l === t || l.startsWith(`${t}  `))
   const order = [MODEL, '정할 것', '5.6으로 올릴지', '내 추천', '올린다 — 같은 값에 성능이 높아', '왜', '다른 세션이 새 모델 출시를 알렸어', '결정']
   for (const t of order) expect(at(t)).toBeGreaterThan(-1)
   expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b))
+  await ui.unmount()
+})
+
+test('TC-020-1 the fields come between the status line and 지금 상태', async ($: any, on: any) => {
+  const ui = await mounted($, on, listOf([
+    '  1. 지금 — 로그인 오류 고치기 (결정 대기) — 서버 로그부터 볼게',
+    '     정할 것: 고칠 순서 / 추천: 로그부터 — 원인이 보여',
+    '     왜: 어제 오류가 늘었어',
+  ]))
+  await open(ui, '로그인 오류 고치기')
+  const lines = await textList(ui)
+  const at = (t: string) => lines.findIndex((l: string) => l === t || l.startsWith(`${t}  `))
+  const order = ['로그인 오류 고치기', '결정 대기 · 지금', '정할 것', '내 추천', '왜', '지금 상태', '서버 로그부터 볼게', '결정']
+  for (const t of order) expect(at(t)).toBeGreaterThan(-1)
+  expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b))
+  // The buttons stand under the fields, above 지금 상태: walk the drawn tree in order.
+  const order2 = (await ui.findAll({})).map((n: any) => (n.type === 'Button' ? `button:${n.key}` : n.type === 'Text' ? String(n.text) : ''))
+  expect(order2.indexOf('어제 오류가 늘었어')).toBeLessThan(order2.indexOf('button:act:go'))
+  expect(order2.indexOf('button:act:go')).toBeGreaterThan(-1)
+  expect(order2.indexOf('button:act:go')).toBeLessThan(order2.indexOf('지금 상태'))
   await ui.unmount()
 })
 
@@ -140,6 +160,22 @@ test('TC-021-6 the name goes as written inside the quotes', async ($: any, on: a
   await ui.unmount()
 })
 
+test('TC-021-5 the task in hand named as a saved task takes neither its buttons nor its fields', async ($: any, on: any) => {
+  const held = '패널 색을 바꿀지 정하기'
+  const ui = await mounted($, on, listOf([`  1. 지금 — ${GO} (진행 중)`]).replace(LINE, `▶ [맥 · my-app] 작업: ${held} — 시작 (남은 것: 확인)`), { handoff: PAST })
+  await ui.press({ key: 'now' })
+  expect(await button(ui, 'act:go')).toBeUndefined()
+  expect(await button(ui, 'act:done')).toBeUndefined()
+  for (const t of ['정할 것', '내 추천', '색을 바꿀지']) expect(await textList(ui)).not.toContain(t)
+  // Opened from the map, the saved task is itself: its fields and buttons are there.
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'open:map' })
+  await open(ui, held, 'saved')
+  expect(await button(ui, 'act:go')).toBeDefined()
+  expect(await textList(ui)).toContain('색을 바꿀지')
+  await ui.unmount()
+})
+
 const NOTE = '답하는 중이야. 끝나면 버튼을 누를 수 있어'
 
 test('TC-022-1 while a turn runs the buttons give way to a note', async ($: any, on: any) => {
@@ -182,14 +218,31 @@ test('TC-022-3 a second press right after the first sends nothing', async ($: an
   await ui.unmount()
 })
 
+test('TC-022-3 two presses at once send once', async ($: any, on: any) => {
+  const sent: any[] = []
+  const ui = await mounted($, on, SAMPLE, { sent })
+  await open(ui, PULL)
+  // Neither press waits for the other; the second may find the button gone.
+  await Promise.all([ui.press({ key: 'act:go' }), ui.press({ key: 'act:go' })].map(p => p.catch(() => undefined)))
+  expect(sent).toHaveLength(1)
+  await ui.unmount()
+})
+
 test('TC-023-1 a refused prompt is told and the buttons stay', async ($: any, on: any) => {
   const toasts: string[] = []
-  const ui = await mounted($, on, SAMPLE, { toasts, drop: 'no' })
+  const sent: any[] = []
+  const opts: any = { toasts, sent, drop: 'no' }
+  const ui = await mounted($, on, SAMPLE, opts)
   await open(ui, PULL)
   await ui.press({ key: 'act:go' })
   expect(toasts).toContain('보내지 못했어: no')
   expect(await button(ui, 'act:go')).toBeDefined()
   expect(await button(ui, 'act:done')).toBeDefined()
+  // The next press goes: the refusal left nothing held.
+  opts.drop = undefined
+  await ui.press({ key: 'act:go' })
+  expect(sent.map(s => s.text)).toEqual(['「맥에서 pull 하고 설정 다시 읽기」 지금 진행해', '「맥에서 pull 하고 설정 다시 읽기」 지금 진행해'])
+  expect(await button(ui, 'act:go')).toBeUndefined()
   await ui.unmount()
 })
 
@@ -258,6 +311,6 @@ test('TC-024-2 its buttons send the same words to this conversation', async ($: 
 test('TC-024-3 it is marked as saved in the handoff file', async ($: any, on: any) => {
   const ui = await pastMounted($, on)
   await open(ui, '패널 색을 바꿀지 정하기', 'saved')
-  expect((await textList(ui)).some(l => l.includes('HANDOFF 에 저장됨'))).toBe(true)
+  expect((await textList(ui)).some((l: string) => l.includes('HANDOFF 에 저장됨'))).toBe(true)
   await ui.unmount()
 })

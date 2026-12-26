@@ -67,8 +67,13 @@ async function sendAnswer($: EngineInterface, reply: Reply) {
 // A task button's words go once: a press while a turn runs, or right after another press, sends nothing. The engine's
 // turn.start and turn.complete keep the value from there; a refusal gives it back and says why.
 async function sendWords($: EngineInterface, text: string) {
-  if (await read($, runningAtom)) return
-  await update($, runningAtom, () => true)
+  // Read and set in one update, so two presses at once cannot both find it off.
+  let wasRunning = false
+  await update($, runningAtom, isOn => {
+    wasRunning = isOn
+    return true
+  })
+  if (wasRunning) return
   const refused = await submitted($, text)
   if (refused === null) return
   await update($, runningAtom, () => false)
