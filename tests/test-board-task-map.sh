@@ -160,23 +160,32 @@ ac_12() {
 
 ac_31() {
   echo "== AC-31 versions and the release record"
-  local board marks code sos section newer
+  local board marks code sos section first
   board="$(jq -r .version "$BOARD/.claude-plugin/plugin.json")"
   marks="$(jq -r .version "$ROOT/plugins/sos-marks/.claude-plugin/plugin.json")"
   code="$(sed -nE "s/^export const VERSION = '([^']+)'.*/\\1/p" "$ROOT/plugins/sos-marks/hooks/marks.ts")"
-  # A is newer than B when B sorts first and the two differ.
-  newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+  # A is newer than B when A is a plain X.Y.Z release, B sorts first and the two differ: sort -V alone puts
+  # 0.12.1-rc.1 and garbage after 0.12.1.
+  newer() {
+    [[ "$1" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] && [ "$1" != "$2" ] \
+      && [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
+  }
   if [ "$board" = "$marks" ] && [ "$marks" = "$code" ] && newer "$board" 0.12.1; then
     ok "AC-31 both mods and marks.ts say $board, newer than 0.12.1"
   else bad "AC-31: sos-board $board, sos-marks $marks, marks.ts VERSION $code (all the same and newer than 0.12.1)"; fi
   sos="$(jq -r .version "$ROOT/plugins/sos/.claude-plugin/plugin.json")"
   if newer "$sos" 0.13.0; then ok "AC-31 sos says $sos, newer than 0.13.0"
   else bad "AC-31: sos says $sos, not newer than 0.13.0"; fi
-  # The version's own section: from its heading to the next ## heading.
-  section="$(awk -v h="## $sos (" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' "$ROOT/CHANGELOG.md")"
-  if [ -z "$section" ]; then bad "AC-31: CHANGELOG.md has no ## $sos section"
-  elif grep -qF '작업 지도' <<<"$section" && grep -qF '열쇠말' <<<"$section"; then ok "AC-31 the $sos section names 작업 지도 and 열쇠말"
-  else bad "AC-31: the $sos section lacks 작업 지도 or 열쇠말"; fi
+  # The release that shipped this feature: a version section newer than 0.13.0 that names both words. A later
+  # release (0.14.1, a fix) need not name the feature again; release.bats checks the current version's section.
+  first=""
+  while read -r v; do
+    newer "$v" 0.13.0 || continue
+    section="$(awk -v h="## $v (" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' "$ROOT/CHANGELOG.md")"
+    if grep -qF '작업 지도' <<<"$section" && grep -qF '열쇠말' <<<"$section"; then first=$v; break; fi
+  done < <(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+) \(.*/\1/p' "$ROOT/CHANGELOG.md")
+  if [ -n "$first" ]; then ok "AC-31 the $first section names 작업 지도 and 열쇠말"
+  else bad "AC-31: no CHANGELOG version section newer than 0.13.0 names both 작업 지도 and 열쇠말"; fi
   if (cd "$ROOT" && bats tests/release.bats >"$W/release.out" 2>&1); then ok "AC-31 tests/release.bats passes"
   else bad "AC-31: tests/release.bats fails: $(tail -5 "$W/release.out")"; fi
 }
@@ -186,7 +195,8 @@ ac_32() {
   local t
   for t in test-mods.sh test-output-style.sh test-sos-mods.sh test-decision-shape.sh; do
     if (cd "$ROOT" && bash "tests/$t" >"$W/$t.out" 2>&1); then ok "AC-32 tests/$t passes"
-    else bad "AC-32: tests/$t fails: $(grep -E 'FAIL|not ok' "$W/$t.out" | head -3)"; fi
+    # The failing lines, or the last lines where the suite broke without one.
+    else bad "AC-32: tests/$t fails: $( { grep -E 'FAIL|not ok' "$W/$t.out" || tail -5 "$W/$t.out"; } | head -5)"; fi
   done
 }
 

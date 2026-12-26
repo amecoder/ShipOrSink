@@ -113,11 +113,12 @@ def lang_bats(lang: str, bats_all: list[str], texts: dict[str, str]) -> set[str]
 
 def mod_tests(path: str, texts: dict[str, str]) -> set[str]:
     """Tests naming the mod folder a file sits in: plugins/<mod>/, any but sos.
-    The name must end there, so plugins/sos-board does not take plugins/sos-boardish."""
+    The name must start and end there: plugins/sos-board takes neither
+    plugins/sos-boardish, plugins/sos-board.old nor myplugins/sos-board."""
     parts = path.split("/")
     if len(parts) < 3 or parts[0] != "plugins" or parts[1] == "sos":
         return set()
-    folder = re.compile(rf"plugins/{re.escape(parts[1])}(?![\w-])")
+    folder = re.compile(rf"(?<![\w.-])plugins/{re.escape(parts[1])}(?![\w.-])")
     return {n for n, text in texts.items() if folder.search(text)}
 
 
