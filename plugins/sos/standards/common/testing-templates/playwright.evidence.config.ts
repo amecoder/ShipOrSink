@@ -22,6 +22,8 @@
  *   SOS_EVIDENCE_OUT          output folder outside the work tree (required)
  *   SOS_EVIDENCE_BASE_CONFIG  the project's Playwright config, when it has one
  *   SOS_EVIDENCE_MASK         JSON array of selectors to hide (read by evidence-fixture.ts)
+ *   SOS_EVIDENCE_VIEWPORT_WIDTH  width of the as-is shot, when the design preview has one:
+ *                             the to-be shots are taken at the same width
  */
 import { createRequire } from "node:module";
 import * as path from "node:path";
@@ -67,9 +69,14 @@ const baseUse = base.use ?? {};
 const storageState =
   typeof baseUse.storageState === "string" ? fromProject(baseUse.storageState) : baseUse.storageState;
 
+// to-be at the as-is width (full-page shots, so the height only sets the first screen)
+const width = Number(process.env.SOS_EVIDENCE_VIEWPORT_WIDTH ?? "");
+const viewport = Number.isInteger(width) && width > 0 ? { width, height: 800 } : baseUse.viewport;
+
 const use = {
   baseURL: baseUse.baseURL,
   storageState,
+  ...(viewport ? { viewport } : {}),
   // every test leaves a full-page screenshot, passed or not
   screenshot: { mode: "on", fullPage: true },
   trace: "off",
