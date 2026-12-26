@@ -75,7 +75,7 @@ export function parseTasks(reply: string): Task[] | null {
 // Latin words (a server, a pull request, staging or prod) tell tasks apart, so those must be the same: a task shown
 // twice does less harm than one that is hidden or gets another's decisions.
 const SAME = 0.7
-const telling = (text: string) => [...new Set(text.toLowerCase().match(/\d+|[a-z]+/g) ?? [])].sort().join(' ')
+export const telling = (text: string) => [...new Set(text.toLowerCase().match(/\d+|[a-z]+/g) ?? [])].sort().join(' ')
 const pairs = (text: string) => {
   const t = text.replace(/[^\p{L}\p{N}]/gu, '')
   return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)))
