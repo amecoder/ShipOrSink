@@ -173,6 +173,77 @@ r_t4_4_video_becomes_a_player() {  # AC-20: gh turns a lone ![..](./x.webm) line
   is "verify exit 0" 0 "$RC"
 }
 
+# --- T5: doctor, hand-off section, the removed drawing ---
+DOCTOR="$PLUGIN/scripts/sos-doctor.py"
+REF="$PLUGIN/references/verify-compound.md"
+doctor_with_gh() {  # doctor_with_gh <gh --version line>: run the doctor with a fake gh first on PATH
+  local d; d="$(mktemp -d "${TMPDIR:-/tmp}/sos-doc.XXXXXX")"; EV_TMPS+=("$d")
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s"\n' "$1" > "$d/gh"; chmod +x "$d/gh"
+  DOC_OUT="$(env PATH="$d:$PATH" SOS_DOCTOR_OS=darwin python3 "$DOCTOR" 2>&1)"; DOC_RC=$?
+}
+tc_017_1() {
+  doctor_with_gh "gh version 2.45.0 (2024-01-01)"
+  is "exit 0" 0 "$DOC_RC"
+  chk "names 2.45.0" grep -qF "2.45.0" <<<"$DOC_OUT"
+  chk "names the minimum 2.99.0" grep -qF "2.99.0" <<<"$DOC_OUT"
+  chk "gives the upgrade command" grep -qF "brew upgrade gh" <<<"$DOC_OUT"
+}
+tc_017_2() {
+  doctor_with_gh "gh version 2.98.9 (2026-01-01)"
+  chk "2.98.9: upgrade command" grep -qF "brew upgrade gh" <<<"$DOC_OUT"
+  doctor_with_gh "gh version 2.99.0 (2026-01-01)"
+  chk "2.99.0: no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
+}
+tc_017_3() {
+  doctor_with_gh "something else"
+  is "exit 0" 0 "$DOC_RC"
+  chk "no traceback" bash -c '! grep -q Traceback <<<"$1"' _ "$DOC_OUT"
+  chk "no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
+}
+tc_017_4() {
+  local skill="$PLUGIN/skills/doctor/SKILL.md"
+  chk "gh row names the evidence" grep -qE '^\| `gh` \|.*증거' "$skill"
+  chk "playwright row names the evidence" grep -qE '^\| `playwright` \|.*증거' "$skill"
+  chk "same minimum in both scripts" python3 - "$PLUGIN/scripts" <<'EOF'
+import importlib.util, sys
+sys.path.insert(0, sys.argv[1])
+from sos_evidence import GH_MIN_ATTACH
+spec = importlib.util.spec_from_file_location("doctor", sys.argv[1] + "/sos-doctor.py")
+doc = importlib.util.module_from_spec(spec); sys.modules["doctor"] = doc; spec.loader.exec_module(doc)
+gh = next(t for t in doc.TOOLS if t.name == "gh")
+assert gh.min_version == GH_MIN_ATTACH, (gh.min_version, GH_MIN_ATTACH)
+EOF
+}
+r_t5_1_wrapper_version_not_read() {  # [제안]: a first line that is not gh's own version
+  doctor_with_gh "wrapper 1.2.3"
+  is "exit 0" 0 "$DOC_RC"
+  chk "no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
+}
+r_t5_3_other_tool_named_gh() {  # [제안]: "my-gh version 1.2.3" is another tool's version
+  doctor_with_gh "wrapper 3.0.0 (my-gh version 1.2.3)"
+  chk "no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
+}
+r_t5_2_handoff_names_the_pins() {  # [필수]: the hand-off names every file gate needs
+  chk "section names evidence-pins" bash -c 'awk "/^## PR 뒤 판정 도구와 잇기/{on=1; next} on && /^## /{exit} on" "$1" | grep -qF "evidence-pins/"' _ "$REF"
+}
+tc_018_1() {
+  chk "heading" grep -qE '^## PR 뒤 판정 도구와 잇기' "$REF"
+  local w
+  for w in "sos:evidence:start" "sos/results/" "done.sh" "sos 혼자서도"; do
+    chk "section names [$w]" bash -c 'awk "/^## PR 뒤 판정 도구와 잇기/{on=1; next} on && /^## /{exit} on" "$1" | grep -qF -- "$2"' _ "$REF" "$w"
+  done
+}
+tc_018_2() {
+  chk "ship links the section" grep -qF 'verify-compound.md#pr-뒤-판정-도구와-잇기' "$SHIP"
+}
+tc_019_1() {
+  chk "no .excalidraw" test ! -e "$PLUGIN/standards/docs/guides/assets/autopilot-flow.excalidraw"
+  chk "no .svg" test ! -e "$PLUGIN/standards/docs/guides/assets/autopilot-flow.svg"
+}
+tc_019_2() {
+  is "nothing under plugins/ names it" "" "$(grep -rl 'autopilot-flow' "$PLUGIN/.." 2>/dev/null)"
+}
+
 main_wiring() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"

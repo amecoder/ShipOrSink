@@ -36,6 +36,8 @@ description: >-
    ```
    마지막 줄 `EVIDENCE <상태> <설명>` 의 설명을 PR 표의 증거 줄에 옮긴다. `N/A` 는 화면 파일을 바꾸지 않은 것이다. `SKIP` 은 찍거나 올릴 수 없는 것(「지원 안 함: 네이티브 화면」, 「건너뜀: gh 2.45.0」 등)이라 표에 이유를 적고 넘어간다. `FAIL`(E2E 실패, 앱이 뜨지 않음, 시간 초과)이면 PR 을 만들지 않고 `sos:done` 으로 돌아간다. `ERROR` 는 출력대로 고친다(커밋하지 않은 변경 등). 찍은 파일은 작업 트리 밖에 남고 커밋하지 않는다. 화면 AC 의 E2E 제목에는 `AC-01` 처럼 AC ID 가 있어야 시나리오로 잡힌다.
 
+   PR 뒤에 머지를 판정하는 다른 도구가 이 결과를 읽게 하려면 [verify-compound.md](../../references/verify-compound.md#pr-뒤-판정-도구와-잇기) 를 본다.
+
    PR 은 9단계에서 `body` 가 만든 본문으로 연다. `body` 의 첫 줄은 본문 파일이고, 나머지 줄은 `gh` 에 그대로 넘길 `--attach` 인자다. PR 을 연 바로 뒤에 `verify` 로 올라간 증거를 대조한다. exit 0 이어야 하고, 이 대조가 올린 주소를 고정한다. PR 을 연 뒤 커밋이 바뀌면(리뷰 반영, rebase, merge) `run` 으로 다시 찍고 `update` 로 본문의 증거 영역만 바꾼다. `update` 는 바꾼 뒤 `verify` 까지 돌린다.
    ```bash
    python3 "$SOS_ROOT/scripts/sos_evidence.py" body origin/main --summary-file <요약 파일>   # 첫 줄: 본문 파일, 나머지: --attach 인자

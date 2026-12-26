@@ -17,10 +17,10 @@ description: >-
 |---|---|---|
 | `git`, `bash`, `python3` | 필수 | 모든 단계와 훅 |
 | `jq` | 필수 | 번들 표준의 훅 |
-| `gh` | 선택 | `sos:ship` 의 PR, 스텔스 머지 |
+| `gh` | 선택 | `sos:ship` 의 PR, 증거 단계의 첨부(2.99.0 이상, 낮으면 올리는 명령을 보여 준다), 스텔스 머지 |
 | `codex` | 선택 | 스텔스 토론, 독립 리뷰 |
 | `agy` | 선택 | 스텔스 토론 |
-| `playwright` | 선택 | 시안 먼저(as-is·to-be 스크린샷) |
+| `playwright` | 선택 | 시안 먼저(as-is·to-be 스크린샷), `sos:ship` 증거 단계의 E2E 촬영 |
 | `ast-grep` | 선택 | `sos:ship`·스텔스 관문의 린트 규칙 검사(`lint-rules/`) |
 
 `codex`·`agy` 가 없으면 스텔스 토론은 Claude 하위 에이전트끼리 한다. `playwright` 가 없으면 시안은 HTML 경로와 텍스트로만 보여 준다. `ast-grep` 이 없으면 프로젝트에 린트 규칙이 있을 때 린트 규칙 검사가 FAIL 이다(규칙이 없으면 N/A).

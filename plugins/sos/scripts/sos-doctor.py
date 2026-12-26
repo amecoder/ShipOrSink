@@ -7,6 +7,8 @@ The script never installs anything; the sos:doctor skill shows the commands and 
 only after the user approves. `--json` is read by the stealth start check.
 SOS_DOCTOR_OS (darwin | linux-apt | linux-dnf | other) overrides OS detection, and SOS_DOCTOR_TIMEOUT
 (seconds, default 5) the version-probe timeout; both exist for tests.
+A tool found below its minimum version (gh 2.99.0: `--attach` for the ship evidence step, the
+same value as sos_evidence.GH_MIN_ATTACH) gets an upgrade line; the exit code stays as it is.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +36,8 @@ class Tool:
     apt: str = ""
     dnf: str = ""
     any_os: str = ""
+    min_version: tuple[int, ...] | None = None
+    upgrade: str = ""
 
 
 TOOLS: tuple[Tool, ...] = (
@@ -79,10 +84,12 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "gh",
         False,
-        ("ship", "stealth merge"),
+        ("ship", "ship evidence", "stealth merge"),
         ("--version",),
         "https://cli.github.com/",
         brew="brew install gh",
+        min_version=(2, 99, 0),
+        upgrade="brew upgrade gh (brew 가 아니면 https://github.com/cli/cli#installation)",
     ),
     Tool(
         "codex",
@@ -111,7 +118,7 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "playwright",
         False,
-        ("design preview screenshots",),
+        ("design preview screenshots", "ship evidence"),
         ("--version",),
         "https://playwright.dev/docs/intro",
         any_os="npm install -g playwright && playwright install chromium  # needs Node.js and npm",
@@ -164,6 +171,17 @@ def version_of(path: str, args: tuple[str, ...]) -> str:
     return lines[0] if lines else "(version unknown)"
 
 
+def below_minimum(tool: Tool, version: str) -> bool:
+    """The version line names a version under the tool's minimum (unreadable: not below).
+
+    The line must name the tool as it prints itself (`gh version 2.45.0`), so a
+    wrapper's own version is not read as the tool's."""
+    m = re.search(rf"(?:^|\s){re.escape(tool.name)} version (\d+)\.(\d+)\.(\d+)", version)
+    if tool.min_version is None or not m:
+        return False
+    return tuple(int(x) for x in m.groups()) < tool.min_version
+
+
 @dataclass(frozen=True)
 class Result:
     name: str
@@ -173,19 +191,25 @@ class Result:
     path: str
     version: str
     install: str
+    upgrade: str = ""
 
 
 def check(os_name: str) -> tuple[Result, ...]:
     def one(tool: Tool) -> Result:
         path = shutil.which(tool.name)
+        version = version_of(path, tool.version_args) if path else ""
+        minimum = ".".join(str(n) for n in tool.min_version or ())
         return Result(
             name=tool.name,
             required=tool.required,
             used_by=tool.used_by,
             found=path is not None,
             path=path or "",
-            version=version_of(path, tool.version_args) if path else "",
+            version=version,
             install="" if path else install_hint(tool, os_name),
+            upgrade=f"{minimum} 이상이 필요해: {tool.upgrade}"
+            if path and below_minimum(tool, version)
+            else "",
         )
 
     return tuple(one(tool) for tool in TOOLS)
@@ -201,6 +225,8 @@ def render(results: tuple[Result, ...], os_name: str) -> str:
         kind = "필수" if r.required else "선택"
         if r.found:
             lines.append(f"  있음  {r.name:<11} [{kind}] {r.version}")
+            if r.upgrade:
+                lines.append(f"        올리기: {r.upgrade}")
         else:
             lines.append(
                 f"  없음  {r.name:<11} [{kind}] 쓰는 곳: {', '.join(r.used_by)}"
