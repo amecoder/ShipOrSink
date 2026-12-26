@@ -93,26 +93,60 @@ quick 은 가볍게 유지한다. `STATE.md` 와 Done Loop 표는 **첫 실패 �
 
 **리뷰를 요청했을 때(`--review` 또는 요청 문장에 "리뷰")만 실행한다** — 요청이 없으면 2-A 만 하고 결과에 "Codex 리뷰 생략(요청 없음)" 을 적는다.
 
-컨텍스트 수집과 Codex 호출을 **하나의 bash 블록**에서 실행한다 (변수 스코프 보장). `codex-advisor` 에이전트 또는 `/codex:review` 커맨드로 위임해도 된다:
+컨텍스트 수집과 Codex 호출을 **하나의 bash 블록**에서 실행한다 (변수 스코프 보장). `codex-advisor` 에이전트 또는 `/codex:review` 커맨드로 위임해도 된다.
+
+- **비교 범위는 `HEAD` 와 작업 트리 전체다.** 스테이징한 변경, 스테이징하지 않은 변경, 아직 추적하지 않는 새 파일이 모두 들어간다. `git diff` 만 쓰면 앞의 둘 중 하나와 새 파일이 빠진다.
+- **전체 diff 는 파일로 두고 Codex 가 직접 읽게 한다.** 프롬프트에는 앞부분만 넣는다. 잘랐으면 프롬프트와 결과에 잘렸다고 적는다 — 잘린 줄 모르면 Codex 는 받은 것이 전부라고 보고 리뷰한다.
+- 스펙과 `CLAUDE.md` 도 잘랐으면 같은 식으로 알린다.
 
 ```bash
 # 컨텍스트 수집 + Codex 호출을 단일 블록에서 실행
-SPEC=$(head -c 4000 spec.md 2>/dev/null || head -c 4000 docs/specs/*.md 2>/dev/null || echo "No spec")
-ARCH=$(head -c 2000 CLAUDE.md 2>/dev/null || echo "No CLAUDE.md")
-CHANGED_FILES=$(git diff --name-only 2>/dev/null)
-RELATED=""
-for f in $CHANGED_FILES; do
-  fname=$(basename "$f" | sed 's/\.[^.]*$//')
-  hits=$(rg -l --max-count=3 "$fname" --type-add 'src:*.{ts,tsx,js,jsx,py,java,kt,go}' -t src 2>/dev/null | grep -v "$f" | head -3)
-  [ -n "$hits" ] && RELATED="$RELATED $hits"
+REVIEW_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sos-quick-review.XXXXXXXX")
+DIFF_FILE="$REVIEW_DIR/changes.diff"
+LIST_FILE="$REVIEW_DIR/changed-files.txt"
+DIFF_LIMIT=30000
+
+# clip <file> <limit> <label>: print the head of a file, and a notice when it was cut
+clip() {
+  local size; size=$(wc -c < "$1" | tr -d ' ')
+  head -c "$2" "$1"
+  if [ "$size" -gt "$2" ]; then
+    printf '\n[NOTE: %s truncated: showing the first %s of %s bytes. Read the full file: %s]\n' "$3" "$2" "$size" "$1"
+    echo "sos: $3 truncated ($2 of $size bytes) — full: $1" >&2
+  fi
+}
+
+SPEC_SRC=""
+for s in spec.md docs/specs/*.md; do [ -f "$s" ] && { SPEC_SRC="$s"; break; }; done
+if [ -n "$SPEC_SRC" ]; then SPEC=$(clip "$SPEC_SRC" 4000 "spec $SPEC_SRC" 2>>"$REVIEW_DIR/notes.txt"); else SPEC="No spec"; fi
+if [ -f CLAUDE.md ]; then ARCH=$(clip CLAUDE.md 2000 "CLAUDE.md" 2>>"$REVIEW_DIR/notes.txt"); else ARCH="No CLAUDE.md"; fi
+
+# Every change against HEAD: staged, unstaged, and untracked files.
+{ git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u > "$LIST_FILE"
+git diff HEAD > "$DIFF_FILE" 2>/dev/null
+git ls-files --others --exclude-standard -z 2>/dev/null | while IFS= read -r -d '' f; do
+  git diff --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null
 done
+DIFF_CONTENT=$(clip "$DIFF_FILE" "$DIFF_LIMIT" "diff" 2>>"$REVIEW_DIR/notes.txt")
+
+RELATED=""
+while IFS= read -r f; do
+  fname=$(basename "$f" | sed 's/\.[^.]*$//')
+  hits=$(rg -l --max-count=3 "$fname" --type-add 'src:*.{ts,tsx,js,jsx,py,java,kt,go}' -t src 2>/dev/null | grep -vxF "$f" | head -3)
+  [ -n "$hits" ] && RELATED="$RELATED $hits"
+done < "$LIST_FILE"
 RELATED=$(echo "$RELATED" | tr ' ' '\n' | sort -u | head -10 | tr '\n' ' ')
-DIFF_CONTENT=$(git diff | head -c 30000)
 
 # 프롬프트를 임시 파일에 작성 (shell injection 방지)
-PROMPT_FILE=$(mktemp ${TMPDIR:-/tmp}/sos-quick-prompt-XXXXXXXX.txt)
+PROMPT_FILE="$REVIEW_DIR/prompt.txt"
 cat > "$PROMPT_FILE" << REVIEWEOF
 You are reviewing code with FULL PROJECT CONTEXT.
+
+SCOPE: all changes against HEAD in this working tree (staged, unstaged and untracked files).
+CHANGED FILES (full list): $LIST_FILE
+$(cat "$LIST_FILE")
+FULL DIFF: $DIFF_FILE
+Read the full diff file and the changed files themselves; do not review from the excerpt alone.
 
 PROJECT SPEC:
 $SPEC
@@ -122,7 +156,7 @@ $ARCH
 
 RELATED FILES (callers/dependents): $RELATED
 
-CODE CHANGES:
+CODE CHANGES (excerpt):
 $DIFF_CONTENT
 
 Review for:
@@ -136,10 +170,14 @@ Review for:
 For each: severity (Critical/Warning/Suggestion), file:line, explanation.
 REVIEWEOF
 
-codex exec -s read-only -o ${TMPDIR:-/tmp}/sos-quick-codex.txt "$(cat "$PROMPT_FILE")" 2>/dev/null
-rm -f "$PROMPT_FILE"
-echo "Codex review 완료: $(wc -l < ${TMPDIR:-/tmp}/sos-quick-codex.txt 2>/dev/null || echo 0) lines"
+codex exec -s read-only -o "${TMPDIR:-/tmp}/sos-quick-codex.txt" "$(cat "$PROMPT_FILE")" 2>/dev/null
+echo "Codex review 완료: $(wc -l < "${TMPDIR:-/tmp}/sos-quick-codex.txt" 2>/dev/null || echo 0) lines, 변경 파일 $(wc -l < "$LIST_FILE" | tr -d ' ')개"
+# Report every cut; Codex was told to read the full files.
+[ -s "$REVIEW_DIR/notes.txt" ] && sed 's/ — full: .*$/ — Codex 에 전체 파일을 읽게 했다/' "$REVIEW_DIR/notes.txt"
+rm -rf "$REVIEW_DIR"
 ```
+
+결과를 사용자에게 보고할 때 위 `truncated` 줄이 나왔으면 무엇이 잘렸는지 함께 적는다.
 
 Codex 실패/타임아웃 시 → Claude 단독 리뷰로 진행 (Codex는 품질 보너스, 게이트 아님)
 
