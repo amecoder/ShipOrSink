@@ -51,35 +51,50 @@ def result(ok: bool, text: str = "", error: str = "") -> dict[str, Any]:
     return {"ok": ok, "text": text.strip(), "error": error}
 
 
-# What a CLI prints when the Claude Code sandbox hides its config folder or login.
-SANDBOX_SIGNS = re.compile(
-    r"read-only file system|os error 30|operation not permitted|not logged in"
-    r"|401 unauthorized",
-    re.IGNORECASE,
+# What a CLI prints when the Claude Code sandbox blocks its config folder.
+SANDBOX_FS = re.compile(r"read-only file system|os error 30", re.IGNORECASE)
+DENIED = re.compile(
+    r"permission denied|operation not permitted|os error 13", re.IGNORECASE
 )
+CONFIG_DIR = re.compile(r"\.codex|\.gemini|antigravity", re.IGNORECASE)
+LOGIN = re.compile(r"not logged in|401 unauthorized", re.IGNORECASE)
+RULE = "references/external-review.md"
 SANDBOX_HINT = (
-    " — Claude Code 샌드박스 안에서 돈 것 같아. 샌드박스 밖에서 다시 돌려"
-    " (references/external-review.md)"
+    f" — Claude Code 샌드박스 안에서 돈 것 같아. 샌드박스 밖에서 다시 돌려 ({RULE})"
 )
+LOGIN_HINT = (
+    " — 로그인이 보이지 않아. 샌드박스 안이었다면 샌드박스 밖에서 다시 돌리고,"
+    f" 밖에서도 그러면 로그인을 다시 해 ({RULE})"
+)
+
+
+def hint_for(stderr: str) -> str:
+    if SANDBOX_FS.search(stderr) or (
+        DENIED.search(stderr) and CONFIG_DIR.search(stderr)
+    ):
+        return SANDBOX_HINT
+    if LOGIN.search(stderr):
+        return LOGIN_HINT
+    return ""
 
 
 def failed(error: str, stderr: str) -> dict[str, Any]:
     """A failed answer, named as a sandbox failure when stderr looks like one."""
-    hint = SANDBOX_HINT if SANDBOX_SIGNS.search(stderr) else ""
-    return result(False, error=f"{error}: {stderr[-300:]}{hint}")
+    return result(False, error=f"{error}: {stderr[-300:]}{hint_for(stderr)}")
 
 
-def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+def run(argv: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     """Run in a new session; on timeout kill the whole group, grandchildren too."""
     proc = subprocess.Popen(
         argv,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=True,
     )
     try:
-        out, err = proc.communicate(timeout=timeout())
+        data = None if stdin is None else stdin.encode("utf-8")
+        out, err = proc.communicate(input=data, timeout=timeout())
     except subprocess.TimeoutExpired:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
@@ -117,7 +132,8 @@ def ask_codex(prompt: str) -> dict[str, Any]:
         argv = [exe, "exec", "--skip-git-repo-check", "-s", "read-only", "-o", str(out)]
         if os.environ.get("SOS_DEBATE_CODEX_MODEL"):
             argv += ["-m", os.environ["SOS_DEBATE_CODEX_MODEL"]]
-        proc = run([*argv, prompt])
+        # "-": the prompt goes through stdin, never past the OS argument limit.
+        proc = run([*argv, "-"], stdin=prompt)
         text = (
             out.read_text(encoding="utf-8", errors="replace") if out.is_file() else ""
         )

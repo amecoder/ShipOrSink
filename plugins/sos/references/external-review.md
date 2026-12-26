@@ -11,22 +11,22 @@ sos 가 독립 리뷰나 토론에 Codex·agy 를 부를 때 지키는 실행 �
 
 ## 왜 샌드박스 밖인가
 
-Claude Code 는 명령마다 운영 체제 샌드박스를 씌운다. 리눅스는 bubblewrap, 맥은 Seatbelt 다. 이 샌드박스 안에서는 두 가지가 막힌다.
+Claude Code 는 명령마다 운영 체제 샌드박스를 씌운다. 리눅스는 bubblewrap, 맥은 Seatbelt 다. 그래서 이 샌드박스 안에서는 아래가 막힌다.
 
-- `~/.codex` 쓰기 — Codex 는 실행할 때 세션 기록과 앱 서버 상태를 여기에 쓴다. 막히면 시작하자마자 `Read-only file system` 으로 멈춘다.
-- 로그인 파일 읽기 — 샌드박스가 자격 증명 파일(`~/.codex/auth.json` 등)을 숨긴다. 그래서 로그인하지 않은 것처럼 보인다.
+- `~/.codex` 쓰기 — 샌드박스는 작업 폴더와 임시 폴더 밖의 쓰기를 막는다. Codex 는 실행할 때 세션 기록과 앱 서버 상태를 `~/.codex` 에 쓰기 때문에, 시작하자마자 `Read-only file system` 으로 멈춘다.
+- 로그인 파일 읽기 — 설정에 따라 막힌다. Claude Code 기본값은 `~/.codex/auth.json` 을 숨기지 않는다. 그런데 자격 증명 파일을 숨기는 샌드박스 설정(`sandbox.credentials` 나 `sandbox.filesystem.denyRead`)이 있으면, 로그인하지 않은 것처럼 보인다.
 
 Codex 의 `-s read-only` 는 자기 샌드박스를 하나 더 씌운다(리눅스 bubblewrap·Landlock, 맥 Seatbelt). 샌드박스 안에서 샌드박스를 또 만드는 것도 두 운영 체제에서 막히기 쉽다.
 
-Claude Code 샌드박스만 끄면 세 문제가 함께 풀리고, Codex 자기 샌드박스가 읽기 전용을 지킨다. 샌드박스에 `~/.codex` 를 열어 주는 방법은 쓰지 않는다. 그러면 로그인 파일까지 샌드박스 명령에 보이게 되는데, 이 파일은 일부러 숨긴 것이다.
+Claude Code 샌드박스만 끄면 세 문제가 함께 풀리고, Codex 자기 샌드박스가 읽기 전용을 지킨다. 샌드박스에 `~/.codex` 를 열어 주는 방법은 쓰지 않는다. 그 폴더에는 로그인 파일이 있어서, 열면 모든 샌드박스 명령이 그 파일을 읽을 수 있게 된다. 자격 증명을 숨기는 설정을 켠 사용자라면 그 설정도 풀어야 한다.
 
 ## 실패를 알아보는 법
 
-출력에 아래 가운데 하나가 있으면 샌드박스 안에서 돈 것이다. 리뷰나 답이 없는 것으로 보고, 샌드박스 밖에서 다시 돌린다.
+아래 문장은 명령이 실패했을 때만 본다. 종료 코드가 0 이 아니거나 결과 파일이 비었을 때다. 성공한 리뷰는 이 문장을 인용하고 있어도 그대로 쓴다.
 
-- `Read-only file system` · `os error 30`
-- `Operation not permitted` · `permission denied` (`~/.codex` 경로와 함께)
-- `not logged in` · `401 Unauthorized` · 로그인을 요구하는 문장
+- `Read-only file system` · `os error 30` — 샌드박스 안에서 돈 것이다. 샌드박스 밖에서 다시 돌린다.
+- `Operation not permitted` · `Permission denied` · `os error 13` 이 `~/.codex` 경로와 함께 나오면 — 같은 원인이다. 다른 경로의 권한 오류는 샌드박스와 상관없다.
+- `not logged in` · `401 Unauthorized` — 로그인이 보이지 않는다. 샌드박스 안이었다면 밖에서 다시 돌리고, 밖에서도 그러면 사용자에게 다시 로그인해 달라고 한다.
 
 다시 돌려도 실패하면 다음 리뷰어로 넘어간다. 순서는 Codex, agy, Claude 하위 에이전트다. 넘어갔으면 결과 보고에 어느 리뷰어로 받았는지 적는다.
 
