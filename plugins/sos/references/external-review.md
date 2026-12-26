@@ -24,11 +24,17 @@ Claude Code 샌드박스만 끄면 세 문제가 함께 풀리고, Codex 자기 
 
 아래 문장은 명령이 실패했을 때만 본다. 종료 코드가 0 이 아니거나 결과 파일이 비었을 때다. 성공한 리뷰는 이 문장을 인용하고 있어도 그대로 쓴다.
 
-- `Read-only file system` · `os error 30` — 샌드박스 안에서 돈 것이다. 샌드박스 밖에서 다시 돌린다.
-- `Operation not permitted` · `Permission denied` · `os error 13` 이 `~/.codex` 경로와 함께 나오면 — 같은 원인이다. 다른 경로의 권한 오류는 샌드박스와 상관없다.
+- `Read-only file system` · `os error 30` — 리눅스에서 샌드박스 안에서 돈 것이다. 샌드박스 밖에서 다시 돌린다.
+- `failed to initialize in-process app-server client` — 맥에서 샌드박스 안에서 돈 것이다. 맥은 경로 없이 `Operation not permitted (os error 1)` 를 함께 낸다(`could not create PATH aliases` 경고도 나온다). 샌드박스 밖에서 다시 돌린다.
+- `Operation not permitted` · `Permission denied` · `os error 1`·`os error 13` 이 `~/.codex` 경로나 Codex 앱 서버와 함께 나오면 — 같은 원인이다. 다른 경로의 권한 오류(`git … index.lock` 등)는 샌드박스와 상관없다.
 - `not logged in` · `401 Unauthorized` — 로그인이 보이지 않는다. 샌드박스 안이었다면 밖에서 다시 돌리고, 밖에서도 그러면 사용자에게 다시 로그인해 달라고 한다.
 
 다시 돌려도 실패하면 다음 리뷰어로 넘어간다. 순서는 Codex, agy, Claude 하위 에이전트다. 넘어갔으면 결과 보고에 어느 리뷰어로 받았는지 적는다.
+
+## 확인한 기기
+
+- 리눅스: 샌드박스 안에서는 `Read-only file system` 으로 멈추고, 밖에서는 머리말 `sandbox: read-only` 로 정상 리뷰했다.
+- 맥(codex-cli 0.179.0): 샌드박스 안에서는 `failed to initialize in-process app-server client: Operation not permitted (os error 1)` 로 멈추고, 밖에서는 머리말 `sandbox: read-only` 로 `ok` 를 답했다.
 
 ## 쓰는 곳
 

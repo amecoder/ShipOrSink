@@ -54,9 +54,13 @@ def result(ok: bool, text: str = "", error: str = "") -> dict[str, Any]:
 # What a CLI prints when the Claude Code sandbox blocks its config folder.
 SANDBOX_FS = re.compile(r"read-only file system|os error 30", re.IGNORECASE)
 DENIED = re.compile(
-    r"permission denied|operation not permitted|os error 13", re.IGNORECASE
+    r"permission denied|operation not permitted|os error 1[3]?\b", re.IGNORECASE
 )
-CONFIG_DIR = re.compile(r"\.codex|\.gemini|antigravity", re.IGNORECASE)
+# macOS names no path: Codex says its app server or PATH aliases were denied.
+CONFIG_DIR = re.compile(
+    r"\.codex|\.gemini|antigravity|app-server|path aliases", re.IGNORECASE
+)
+APP_SERVER = re.compile(r"failed to initialize in-process app-server", re.IGNORECASE)
 LOGIN = re.compile(r"not logged in|401 unauthorized", re.IGNORECASE)
 RULE = "references/external-review.md"
 SANDBOX_HINT = (
@@ -69,8 +73,10 @@ LOGIN_HINT = (
 
 
 def hint_for(stderr: str) -> str:
-    if SANDBOX_FS.search(stderr) or (
-        DENIED.search(stderr) and CONFIG_DIR.search(stderr)
+    if (
+        SANDBOX_FS.search(stderr)
+        or APP_SERVER.search(stderr)
+        or (DENIED.search(stderr) and CONFIG_DIR.search(stderr))
     ):
         return SANDBOX_HINT
     if LOGIN.search(stderr):

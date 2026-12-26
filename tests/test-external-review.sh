@@ -53,6 +53,8 @@ hint() {
 }
 hint "Error: /home/u/.codex/auth.json: Permission denied (os error 13)" && ok "hint for denied .codex" || bad "no hint for denied .codex"
 hint "git: chmod .git/index.lock: Operation not permitted" && bad "hint on unrelated permission error" || ok "no hint for unrelated permission error"
+hint "Error: failed to initialize in-process app-server client: Operation not permitted (os error 1)" && ok "hint for macOS app-server failure" || bad "no hint for macOS app-server failure"
+hint "WARNING: proceeding, even though we could not create PATH aliases: Operation not permitted (os error 1)" && ok "hint for macOS PATH aliases failure" || bad "no hint for macOS PATH aliases failure"
 hint "401 Unauthorized: token expired" && ok "login failure gets the login hint" || bad "no hint for 401"
 printf '#!/bin/sh\necho "401 Unauthorized: token expired" >&2\nexit 1\n' > "$P/codex"
 OUT="$(PATH="$P:/usr/bin:/bin" "$PY" "$DEBATE" "$Q")"
@@ -66,6 +68,7 @@ rm -rf "$Q" "$P"
 
 echo "X6 the rule checks failure text only when the run failed"
 grep -qE '실패했을 때만|명령이 실패' "$RULE" && ok "failure-only check" || bad "rule checks text even on success"
+grep -qF 'failed to initialize in-process app-server' "$RULE" && ok "rule names the macOS text" || bad "rule misses the macOS text"
 grep -qF 'auth.json' "$RULE" && grep -qE '설정에 따라|설정이 숨기' "$RULE" && ok "login hiding depends on settings" || bad "rule says login is always hidden"
 
 echo "X5 doctor tells to check the Codex login outside the sandbox"
