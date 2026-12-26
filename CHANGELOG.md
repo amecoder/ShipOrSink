@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#120** `1679c20` 기능: doctor gh 버전 안내와 PR 뒤 판정 도구 연결 안내 (화면 증거 T5)
+  - `sos-doctor.py` 가 `gh` 2.99.0 미만이면 올리는 명령을 보인다. `references/verify-compound.md` 「PR 뒤 판정 도구와 잇기」. 쓰지 않던 `autopilot-flow.*` 그림 삭제. 화면 증거 PR 4 의 `done.sh` 19/19
 - **#119** `a536de1` 기능: ship 증거 단계와 스텔스 관문 증거 검사 (화면 증거 T4)
   - ship 7단계 「증거」(겹침 8, PR 9), cycle 스텔스 2·5·6번, `sos_evidence.py gate`, 관문 `GATE_CHECKS` 에 `evidence`. 결과는 갈라진 지점(merge-base) 기준. 영상은 혼자 있는 `![..](./x.webm)` 줄로 써야 gh 가 재생기 주소로 바꾼다(AC-20 실측)
 - **#118** `b3deb35` 기능: PR 본문 증거 영역 body·update·verify (화면 증거 T3)
