@@ -26,6 +26,7 @@ from sos_shell_cmds import (
     fragments,
     short_flags,
     literal_dir,
+    failed_cd_bases,
     moved,
     strip_grouping,
     Target,
@@ -321,7 +322,11 @@ def candidate_dirs(tokens: list[str], cwd: Path, root: Path) -> tuple[Path, ...]
 
 
 def token_bases(
-    tokens: list[str], cwd: Path, root: Path, command: str
+    tokens: list[str],
+    cwd: Path,
+    root: Path,
+    command: str,
+    tool_moves: bool = True,
 ) -> list[tuple[Path, ...]]:
     """Directories each token's relative path may be read from.
 
@@ -342,6 +347,9 @@ def token_bases(
     seg_words: list[str] = []
     out: list[tuple[Path, ...]] = []
     followed = 0
+    stayed: tuple[Path, ...] = ()  # where a failed cd leaves the shell
+    stayed_depth = 0  # parenthesis depth of that cd
+    cd_in_seg = False  # the simple command now ending is that cd
     for i, raw in enumerate(tokens):
         stack.extend([current] * (len(raw) - len(raw.lstrip("("))))
         w = word(raw)
@@ -349,12 +357,17 @@ def token_bases(
         if not seg_words and w in CD_WORDS | {"popd"} and raw.lstrip("(") == w:
             followed += 1
             target = cd_target(tokens, i) if w != "popd" else ""
+            if w != "popd":
+                failed = failed_cd_bases(current, target)
+                if failed:
+                    stayed = tuple(dict.fromkeys((*stayed, *failed)))
+                    stayed_depth, cd_in_seg = len(stack), True
             current = moved(current, target, fallback)
             seg_base = current
-        elif w == "git":
+        elif w == "git" and tool_moves:
             for step in git_moves(tokens, i):
                 seg_base = moved(seg_base, step, fallback)
-        elif w == "env":
+        elif w == "env" and tool_moves:
             for step in env_moves(tokens, i):
                 seg_base = moved(seg_base, step, fallback)
         seen.extend(seg_base)
@@ -363,11 +376,24 @@ def token_bases(
         if raw in SEPARATORS or raw.endswith(";") or closers(raw):
             for _ in range(closers(raw)):
                 current = stack.pop() if stack else current
+            if stayed and ends_failed_cd(raw, cd_in_seg, len(stack) <= stayed_depth):
+                current, stayed = tuple(dict.fromkeys((*current, *stayed))), ()
+            cd_in_seg = False
             seg_base, seg_words = current, []
     if followed != len(DIR_WORD_RE.findall(command)) or DYNAMIC_RE.search(command):
         every = tuple(dict.fromkeys((*seen, *fallback)))
         return [every] * len(tokens)
     return out
+
+
+def ends_failed_cd(raw: str, cd_in_seg: bool, same_depth: bool) -> bool:
+    """The separator `raw` ends the && chain a failed cd skips.
+
+    The command after the chain runs where the shell stayed. A pipe ends the
+    chain only when the cd itself is in the pipeline (`cd x | cat > f`);
+    inside the chain (`cd x && a | b`) the whole pipeline is skipped.
+    Separators inside a deeper ( ) belong to the skipped part."""
+    return same_depth and raw != "&&" and (raw not in ("|", "|&") or cd_in_seg)
 
 
 def segments(tokens: list[str]) -> list[list[int]]:
@@ -431,15 +457,27 @@ def command_index(tokens: list[str], seg: list[int]) -> int | None:
 
 
 def coarse_targets(
-    tokens: list[str], bases: list[tuple[Path, ...]]
+    tokens: list[str],
+    bases: list[tuple[Path, ...]],
+    shell: list[tuple[Path, ...]] | None = None,
 ) -> tuple[list[tuple[int, Target]], set[int]]:
     """Redirect targets, plus every token when a mutating word is in the command.
 
     This is the 0.4.2 rule and stays command-wide: `rm`, `sed -i`, `git
-    checkout` anywhere make every path token a target.
+    checkout` anywhere make every path token a target. A redirect is opened
+    by the shell before the command runs, in the shell's own directory, so
+    `git -C x show ... > tests/a` writes tests/a where the shell is: `shell`
+    holds those bases (git -C and env -C not followed).
     """
     found, used = redirect_targets(tokens)
-    out = [(i, t) for i, tok in found for t in targets([strip_grouping(tok)], bases[i])]
+    out = [
+        (i, t)
+        for i, tok in found
+        for t in targets(
+            [strip_grouping(tok)],
+            tuple(dict.fromkeys((*bases[i], *(shell[i] if shell else ())))),
+        )
+    ]
     if not is_mutating(tokens):
         return out, used
     near = {
@@ -582,7 +620,8 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
             if piece
             for t in targets([piece], bases[i], ancestor=True)
         ]
-    coarse, used = coarse_targets(tokens, bases)
+    shell = token_bases(tokens, cwd, root, command, tool_moves=False)
+    coarse, used = coarse_targets(tokens, bases, shell)
     per_seg = [
         (set(seg), command_targets(tokens, seg, used, bases, root, depth))
         for seg in segments(tokens)

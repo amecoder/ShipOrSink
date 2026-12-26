@@ -157,6 +157,23 @@ def moved(
     return tuple(dict.fromkeys((*bases, *fallback)))
 
 
+def failed_cd_bases(bases: tuple[Path, ...], target: str) -> tuple[Path, ...]:
+    """The bases a shell cd to `target` cannot leave: its literal target is not there.
+
+    Such a cd fails and the shell stays put; token_bases puts these bases back
+    where the `&&` chain after the cd ends (`cd missing; rm tests/x`)."""
+    if not literal_dir(target):
+        return ()
+    return tuple(b for b in bases if not _is_dir(_resolve(b / target)))
+
+
+def _is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except (OSError, ValueError):
+        return False
+
+
 def _resolve(path: Path) -> Path:
     try:
         return path.resolve()
