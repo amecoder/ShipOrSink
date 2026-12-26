@@ -95,7 +95,7 @@ test('the list shows what is now and mine, and folds the rest', async ($: any, o
   const ui = await $.ui.mount(PANE)
   expect(JSON.stringify(await ui.drawn({ in: 'limit' }))).toContain('컨텍스트 10%')
   const all = await texts(ui)
-  for (const part of ['작업 현황 패널', '쓰기 · 2/3', '다음: 확인', '내 차례  1', '패널을 만들지 정하기', '예정  1', '완료  1']) expect(all).toContain(part)
+  for (const part of ['작업 현황 패널', '쓰기 · 2/3', '다음: 확인', '이 대화에서 내가 할 일  1', '패널을 만들지 정하기', '예정  1', '완료  1']) expect(all).toContain(part)
   // What can wait is folded, and the list leaves dates, states and documents to the task's own screen.
   for (const part of ['읽기', '스킬 3개의', '결정 대기', '12-26', 'docs/a.md']) expect(all).not.toContain(part)
   await ui.press({ key: 'group:later' })
@@ -261,7 +261,7 @@ test('one press leads from the list to what was decided, one more leads back', a
   await ui.press({ key: `decision:${NOON}:0` })
   expect(await texts(ui)).toContain('글자가 먼저야')
   await ui.press({ key: 'back' })
-  expect(await texts(ui)).toContain('내 차례')
+  expect(await texts(ui)).toContain('이 대화에서 내가 할 일')
   await ui.unmount()
 })
 

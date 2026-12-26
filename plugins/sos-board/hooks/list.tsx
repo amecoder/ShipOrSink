@@ -1,4 +1,5 @@
-// The work board's first screen: a list that answers "what now, what is mine, how far is the rest".
+// The work board's first screen: this conversation alone, from what waits for an answer down to the link to the
+// task map, where what other conversations saved is (map.tsx; SPEC AC-13 to AC-16).
 import type { EngineInterface } from 'claude-code'
 import type { Task } from '../types'
 import { gaugeLevel, isMine } from './board'
@@ -13,7 +14,7 @@ const DONE_SHOWN = 8
 const STEP = 5
 
 export function list($: EngineInterface, k: Kit) {
-  const { e, board, gauge, screen, options, isTerminal, isAsked, saved, savedTasks } = k
+  const { e, board, gauge, screen, options, isTerminal, isAsked, past } = k
   const { Box, Text, Button, small, markOn, dot, row, group, keyedRow } = pieces($, k)
   const { context, steps } = board
   const ended = steps.filter(s => s.status === 'completed').map(s => s.content)
@@ -72,7 +73,7 @@ export function list($: EngineInterface, k: Kit) {
       </Box>
     )
   }
-  const link = (at: 'decisions' | 'settings', title: string) => (
+  const link = (at: 'decisions' | 'settings' | 'map', title: string) => (
     <Button key={`open:${at}`} plain label={title} onPress={() => k.show(at)}>
       <Box flexDirection="row" justifyContent="space-between" width="100%"><Text>{title}</Text><Text dimColor>{'›'}</Text></Box>
     </Button>
@@ -112,28 +113,20 @@ export function list($: EngineInterface, k: Kit) {
     <Box flexDirection="column" gap="lg" padding={1}>
       {gaugeRows()}
       {options?.restate_gate === false ? row(<Text color={ORANGE} weight="bold">{'!'}</Text>, small('되짚기 꺼짐')) : null}
-      {isEmpty ? small('작업 답이 오면 여기에 지금 하는 일을 보여 줄게') : group('now', '지금', null, nowRows)}
       {isAsked ? answerCard() : null}
-      {mine.length === 0 ? null : group('mine', '내 차례', mine.length, () => (
+      {mine.length === 0 ? null : group('mine', '이 대화에서 내가 할 일', mine.length, () => (
         <Box flexDirection="column" gap="sm">
           {(isAll ? mine : mine.slice(0, MINE_SHOWN)).map(taskRow)}
           {hidden <= 0 ? null : (
-            <Button key="mine:more" plain dimColor onPress={() => k.flip('mine')}>{isAll ? '줄이기' : `${hidden}개 더 보기`}</Button>
+            <Button key="mine:more" plain label={isAll ? '줄이기' : `${hidden}개 더 보기`} onPress={() => k.flip('mine')}>
+              <Text dimColor>{isAll ? '줄이기' : `${hidden}개 더 보기`}</Text>
+            </Button>
           )}
         </Box>
       ))}
+      {isEmpty ? small('작업 답이 오면 여기에 지금 하는 일을 보여 줄게') : group('now', '지금', null, nowRows)}
       {later.length === 0 ? null : group('later', '예정', later.length, () => (
         <Box flexDirection="column" gap="sm">{later.map((t, i) => taskRow(t, mine.length + i))}</Box>
-      ))}
-      {savedTasks.length === 0 ? null : group('saved', '저장된 열린 작업', savedTasks.length, () => (
-        <Box flexDirection="column" gap="md">
-          {saved.map(one => (
-            <Box flexDirection="column" gap="sm">
-              {one.label === '' ? null : small(one.label)}
-              {one.tasks.map(t => keyedRow('saved', t, savedTasks.indexOf(t)))}
-            </Box>
-          ))}
-        </Box>
       ))}
       {finished.length + board.dropped.length === 0 ? null : group('done', '완료', finished.length + board.dropped.length, () => (
         <Box flexDirection="column" gap="xs">
@@ -147,6 +140,7 @@ export function list($: EngineInterface, k: Kit) {
         {isTerminal ? null : <Box width="100%" height={0.06} backgroundColor="promptBorder" />}
         {link('decisions', '결정 모아 보기')}
         {options === null ? null : link('settings', '설정')}
+        {link('map', `작업 지도 · 지난 대화 ${past.length}개`)}
       </Box>
     </Box>
   )

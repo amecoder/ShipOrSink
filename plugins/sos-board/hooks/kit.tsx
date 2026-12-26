@@ -27,9 +27,10 @@ export type Kit = {
   isRunning: boolean
   isAsked: boolean // a reply asked and no turn runs
   isTerminal: boolean
+  past: Saved[] // what other sessions saved: the map link's count
   saved: Saved[] // what ended sessions saved and this session does not list yet
   savedTasks: Task[]
-  show: (at: Screen['at'], task?: string) => Promise<void>
+  show: (at: Screen['at'], task?: string, from?: 'saved') => Promise<void>
   flip: (id: string) => Promise<void>
   fold: (group: Group) => Promise<void>
   answer: (reply: Reply) => Promise<void>
@@ -105,12 +106,12 @@ export function pieces($: EngineInterface, k: Kit) {
   const keyedRow = (from: string, t: Task, i: number) => {
     const { mark, color } = markOf(t)
     return (
-      <Button key={`${from}:${i}:${t.text}`} plain label={t.text} onPress={() => k.show('task', t.text)}>
+      <Button key={`${from}:${i}:${t.text}`} plain label={t.text} onPress={() => k.show('task', t.text, from === 'saved' ? 'saved' : undefined)}>
         {row(<Text color={color} weight="bold">{mark}</Text>, <Text maxLines={2}>{t.text}</Text>, <Text dimColor>{'›'}</Text>)}
       </Button>
     )
   }
-  const back = () => <Button key="back" plain onPress={() => k.show('list')}>{'‹ 목록'}</Button>
+  const back = () => <Button key="back" plain label="‹ 목록" onPress={() => k.show('list')}><Text>{'‹ 목록'}</Text></Button>
   // On a task's screen the row starts with its day; on the screen of all, days are headings and the row ends with its task.
   const decisionRow = (d: Decision, id: string, task?: string) => {
     const isOpen = k.screen.opened.includes(id)

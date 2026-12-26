@@ -41,7 +41,8 @@ export type Log = { entries: Entry[]; origins: { text: string; from: string }[] 
 // What the person opened in the pane. `groups` outlives the conversation; the rest starts over with it.
 export type Group = 'now' | 'mine' | 'later' | 'saved' | 'done'
 export type Groups = Record<Group, boolean>
-export type Screen = { at: 'list' | 'task' | 'decisions' | 'settings'; task: string; opened: string[] } // task: '' but on its own screen
+// from: 'saved' when a task's screen was opened from the saved list (the map), so it reads as saved; no key otherwise.
+export type Screen = { at: 'list' | 'task' | 'map' | 'decisions' | 'settings'; task: string; opened: string[]; from?: 'saved' } // task: '' but on its own screen
 
 declare module 'claude-code' {
   interface PluginState {
