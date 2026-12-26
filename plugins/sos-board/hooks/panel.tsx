@@ -86,10 +86,10 @@ async function putSaved($: EngineInterface) {
   savedReads += 1
   const mine = savedReads
   const text = await $.fs.read(`${await $.session.root()}/HANDOFF.md`).then(String, () => '')
-  if (mine !== savedReads) return
   const saved = parseSaved(text)
-  // An unchanged list keeps its value, so reading again draws nothing.
-  await update($, savedAtom, held => (JSON.stringify(held) === JSON.stringify(saved) ? held : saved))
+  // Checked inside the change, which update runs again when another write came between. An unchanged list keeps its
+  // value too, so reading again draws nothing.
+  await update($, savedAtom, held => (mine !== savedReads || JSON.stringify(held) === JSON.stringify(saved) ? held : saved))
 }
 
 // An app that clears by restarting the process may start the new one before the old one's SessionEnd hook has saved
