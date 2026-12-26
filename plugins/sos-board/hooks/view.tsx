@@ -8,10 +8,11 @@ import { EMPTY_BOARD } from './board'
 import { detail } from './detail'
 import { FIRST_GROUPS, LIST, PANE } from './first'
 import { changeLog } from './keep'
-import { notShown } from './handoff'
+import { notShown, pastOf } from './handoff'
 import type { Kit } from './kit'
 import { submitted } from './kit'
 import { list } from './list'
+import { taskMap } from './map'
 import { EMPTY_LOG, pressed, recordAnswer } from './log'
 import type { Reply } from './log'
 import { everyDecision, settings } from './settings'
@@ -76,10 +77,11 @@ export function registerView(on: On) {
     const isRunning = await read($, runningAtom)
     const screen = await read($, screenAtom)
     const options = await read($, optionsAtom)
-    // What ended sessions saved and this session does not list yet (hooks/handoff.ts).
-    const saved = notShown(await read($, savedAtom), board.tasks)
+    // What other sessions saved (hooks/handoff.ts), and of that what this session does not list yet.
+    const past = pastOf(await read($, savedAtom), await $.session.id())
+    const saved = notShown(past, board.tasks)
     const kit: Kit = {
-      e, board, screen, options, isRunning, saved,
+      e, board, screen, options, isRunning, past, saved,
       gauge: await read($, gaugeAtom),
       log: await read($, logAtom),
       groups: await read($, groupsAtom),
@@ -93,6 +95,7 @@ export function registerView(on: On) {
     }
     if (screen.at === 'task') return detail($, kit, screen.task)
     if (screen.at === 'decisions') return everyDecision($, kit)
+    if (screen.at === 'map') return taskMap($, kit)
     return screen.at === 'settings' && options !== null ? settings($, kit, options) : list($, kit)
   })
 }

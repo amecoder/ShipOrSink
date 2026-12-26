@@ -55,6 +55,10 @@ export function parseSaved(text: string): Saved[] {
   })
 }
 
+// Sessions that are not this one: a section saved under this session's id is this conversation's own. The older
+// single-list block has no id and counts as a past one.
+export const pastOf = (saved: Saved[], sessionId: string): Saved[] => saved.filter(s => s.id !== sessionId)
+
 // What is left to show: a task this session already lists, or a newer saved list already shows, is left out.
 export function notShown(saved: Saved[], tasks: Task[]): Saved[] {
   const shown = (seen: Task[], t: Task) => seen.some(s => sameTask(s.text, t.text))
