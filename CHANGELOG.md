@@ -7,6 +7,14 @@
 
 ## 다음 릴리스
 
+- **#117** `27a7ce7` 수정: Codex·agy 를 Claude Code 샌드박스 밖에서 돌리게 하기
+  - 실행 규칙 `references/external-review.md` 를 두고, sos 에서 Codex·agy 를 부르는 여섯 곳이 모두 가리킨다. Codex 자기 샌드박스(`-s read-only`)는 그대로 둔다
+  - 샌드박스 안에서는 리눅스가 `Read-only file system`, 맥이 `failed to initialize in-process app-server client: Operation not permitted` 로 멈춘다. 두 기기 모두 샌드박스 밖에서 정상으로 확인했다
+  - 토론 스크립트(`sos-debate.py`)가 샌드박스 탓 실패와 로그인 실패에 다시 돌릴 방법을 붙이고, Codex 프롬프트를 표준 입력으로 넘긴다
+- **#116** `f6cc271` 수정: 빠른 모드 Codex 리뷰가 긴 변경을 조용히 자르던 것
+  - `HEAD` 기준 전체 변경(스테이징·미스테이징·새 파일)을 임시 파일로 두고 Codex 가 직접 읽는다. 잘리면 프롬프트와 결과에 알린다
+  - bash·zsh·`set -e` 셸에서 돈다. 큰 새 파일과 일반 파일이 아닌 항목은 내용을 보내지 않고 건너뛴 것을 적는다
+
 ## 0.16.0 (2026-12-26)
 
 대화를 비운 직후에도 남은 일이 보인다. 새 대화의 첫 답이 오기 전까지, 직전 대화가 저장한 열린 일이 작업 현황 패널 첫 화면의 「직전 대화가 남긴 일」 묶음에 나온다. 첫 답이 오면 이 대화의 일만 남는다.
