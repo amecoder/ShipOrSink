@@ -1,15 +1,29 @@
 // The open tasks an ended session saved in the project's HANDOFF.md (a session-end hook writes the block between
 // the open-tasks markers, one list per session). Pure functions: the pane reads the file (panel.tsx) and draws them
 // apart from this session's own list, so they stay in sight after a clear of either kind (measured 2026-12-22).
-import type { Saved, Task } from '../types'
-import { parseTasks, sameTask } from './board'
+import type { Done, Saved, Task } from '../types'
+import { parseTasks, plain, sameTask } from './board'
 
 const START = '<!-- open-tasks:start -->'
 const END = '<!-- open-tasks:end -->'
 const SESSION = /^<!--\s*open-tasks:session\s+id=([^\s>]+)(?:\s+saved=(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}))?[^>]*-->$/
 const HEADING = /^#{1,6}\s/
+// 「끝난 일 (이 세션) N」, N optional, and the `- ` names indented under it (plugins/sos-board/HANDOFF-FORMAT.md).
+const DONE_HEAD = /^\s*끝난 일\s*\(이 세션\)(?:\s+(\d+))?\s*$/
+const DONE_NAME = /^\s+-\s+(.+)$/
 
-type Part = { label: string; lines: string[] }
+type Part = { label: string; id?: string; lines: string[] }
+
+// The section's lines without its done block, and what the block says; done is undefined without a block.
+function splitDone(lines: string[]): { rest: string[]; done?: Done } {
+  const at = lines.findIndex(l => DONE_HEAD.test(l))
+  if (at < 0) return { rest: lines }
+  const names = lines.slice(at + 1).findIndex(l => !DONE_NAME.test(l))
+  const end = names < 0 ? lines.length : at + 1 + names
+  const listed = lines.slice(at + 1, end).map(l => plain(l.match(DONE_NAME)?.[1] ?? ''))
+  const said = Number(lines[at]?.match(DONE_HEAD)?.[1] ?? 0)
+  return { rest: [...lines.slice(0, at), ...lines.slice(end)], done: { count: Math.max(said, listed.length), names: listed } }
+}
 
 const labelOf = (m: RegExpMatchArray) => {
   const [, id = '', , month, date, hour, minute] = m
@@ -25,14 +39,17 @@ export function parseSaved(text: string): Saved[] {
   if (from < 0 || to < 0) return []
   const parts = lines.slice(from + 1, to).reduce<Part[]>((out, line) => {
     const marker = line.trim().match(SESSION)
-    if (marker) return [...out, { label: labelOf(marker), lines: [] }]
+    if (marker) return [...out, { label: labelOf(marker), id: marker[1] ?? '', lines: [] }]
     if (HEADING.test(line)) return out
     const last = out[out.length - 1] ?? { label: '', lines: [] }
     return [...out.slice(0, -1), { ...last, lines: [...last.lines, line] }]
   }, [{ label: '', lines: [] }])
-  return parts
-    .map(p => ({ label: p.label, tasks: parseTasks(p.lines.join('\n')) ?? [] }))
-    .filter(p => p.tasks.length > 0)
+  return parts.flatMap((p): Saved[] => {
+    const { rest, done } = splitDone(p.lines)
+    const tasks = parseTasks(rest.join('\n')) ?? []
+    if (tasks.length === 0 && done === undefined) return []
+    return [{ label: p.label, ...(p.id === undefined ? {} : { id: p.id }), tasks, ...(done === undefined ? {} : { done }) }]
+  })
 }
 
 // What is left to show: a task this session already lists, or a newer saved list already shows, is left out.
