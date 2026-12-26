@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#118** `b3deb35` 기능: PR 본문 증거 영역 body·update·verify (화면 증거 T3)
+  - `sos_evidence.py body|update|verify` 와 `sos_evidence_pr.py`. 파일마다 표식과 해시를 두고, 첫 대조 때 올린 주소를 고정해 바꿔치기와 옛 커밋 주소를 막는다. `run --preview-dir` 로 as-is 와 같은 너비에서 찍는다. 아직 ship 이 부르지 않는다(T4)
 - **#117** `27a7ce7` 수정: Codex·agy 를 Claude Code 샌드박스 밖에서 돌리게 하기
   - 실행 규칙 `references/external-review.md` 를 두고, sos 에서 Codex·agy 를 부르는 여섯 곳이 모두 가리킨다. Codex 자기 샌드박스(`-s read-only`)는 그대로 둔다
   - 샌드박스 안에서는 리눅스가 `Read-only file system`, 맥이 `failed to initialize in-process app-server client: Operation not permitted` 로 멈춘다. 두 기기 모두 샌드박스 밖에서 정상으로 확인했다
