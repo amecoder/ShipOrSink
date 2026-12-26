@@ -1,6 +1,6 @@
 {
   "name": "sos-board",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "작업 현황 패널 mod — 답의 맥락 줄과 열린 작업 목록을 옆 패널에 모아 보이고(/fold), 정한 것을 저장소별로 기록하고, sos 설정을 패널에서 바꾼다",
   "types": "./types/index.d.ts",
   "userConfig": {
