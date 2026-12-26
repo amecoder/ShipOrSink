@@ -134,7 +134,7 @@ FAIL → 원인 분류:
 
 사람이 승인한 스펙을 리뷰 컨텍스트에 넣으면 리뷰 제안 채택률이 극적으로 상승한다(spec-grounded review, +90.9%).
 
-1. **codex-advisor**에 위임 (`codex review` 또는 `codex exec --profile review`, read-only — 또는 `/codex:adversarial-review` 커맨드):
+1. **codex-advisor**에 위임 (`codex review` 또는 `codex exec --profile review`, read-only — 또는 `/codex:adversarial-review` 커맨드). Codex 는 Claude Code 샌드박스 밖에서 돌린다 — [external-review.md](external-review.md):
    - 입력: **SPEC.md 전문**(AC + Invariants) + `git diff $BASE_BRANCH...HEAD`
    - 리뷰 관점: ① AC·Invariants 위반 여부 ② 스펙에 없는 과잉 구현(YAGNI 위반) ③ 정확성 버그
 2. **결과 처리** — [리뷰 결과 수신 규율](brainstorm-design.md#리뷰-결과-수신-규율-게이트-ⓐⓑsdd-리뷰quick-모드-co-review-공통) 준수:

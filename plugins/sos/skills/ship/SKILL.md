@@ -29,7 +29,7 @@ description: >-
    python3 "$SOS_ROOT/scripts/comment-check.py" origin/main   # 기준 브랜치에 맞춘다
    ```
    이 브랜치에서 새로 더한 줄 가운데 주석과 억제 표시만 본다. exit 1 이면 PR 을 만들지 않는다. `BLOCK` 줄은 두 가지다. `stopgap` 은 hack·workaround·임시 같은 임시방편 낱말이 든 주석이다. 지우거나 할 일을 바르게 적는다. `suppress` 는 대상 규칙이나 사유가 없는 억제 표시다(`# noqa`, `eslint-disable`, `@SuppressWarnings` 등). 출력에 나온 형식대로 대상 규칙과 사유를 적는다. 꼭 남겨야 하는 줄은 `docs/COMMENT-LEDGER.md` 표(`| file | line_text | reason | approved_by | approved_at |`, 칸 안의 `|` 는 `\|`)에 승인 칸을 비운 채 줄을 더하고 사람에게 승인을 받는다. 승인 칸은 사람이 채운다. exit 2 는 실행 오류다.
-6. **독립 리뷰**: 새 컨텍스트 서브에이전트에게 SPEC.md 와 `git diff <기준>...HEAD` 를 주고 "모든 AC 가 구현됐고 TC 의 경계·오류 경우에 테스트가 있는지"를 보게 한다. 스타일 지적은 건너뛰게 한다. `--review` 면 독립 모델(예: codex)의 적대 리뷰를 더한다 — [verify-compound.md](../../references/verify-compound.md#적대-게이트-ⓑ--spec-grounded-최종-코드-리뷰-공통-하드-게이트-pr-생성-직전).
+6. **독립 리뷰**: 새 컨텍스트 서브에이전트에게 SPEC.md 와 `git diff <기준>...HEAD` 를 주고 "모든 AC 가 구현됐고 TC 의 경계·오류 경우에 테스트가 있는지"를 보게 한다. 스타일 지적은 건너뛰게 한다. `--review` 면 독립 모델(예: codex)의 적대 리뷰를 더한다. codex 는 Claude Code 샌드박스 밖에서 돌린다([external-review.md](../../references/external-review.md)) — [verify-compound.md](../../references/verify-compound.md#적대-게이트-ⓑ--spec-grounded-최종-코드-리뷰-공통-하드-게이트-pr-생성-직전).
 7. **겹침 검사**: 푸시 직전에 기본 브랜치를 받아 오고, 이 브랜치가 갈라진 뒤 기본 브랜치에서도 같은 파일이 바뀌었는지 본다.
    ```bash
    git fetch origin
