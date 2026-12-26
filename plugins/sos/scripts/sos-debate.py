@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -48,6 +49,24 @@ def timeout() -> int:
 
 def result(ok: bool, text: str = "", error: str = "") -> dict[str, Any]:
     return {"ok": ok, "text": text.strip(), "error": error}
+
+
+# What a CLI prints when the Claude Code sandbox hides its config folder or login.
+SANDBOX_SIGNS = re.compile(
+    r"read-only file system|os error 30|operation not permitted|not logged in"
+    r"|401 unauthorized",
+    re.IGNORECASE,
+)
+SANDBOX_HINT = (
+    " — Claude Code 샌드박스 안에서 돈 것 같아. 샌드박스 밖에서 다시 돌려"
+    " (references/external-review.md)"
+)
+
+
+def failed(error: str, stderr: str) -> dict[str, Any]:
+    """A failed answer, named as a sandbox failure when stderr looks like one."""
+    hint = SANDBOX_HINT if SANDBOX_SIGNS.search(stderr) else ""
+    return result(False, error=f"{error}: {stderr[-300:]}{hint}")
 
 
 def run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -103,9 +122,7 @@ def ask_codex(prompt: str) -> dict[str, Any]:
             out.read_text(encoding="utf-8", errors="replace") if out.is_file() else ""
         )
     if proc.returncode != 0 or not text.strip():
-        return result(
-            False, error=f"codex exit {proc.returncode}: {proc.stderr[-300:]}"
-        )
+        return failed(f"codex exit {proc.returncode}", proc.stderr)
     return result(True, text)
 
 
@@ -122,9 +139,7 @@ def ask_agy(prompt: str) -> dict[str, Any]:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        return result(
-            False, error=f"agy exit {proc.returncode}: JSON 아님 {proc.stderr[-300:]}"
-        )
+        return failed(f"agy exit {proc.returncode}: JSON 아님", proc.stderr)
     text = str(data.get("response") or "")
     # A cut-off or refused turn is no answer (finished_reason set, or an empty response).
     if (
@@ -133,10 +148,10 @@ def ask_agy(prompt: str) -> dict[str, Any]:
         or data.get("finished_reason")
         or not text.strip()
     ):
-        return result(
-            False,
-            error=f"agy exit {proc.returncode} {data.get('status')} "
-            f"{data.get('finished_reason') or 'empty'}: {proc.stderr[-300:]}",
+        return failed(
+            f"agy exit {proc.returncode} {data.get('status')} "
+            f"{data.get('finished_reason') or 'empty'}",
+            proc.stderr,
         )
     return result(True, text)
 

@@ -471,7 +471,7 @@ DESIGN.md 를 쓴 직후, 승인된 AC 를 하나에 `check` 한 줄씩 `$FEATUR
 
 동종 모델 셀프리뷰는 같은 오류에 수렴한다(popularity trap) — 승인 전 문서를 **독립 모델이 공격**한다.
 
-1. **codex-advisor**에 위임 (`codex exec --profile deep-review`, read-only — 또는 `/codex:adversarial-review` 커맨드):
+1. **codex-advisor**에 위임 (`codex exec --profile deep-review`, read-only — 또는 `/codex:adversarial-review` 커맨드). Codex 는 Claude Code 샌드박스 밖에서 돌린다 — [external-review.md](external-review.md):
    - 입력: BRIEF.md, PLAN.md, SPEC.md, DESIGN.md 경로
    - 리뷰 지침 (프롬프트에 포함):
      - **pass/fail 판정 금지** — 지적마다 "재작성 명령 + 설계 근거 요구" 형식 (이진 게이트는 국소 패치만 유발)
