@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Ship evidence step, tasks T4 and T5: the ship and cycle skill text, the
+# stealth merge gate (sos_evidence.py gate, sos_stealth_merge.check_problems),
+# the doctor's gh version hint, the hand-off section, and the removed drawing.
+# Usage: test-ship-evidence-wiring.sh [TC-prefix]   e.g. TC-016 runs only the AC-16 cases.
+# A prefix that matches no case exits 1, so an empty run never reads as a pass.
+# The PR helpers (make_pr, ev_gh, ...) come from test-ship-evidence-pr.sh.
+# shellcheck source=SCRIPTDIR/test-ship-evidence-pr.sh
+. "$(dirname "$0")/test-ship-evidence-pr.sh"
+SHIP="$PLUGIN/skills/ship/SKILL.md"
+CYCLE="$PLUGIN/skills/cycle/SKILL.md"
+
+line_of() { grep -n -m1 -F -- "$2" "$1" | cut -d: -f1; }
+stealth_part() {  # stealth_part <n>: the text of item n. of the cycle 「스텔스」 section
+  awk -v n="$1" '/^## 스텔스/{on=1; next} on && /^## /{exit} on' "$CYCLE" \
+    | awk -v n="$1" '$0 ~ "^"n"\\. "{p=1; print; next} p && /^[0-9]+\. /{exit} p && /^- /{exit} p'
+}
+ship_step() {  # ship_step <n>: the text of step n. of the ship 「순서」 section
+  awk '/^## 순서/{on=1; next} on && /^## /{exit} on' "$SHIP" \
+    | awk -v n="$1" '$0 ~ "^"n"\\. "{p=1; print; next} p && /^[0-9]+\. /{exit} p'
+}
+ev_gate() {  # ev_gate: sos_evidence.py gate main --head HEAD --pr 7 in $R
+  ev_run gate main --head "$(git -C "$R" rev-parse HEAD)" --pr 7
+}
+write_result() {  # write_result <STATUS>: a hand-written evidence result for HEAD
+  python3 "$PLUGIN/scripts/sos_results.py" --cwd "$R" record evidence "$1" --base main --detail "손으로 씀" >/dev/null
+}
+check_problems_of() {  # the gate's check list for HEAD of $R (pr 7), one problem per line
+  (cd "$R" && env PATH="$FK/bin:$FK/tools" EV_FAKE="$FK" SOS_EVIDENCE_GH="$FK/bin/gh" SOS_EVIDENCE_NPX="$FK/bin/npx" \
+    python3 - "$PLUGIN/scripts" "$R" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from sos_results import git
+from sos_stealth_merge import check_problems
+root = Path(sys.argv[2])
+problems, _ = check_problems(root, git(root, "rev-parse", "HEAD"), git, 7)
+print("\n".join(problems))
+EOF
+  )
+}
+
+tc_014_1() {  # review < evidence < overlap
+  local review evidence overlap
+  review="$(line_of "$SHIP" '**독립 리뷰**')"; evidence="$(line_of "$SHIP" '**증거**')"; overlap="$(line_of "$SHIP" '**겹침 검사**')"
+  chk "steps exist" test -n "$review" -a -n "$evidence" -a -n "$overlap"
+  chk "review before evidence" test "${review:-0}" -lt "${evidence:-0}"
+  chk "evidence before overlap" test "${evidence:-0}" -lt "${overlap:-0}"
+}
+tc_014_2() {  # the overlap step reruns up to the evidence step
+  local step; step="$(ship_step 8)"
+  chk "overlap is step 8" grep -qF '**겹침 검사**' <<<"$step"
+  chk "reruns steps 1-7" grep -qF '1~7단계' <<<"$step"
+  chk "names the evidence step" grep -qF '증거' <<<"$step"
+}
+tc_014_3() {
+  chk "PR table has an evidence row" grep -qE '^ *\| 증거 \|' "$SHIP"
+  chk "end condition names the evidence result" bash -c 'awk "/^## 끝나는 조건/{on=1} on" "$1" | grep -qF "증거"' _ "$SHIP"
+}
+tc_014_4() {
+  local step; step="$(ship_step 7)"
+  local w
+  for w in sos_evidence.py " run " " body " " update " " verify " "sos:done"; do
+    chk "evidence step names [$w]" grep -qF -- "$w" <<<"$step"
+  done
+}
+tc_015_1() {
+  local two; two="$(stealth_part 2)"
+  chk "item 2 points at the evidence step" grep -qF '증거 단계' <<<"$two"
+  chk "old sentence gone" bash -c '! grep -qF "만들어 PR 본문에 붙인다" <<<"$1"' _ "$two"
+}
+tc_015_2() {
+  chk "item 5: SKIP goes to a draft without a retry" grep -qE 'SKIP.*(재시도 없이|재시도하지 않고)' <<<"$(stealth_part 5)"
+  chk "item 5 names 지원 안 함" grep -qF '지원 안 함' <<<"$(stealth_part 5)"
+  chk "item 6 checks the evidence" grep -qF '증거' <<<"$(stealth_part 6)"
+}
+tc_016_1() {
+  chk "GATE_CHECKS has evidence" python3 -c "import sys; sys.path.insert(0, '$PLUGIN/scripts'); from sos_stealth_merge import GATE_CHECKS; assert 'evidence' in GATE_CHECKS"
+  chk "CHECK_NAMES has evidence" python3 -c "import sys; sys.path.insert(0, '$PLUGIN/scripts'); from sos_results import CHECK_NAMES; assert 'evidence' in CHECK_NAMES"
+}
+tc_016_2() {  # no screen changed, no result made beforehand
+  two_pass; printf 'def api():\n    return 2\n' > "$R/src/api.py"; ev_commit
+  ev_gate
+  is "exit 0" 0 "$RC"
+  is "N/A written" "N/A" "$(rq 'r["status"]')"
+}
+tc_016_3() {  # PASS, files intact, PR body verified once
+  make_pr; ev_run verify main --pr 7
+  ev_gate
+  is "exit 0" 0 "$RC"
+}
+tc_016_4() {
+  two_pass; touch_tsx; ev_commit
+  ev_gate
+  is "exit 1" 1 "$RC"
+  chk "reason names evidence" out_has "evidence"
+}
+tc_016_5() {  # SKIP and FAIL block
+  two_pass; touch_tsx; ev_commit; echo "2.45.0" > "$FK/gh-version"; ev_run run main
+  ev_gate
+  is "SKIP: exit 1" 1 "$RC"
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}failed"; touch_tsx; ev_commit; ev_run run main
+  ev_gate
+  is "FAIL: exit 1" 1 "$RC"
+}
+tc_016_6() {  # a screen changed, an N/A written by hand
+  two_pass; touch_tsx; ev_commit; write_result "N/A"
+  ev_gate
+  is "exit 1" 1 "$RC"
+}
+tc_016_7() {  # a recorded file gone, or changed
+  make_pr; ev_run verify main --pr 7
+  local f; f="$(dirname "$(ev_result_path)")/$(rq 'r["acs"][0]["files"][0]["path"]')"
+  printf 'x' >> "$f"
+  ev_gate
+  is "changed file: exit 1" 1 "$RC"
+  rm -f "$f"
+  ev_gate
+  is "missing file: exit 1" 1 "$RC"
+}
+tc_016_8() {  # PASS, but the PR body has no region
+  pass_run; printf '요약만 있다.\n' > "$(pr_body)"
+  ev_gate
+  is "exit 1" 1 "$RC"
+}
+tc_016_9() {  # the stealth gate in a repository without screens: no evidence problem
+  two_pass; printf 'def api():\n    return 2\n' > "$R/src/api.py"; ev_commit
+  git -C "$R" update-ref refs/remotes/origin/main "$BASE"
+  chk "no evidence problem" bash -c '! grep -qi "evidence" <<<"$1"' _ "$(check_problems_of)"
+}
+
+main_wiring() {
+  local pat fn n=0
+  pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_01[4-9]|r_t4_|r_t5_)' | sort); do
+    case "$fn" in "$pat"*) ;; *) continue ;; esac
+    n=$((n + 1))
+    CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
+    echo "$CUR"
+    "$fn"
+  done
+  [ "$n" -gt 0 ] || { echo "  FAIL no case matches '${1:-}'"; echo "PASS=$PASS FAIL=1"; exit 1; }
+  summary
+}
+main_wiring "$@"
