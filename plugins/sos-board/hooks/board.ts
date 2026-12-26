@@ -4,7 +4,7 @@ import type { Board, Context, Step, Task } from '../types'
 import { fieldsOf, groupItems, plain } from './keys'
 import { fenced, splitOpenTasks } from './text'
 
-export const EMPTY_BOARD: Board = { context: null, earlier: [], steps: [], finished: [], tasks: [], dropped: [], asks: [] }
+export const EMPTY_BOARD: Board = { context: null, earlier: [], steps: [], finished: [], tasks: [], dropped: [], asks: [], answered: false }
 const EARLIER_KEPT = 3
 const LIST_KEPT = 30
 
@@ -97,6 +97,7 @@ export function afterReply(board: Board, reply: string): Board {
   const left = tasks === null ? [] : board.tasks.map(t => t.text).filter(name => !inList(name))
   return {
     ...board,
+    answered: hasAnswered(board) || reply.trim() !== '',
     context: context ?? board.context,
     earlier: moved ? [was, ...board.earlier.filter(n => n !== was && n !== context.task)].slice(0, EARLIER_KEPT) : board.earlier,
     tasks: tasks ?? board.tasks,
@@ -140,6 +141,10 @@ export const afterNormalEnd = (board: Board): Board =>
 
 export const afterClear = (board: Board): Board =>
   ({ ...EMPTY_BOARD, context: board.context, earlier: board.earlier, tasks: board.tasks })
+
+// A /clear carries the context over, so what the board holds does not say whether this conversation had a reply; it
+// does only for a board kept before the field.
+export const hasAnswered = (board: Board): boolean => board.answered ?? (board.context !== null || board.tasks.length > 0)
 
 export const isMine = (task: Task) => [...MINE, ...personWords].includes(task.state)
 

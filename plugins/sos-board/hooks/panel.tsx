@@ -2,11 +2,11 @@
 // Keeping a board per session in the store follows kaameo-lab/sidecar, the rows follow sirkitree/pinboard
 // (both MIT, THIRD_PARTY_NOTICES.md). Their model calls and prompt sections are left out.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, PromptOrigin } from 'claude-code'
+import type { EngineInterface, On, PromptOrigin, Timer } from 'claude-code'
 import type { Board, Gauge, Groups, Saved } from '../types'
 import { FIRST_GROUPS, PANE } from './first'
 import type { PlanCall } from './board'
-import { EMPTY_BOARD, afterClear, afterNormalEnd, afterReply, applyPlan, parseContext, parseTasks } from './board'
+import { EMPTY_BOARD, afterClear, afterNormalEnd, afterReply, applyPlan, hasAnswered, parseContext, parseTasks } from './board'
 import { answer, parseAsks, recordAnswer, recordReply } from './log'
 import { changeLog, putLog } from './keep'
 import { parseSaved } from './handoff'
@@ -27,6 +27,7 @@ const savedAtom = atom({ plugin: 'sos-board', key: 'saved' } as const, [] as Sav
 
 // Whether the pane is on screen after the call: false where no surface can place it, so the caller falls back.
 export async function showBoard($: EngineInterface): Promise<boolean> {
+  await quietly($, 'saved tasks not read', () => putSaved($))
   try {
     const opened = await $.ui.open({ id: PANE, title: TITLE })
     if (!opened.isPlaced) await $.ui.close({ id: PANE })
@@ -78,9 +79,40 @@ async function putKept($: EngineInterface) {
 
 // The open tasks ended sessions saved in the project's HANDOFF.md; none where the file is missing or unreadable.
 // Read as a session starts or loads and as each turn starts, so a clear of either kind finds what the ending session saved.
+// Reads overlap: one that began before another was asked for is let go, so an older list never lands on a newer one.
+let savedReads = 0
+
 async function putSaved($: EngineInterface) {
+  savedReads += 1
+  const mine = savedReads
   const text = await $.fs.read(`${await $.session.root()}/HANDOFF.md`).then(String, () => '')
-  await update($, savedAtom, () => parseSaved(text))
+  const saved = parseSaved(text)
+  // Checked inside the change, which update runs again when another write came between. An unchanged list keeps its
+  // value too, so reading again draws nothing.
+  await update($, savedAtom, held => (mine !== savedReads || JSON.stringify(held) === JSON.stringify(saved) ? held : saved))
+}
+
+// An app that clears by restarting the process may start the new one before the old one's SessionEnd hook has saved
+// (no order is promised across processes), so until the first reply the file is read again for a while. The save
+// hook's own time limit is 10 seconds.
+const REREAD_MS = 2000
+const REREADS = 15
+let rereading: Timer | null = null
+
+async function rereadSaved($: EngineInterface) {
+  rereading?.cancel()
+  rereading = null
+  if (hasAnswered(await read($, boardAtom))) return
+  let left = REREADS
+  const timer = $.clock.every(REREAD_MS, () => {
+    left -= 1
+    if (left <= 0) timer.cancel() // before anything that can fail, so the count always ends it
+    void quietly($, 'saved tasks not read again', async () => {
+      if (hasAnswered(await read($, boardAtom))) timer.cancel()
+      else await putSaved($)
+    })
+  })
+  rereading = timer
 }
 
 // Words the person wrote, not a notice, a schedule or another session.
@@ -105,6 +137,7 @@ export async function startBoard($: EngineInterface): Promise<void> {
   })
   await quietly($, 'log not restored', () => putKept($))
   await quietly($, 'saved tasks not read', () => putSaved($))
+  await quietly($, 'saved tasks not read again', () => rereadSaved($))
 }
 
 // What /clear leaves on the board. The engine empties a plugin's values as it binds the new conversation, after
@@ -143,6 +176,7 @@ export function registerBoard(on: On) {
       })
       await quietly($, 'log not restored', () => putKept($))
       await quietly($, 'saved tasks not read', () => putSaved($))
+      await quietly($, 'saved tasks not read again', () => rereadSaved($))
     }
     return loaded
   })

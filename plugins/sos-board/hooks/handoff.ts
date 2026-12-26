@@ -59,6 +59,9 @@ export function parseSaved(text: string): Saved[] {
 // single-list block has no id and counts as a past one.
 export const pastOf = (saved: Saved[], sessionId: string): Saved[] => saved.filter(s => s.id !== sessionId)
 
+// The conversation that ended last: the hook writes a new section above the others.
+export const lastOf = (past: Saved[], tasks: Task[]): Saved | null => notShown(past.slice(0, 1), tasks)[0] ?? null
+
 // What is left to show: a task this session already lists, or a newer saved list already shows, is left out.
 export function notShown(saved: Saved[], tasks: Task[]): Saved[] {
   const shown = (seen: Task[], t: Task) => seen.some(s => sameTask(s.text, t.text))

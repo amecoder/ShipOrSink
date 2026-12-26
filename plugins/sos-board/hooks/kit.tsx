@@ -32,6 +32,7 @@ export type Kit = {
   past: Saved[] // what other sessions saved: the map link's count
   saved: Saved[] // what ended sessions saved and this session does not list yet
   savedTasks: Task[]
+  last: Saved | null // what the last conversation left, until this one has a reply (SPEC AC-14)
   show: (at: Screen['at'], task?: string, from?: 'saved') => Promise<void>
   flip: (id: string) => Promise<void>
   fold: (group: Group) => Promise<void>

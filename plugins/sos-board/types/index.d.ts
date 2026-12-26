@@ -19,6 +19,7 @@ export type Board = {
   tasks: Task[]
   dropped: string[] // tasks that left the list: done or closed, the reply does not say which
   asks: Ask[] // what the last reply left for the person to decide
+  answered?: boolean // whether a reply ended in this conversation; missing in a board kept before the field (hasAnswered)
 }
 // The open tasks saved in the project's HANDOFF.md, one list per ended session (hooks/handoff.ts).
 // What a session's 「끝난 일 (이 세션) N」 block says: how many it finished, and the names it lists.
@@ -39,7 +40,7 @@ export type Entry = { name: string; startedAt: number; past: { at: number; now: 
 export type Log = { entries: Entry[]; origins: { text: string; from: string }[] } // entries: the latest first
 
 // What the person opened in the pane. `groups` outlives the conversation; the rest starts over with it.
-export type Group = 'now' | 'mine' | 'later' | 'saved' | 'done'
+export type Group = 'now' | 'mine' | 'later' | 'last' | 'saved' | 'done'
 export type Groups = Record<Group, boolean>
 // from: 'saved' when a task's screen was opened from the saved list (the map), so it reads as saved; no key otherwise.
 export type Screen = { at: 'list' | 'task' | 'map' | 'decisions' | 'settings'; task: string; opened: string[]; from?: 'saved' } // task: '' but on its own screen

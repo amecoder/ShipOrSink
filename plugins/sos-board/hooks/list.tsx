@@ -1,5 +1,6 @@
 // The work board's first screen: this conversation alone, from what waits for an answer down to the link to the
-// task map, where what other conversations saved is (map.tsx; SPEC AC-13 to AC-16).
+// task map, where what other conversations saved is (map.tsx; SPEC AC-13 to AC-16). Until this conversation has a
+// reply, what the last one left is here too, so a clear does not look like lost tasks (AC-14).
 import type { EngineInterface } from 'claude-code'
 import type { Task } from '../types'
 import { gaugeLevel, isMine } from './board'
@@ -14,7 +15,7 @@ const DONE_SHOWN = 8
 const STEP = 5
 
 export function list($: EngineInterface, k: Kit) {
-  const { e, board, gauge, screen, options, isTerminal, isAsked, past } = k
+  const { e, board, gauge, screen, options, isTerminal, isAsked, past, last } = k
   const { Box, Text, Button, explained, small, markOn, dot, row, group, keyedRow } = pieces($, k)
   const { context, steps } = board
   const ended = steps.filter(s => s.status === 'completed').map(s => s.content)
@@ -124,6 +125,12 @@ export function list($: EngineInterface, k: Kit) {
           )}
         </Box>
       ), 'mine')}
+      {last === null ? null : group('last', '직전 대화가 남긴 일', last.tasks.length, () => (
+        <Box flexDirection="column" gap="sm">
+          {last.label === '' ? null : small(last.label)}
+          {last.tasks.map((t, i) => keyedRow('saved', t, i))}
+        </Box>
+      ))}
       {isEmpty ? small('작업 답이 오면 여기에 지금 하는 일을 보여 줄게') : group('now', '지금', null, nowRows, 'now')}
       {later.length === 0 ? null : group('later', '예정', later.length, () => (
         <Box flexDirection="column" gap="sm">{later.map((t, i) => taskRow(t, mine.length + i))}</Box>

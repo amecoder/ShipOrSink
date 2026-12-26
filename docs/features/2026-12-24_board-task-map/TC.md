@@ -92,9 +92,18 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | TC-013-3 | AC-13 | B | `예정` 일만 있는 답 | `이 대화에서 내가 할 일` 글이 없다 | `H/first.test.tsx::TC-013-3 with nothing of mine there is no such group` | todo |
 | TC-013-4 | AC-13 | N | TC-013-1 과 같은 답, `person_words: '팀장'` 과 `(팀장)` 일 하나 | `내 차례` 글이 없다. 개수는 3 | `H/first.test.tsx::TC-013-4 the old title is gone and person_words count as mine` | todo |
 | TC-014-1 | AC-14 | N | `HANDOFF.md` 에 세션 둘, 이 대화의 답 하나 | 첫 화면 글에 `저장된 열린 작업`, `sos mod 작업 이어 가기`, `세션 aaaa1111` 이 없다 | `H/first.test.tsx::TC-014-1 the first screen holds this conversation's tasks alone` | todo |
-| TC-014-2 | AC-14 | N | 같은 `HANDOFF.md`, 답이 오기 전 | 위 세 글자가 없고 `작업 답이 오면` 이 있다 | `H/first.test.tsx::TC-014-2 a fresh conversation shows no saved task on the first screen` | todo |
+| TC-014-2 | AC-14 | N | 같은 `HANDOFF.md`, 답이 오기 전 | `직전 대화가 남긴 일  2`, `세션 aaaa1111` 과 그 일 둘, `작업 답이 오면` 이 있다. 둘째 세션의 일과 `저장된 열린 작업` 은 없다 | `H/first.test.tsx::TC-014-2 before the first reply the first screen shows what the last conversation left` | todo |
+| TC-014-3 | AC-14 | B | 같은 `HANDOFF.md`, 맥락 줄도 목록도 없는 짧은 답 | `직전 대화가 남긴 일` 이 없다 | `H/first.test.tsx::TC-014-3 a reply with no list ends it too` | todo |
+| TC-014-4 | AC-14 | B | `HANDOFF.md` 없음 / 이 대화의 절(`s1`)만 있음, 답이 오기 전 | `직전 대화가 남긴 일` 이 없고 `작업 답이 오면` 이 있다 | `H/first.test.tsx::TC-014-4 with no past section the screen is as before` | todo |
+| TC-014-5 | AC-14 | B | 답이 있는 대화를 `/clear`. 저장된 절에 넘겨받은 일과 다른 일 하나 | 넘겨받은 일은 한 번만, 묶음에는 다른 일 하나만. 모두 겹치면 묶음이 없다 | `H/first.test.tsx::TC-014-5 a task the clear carried over is drawn once` | todo |
+| TC-014-6 | AC-14 | R | 시작할 때 옛 절만 있고 1초 뒤 새 절이 저장된다 | 2초가 지나면 새 절의 일이 나온다 | `H/first.test.tsx::TC-014-6 a list saved after the start still comes up` | todo |
+| TC-014-7 | AC-14 | B | 답 없이 60초 / 첫 답 뒤 60초 | 다시 읽기가 15번에서 멈춘다 / 첫 답 뒤에는 읽지 않는다 | `H/first.test.tsx::TC-014-7 the reading again stops` | todo |
+| TC-014-8 | AC-14 | N | 시작한 뒤 절이 저장되고 시간이 가기 전에 `/fold` | 저장된 일이 나온다. 누르면 상세 화면에 `HANDOFF 에 저장됨` | `H/first.test.tsx::TC-014-8 /fold reads the list again and a task opens as saved` | todo |
+| TC-014-9 | AC-14 | R | `answered` 가 없는 옛 보드가 저장소에 있는 대화를 다시 열고, 글이 나오기 전에 턴을 멈춘다 | `직전 대화가 남긴 일` 이 없다 | `H/first.test.tsx::TC-014-9 a board kept before this field counts as answered` | todo |
+| TC-014-10 | AC-14 | E | 옛 목록을 읽는 데 3초가 걸리고, 그사이 새 목록을 읽는다 | 늦게 끝난 읽기가 새 목록을 덮지 않는다 | `H/first.test.tsx::TC-014-10 a slow read never puts an older list back` | todo |
 | TC-015-1 | AC-15 | N | 되짚기 꺼짐 설정, 정할 것 묶음이 있는 답, `사용자`·`예정` 일, 완료된 단계 하나, `HANDOFF.md` 세션 하나 | 글의 자리 순서: `컨텍스트` < `되짚기 꺼짐` < `정해 줘` < `이 대화에서 내가 할 일` < `지금` < `예정` < `완료` < `결정 모아 보기` < `설정` < `작업 지도 · 지난 대화 1개` | `H/first.test.tsx::TC-015-1 the first screen runs from what waits for an answer down to the map link` | todo |
 | TC-015-2 | AC-15 | B | 답이 오기 전의 빈 패널 | `작업 답이 오면 여기에 지금 하는 일을 보여 줄게` 가 `결정 모아 보기` 보다 앞에 있다 | `H/first.test.tsx::TC-015-2 the empty note stands where 지금 would` | todo |
+| TC-015-3 | AC-15 | N | `사용자` 일이 있는 답 뒤 `/clear`, 저장된 절에 다른 일 | `이 대화에서 내가 할 일` < `직전 대화가 남긴 일` < `지금` | `H/first.test.tsx::TC-015-3 what the last conversation left stands above 지금` | todo |
 | TC-016-1 | AC-16 | N | `HANDOFF.md` 에 세션 둘 | 화면의 마지막 `Button` 의 key 가 `open:map`, 글이 `작업 지도 · 지난 대화 2개`, 줄에 `›` | `H/first.test.tsx::TC-016-1 the last row links to the map with the count of past conversations` | todo |
 | TC-016-2 | AC-16 | B | `HANDOFF.md` 없음 / 읽기 오류 | `작업 지도 · 지난 대화 0개` | `H/first.test.tsx::TC-016-2 without a handoff file the link counts none` | todo |
 | TC-016-3 | AC-16 | B | 세션 둘 가운데 하나의 id 가 이 대화의 id(`s1`) / 옛 한 덩어리 절 하나 | `지난 대화 1개` / `지난 대화 1개` | `H/first.test.tsx::TC-016-3 this conversation's own section is not a past one, an older block is one` | todo |
@@ -211,6 +220,12 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | `H/handoff.test.tsx` | once a reply lists a saved task, the pane shows it with this session only | 첫 화면에 그 일이 한 번, 다른 저장된 일이 있다 | 첫 화면에 그 일이 한 번이고 다른 저장된 일은 없다. `open:map` 을 누른 화면의 글에 그 일은 없고 다른 저장된 일은 있다 | AC-14, AC-17 | TC-017-1 |
 | `H/handoff.test.tsx` | the saved list is read again as a turn starts, so a /clear shows what the ending session saved | 첫 화면에 새로 저장된 일 | `open:map` 을 누른 화면에 새로 저장된 일 | AC-17 | TC-017-5 |
 | `H/handoff.test.tsx` | the saved group folds, and a saved task opens on its own screen as saved | 첫 화면에서 `group:saved`, `saved:0:…` 를 누른다 | `open:map` 을 먼저 누르고 같은 것을 누른다. 단언은 그대로 | AC-17 | TC-017-2, TC-017-3 |
+
+### 2026-12-26 에 뒤집은 테스트 (D-28, 사용자 승인)
+
+| 파일 | 테스트 이름 | 전 단언 | 고쳐 쓴 단언 | 이유 |
+|---|---|---|---|---|
+| `H/first.test.tsx` | TC-014-2 a fresh conversation shows no saved task on the first screen | 첫 답 전 첫 화면에 지난 대화의 일이 없다 | 첫 답 전 첫 화면에 직전 대화의 일이 있고, 더 오래된 대화의 일은 없다. 이름도 바꿨다 | AC-14 를 뒤집은 사용자 결정 |
 
 ## 승인
 
