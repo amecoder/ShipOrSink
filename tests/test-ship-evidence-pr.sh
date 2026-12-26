@@ -442,6 +442,15 @@ r_t3c_3_url_in_e2e_title() {  # a title that holds a URL is not a stray referenc
   is "verify exit 0" 0 "$RC"
 }
 
+r_t3c_4_comment_marker_in_title() {  # [제안]: a title holding <!-- must not hide the files
+  ev_init "AC-01 에디터에서 <!-- 를 입력한다${TAB}passed"; touch_tsx; ev_commit
+  ev_run run main; summary_file
+  ev_run body main --summary-file "$FK/summary.md"; body_args
+  ev_gh pr create --title t --body-file "$BF" "${ATTACH[@]}"
+  ev_run verify main --pr 7
+  is "verify exit 0" 0 "$RC"
+}
+
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"

@@ -59,6 +59,9 @@ TITLE_NOISE_RE = re.compile(r"AC-[0-9]+|@\w+")
 def clean_title(title: str) -> str:
     """The E2E title without its AC IDs, @tags and URLs (a URL in the region is a file's)."""
     text = URL_ANY_RE.sub("(주소)", TITLE_NOISE_RE.sub(" ", title))
+    # comment markers in a title would hide the lines under it from the parser;
+    # a zero-width space keeps them as text
+    text = text.replace("<!--", "<!-\u200b-").replace("-->", "-\u200b->")
     return " ".join(text.split()).strip(" —-:·")
 
 
