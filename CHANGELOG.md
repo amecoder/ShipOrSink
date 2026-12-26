@@ -20,6 +20,7 @@ claude plugin update sos-board@shiporsink
 claude plugin update sos-marks@shiporsink
 ```
 
+- **#115** `5392380` 빌드: sos 0.16.0, 두 mod 0.14.0
 - **#114** `205d1e7` 기능: 첫 답 전 첫 화면에 직전 대화의 일 보이기
   - 대화를 비운 뒤 첫 답이 오기 전까지, 직전 대화가 `HANDOFF.md` 에 저장한 열린 일이 작업 현황 패널 첫 화면의 「직전 대화가 남긴 일」 묶음에 나온다. 첫 답이 오면 지금처럼 이 대화의 일만 남는다
   - 저장이 늦으면 바로 안 보일 수 있다. 첫 답 전 30초 동안 2초마다 다시 읽고, `/fold` 로 열 때도 읽는다
