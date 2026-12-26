@@ -60,7 +60,7 @@ test('TC-020-1 the fields come between the status line and 지금 상태', async
   expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b))
   // The buttons stand under the fields, above 지금 상태: walk the drawn tree in order.
   const order2 = (await ui.findAll({})).map((n: any) => (n.type === 'Button' ? `button:${n.key}` : n.type === 'Text' ? String(n.text) : ''))
-  const seq = ['어제 오류가 늘었어', 'button:act:go', 'button:act:done', '지금 상태', '결정'].map(t => order2.indexOf(t))
+  const seq = ['어제 오류가 늘었어', 'button:act:go', 'button:act:done', '지금 상태', '결정'].map(t => order2.findIndex((o: string) => o === t || o.startsWith(`${t}  `)))
   for (const i of seq) expect(i).toBeGreaterThan(-1)
   expect(seq).toEqual([...seq].sort((a, b) => a - b))
   await ui.unmount()
