@@ -99,7 +99,8 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | TC-014-6 | AC-14 | R | 시작할 때 옛 절만 있고 1초 뒤 새 절이 저장된다 | 2초가 지나면 새 절의 일이 나온다 | `H/first.test.tsx::TC-014-6 a list saved after the start still comes up` | todo |
 | TC-014-7 | AC-14 | B | 답 없이 60초 / 첫 답 뒤 60초 | 다시 읽기가 15번에서 멈춘다 / 첫 답 뒤에는 읽지 않는다 | `H/first.test.tsx::TC-014-7 the reading again stops` | todo |
 | TC-014-8 | AC-14 | N | 시작한 뒤 절이 저장되고 시간이 가기 전에 `/fold` | 저장된 일이 나온다. 누르면 상세 화면에 `HANDOFF 에 저장됨` | `H/first.test.tsx::TC-014-8 /fold reads the list again and a task opens as saved` | todo |
-| TC-014-9 | AC-14 | R | `answered` 가 없는 옛 보드가 저장소에 있는 대화를 다시 연다 | `직전 대화가 남긴 일` 이 없다 | `H/first.test.tsx::TC-014-9 a board kept before this field counts as answered` | todo |
+| TC-014-9 | AC-14 | R | `answered` 가 없는 옛 보드가 저장소에 있는 대화를 다시 열고, 글이 나오기 전에 턴을 멈춘다 | `직전 대화가 남긴 일` 이 없다 | `H/first.test.tsx::TC-014-9 a board kept before this field counts as answered` | todo |
+| TC-014-10 | AC-14 | E | 옛 목록을 읽는 데 3초가 걸리고, 그사이 새 목록을 읽는다 | 늦게 끝난 읽기가 새 목록을 덮지 않는다 | `H/first.test.tsx::TC-014-10 a slow read never puts an older list back` | todo |
 | TC-015-1 | AC-15 | N | 되짚기 꺼짐 설정, 정할 것 묶음이 있는 답, `사용자`·`예정` 일, 완료된 단계 하나, `HANDOFF.md` 세션 하나 | 글의 자리 순서: `컨텍스트` < `되짚기 꺼짐` < `정해 줘` < `이 대화에서 내가 할 일` < `지금` < `예정` < `완료` < `결정 모아 보기` < `설정` < `작업 지도 · 지난 대화 1개` | `H/first.test.tsx::TC-015-1 the first screen runs from what waits for an answer down to the map link` | todo |
 | TC-015-2 | AC-15 | B | 답이 오기 전의 빈 패널 | `작업 답이 오면 여기에 지금 하는 일을 보여 줄게` 가 `결정 모아 보기` 보다 앞에 있다 | `H/first.test.tsx::TC-015-2 the empty note stands where 지금 would` | todo |
 | TC-015-3 | AC-15 | N | `사용자` 일이 있는 답 뒤 `/clear`, 저장된 절에 다른 일 | `이 대화에서 내가 할 일` < `직전 대화가 남긴 일` < `지금` | `H/first.test.tsx::TC-015-3 what the last conversation left stands above 지금` | todo |

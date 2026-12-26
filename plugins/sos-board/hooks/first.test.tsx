@@ -1,7 +1,7 @@
 // What the first screen shows before anything is pressed: the three state marks and the "정해 줘" card.
 // They hold the behaviour #98 shipped, so splitting view.tsx (T0) cannot change it unseen.
 import { expect, test } from 'claude-code/testing'
-import { EMPTY_BOARD, afterReply } from './board'
+import { EMPTY_BOARD, afterReply, hasAnswered } from './board'
 import { ABOUT } from './explain'
 import { ASK, BLOCK, LINE, PANE, finish, reply, sosSettings, start, texts, world } from './world'
 
@@ -223,13 +223,14 @@ test('TC-014-5 a task the clear carried over is drawn once', async ($: any, on: 
   await finish($, reply([PULL]))
   await clear($)
   for (const [items, isShown] of [[[PULL, MOD], true], [[PULL], false]] as const) {
-    opts.handoff = handoffOf(sessionOf(AAAA, [...items]))
+    opts.handoff = handoffOf(sessionOf(AAAA, [...items]), sessionOf(BBBB, [OLD]))
     await start($)
     const ui = await $.ui.mount(PANE)
     const all = await texts(ui)
     expect(all.split('리눅스에서 git pull 뒤 import 하기').length - 1).toBe(1)
     expect(all.includes(`${LAST}  1`)).toBe(isShown)
     expect(all.includes('sos mod 작업 이어 가기')).toBe(isShown)
+    expect(all).not.toContain('옛 목록의 일 그대로 두기')
     await ui.unmount()
   }
 })
@@ -255,8 +256,12 @@ test('TC-014-7 the reading again stops', async ($: any, on: any) => {
   const first = opts.reads
   await opts.clock.advance(60_000)
   expect(opts.reads - first).toBe(15)
+  // A second start while the first still reads again takes its place: one read per period, not two.
   await start($)
+  await start($)
+  const twice = opts.reads
   await opts.clock.advance(2000)
+  expect(opts.reads - twice).toBe(1)
   await finish($, reply([ASK]))
   const answered = opts.reads
   await opts.clock.advance(60_000)
@@ -280,12 +285,31 @@ test('TC-014-8 /fold reads the list again and a task opens as saved', async ($: 
 
 test('TC-014-9 a board kept before this field counts as answered', async ($: any, on: any) => {
   const { answered: _, ...old } = afterReply(EMPTY_BOARD, reply([ASK])) as any
+  expect([old, { ...old, tasks: [] }, { ...old, context: null }, { ...old, context: null, tasks: [] }].map(hasAnswered)).toEqual([true, true, true, false])
   world(on, { handoff: TWO, store: { 'board:s1': { shape: 'board-2', board: old } } })
   await start($)
+  await finish($, '', { reason: 'aborted', isAborted: true }) // a turn stopped before any words takes nothing back
   const ui = await $.ui.mount(PANE)
   const all = await texts(ui)
   expect(all).toContain('패널을 만들지 정하기')
   expect(all).not.toContain(LAST)
+  await ui.unmount()
+})
+
+test('TC-014-10 a slow read never puts an older list back', async ($: any, on: any) => {
+  const opts: any = { handoff: handoffOf(sessionOf(BBBB, [OLD])) }
+  world(on, opts)
+  await start($)
+  opts.hold = 3000
+  await opts.clock.advance(2000) // this read holds the old list until 5s
+  opts.hold = undefined
+  opts.handoff = TWO
+  await opts.clock.advance(2000)
+  await opts.clock.advance(1500)
+  const ui = await $.ui.mount(PANE)
+  const all = await texts(ui)
+  expect(all).toContain('sos mod 작업 이어 가기')
+  expect(all).not.toContain('옛 목록의 일 그대로 두기')
   await ui.unmount()
 })
 

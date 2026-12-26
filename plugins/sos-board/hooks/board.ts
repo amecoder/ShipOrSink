@@ -97,7 +97,7 @@ export function afterReply(board: Board, reply: string): Board {
   const left = tasks === null ? [] : board.tasks.map(t => t.text).filter(name => !inList(name))
   return {
     ...board,
-    answered: board.answered === true || reply.trim() !== '',
+    answered: hasAnswered(board) || reply.trim() !== '',
     context: context ?? board.context,
     earlier: moved ? [was, ...board.earlier.filter(n => n !== was && n !== context.task)].slice(0, EARLIER_KEPT) : board.earlier,
     tasks: tasks ?? board.tasks,

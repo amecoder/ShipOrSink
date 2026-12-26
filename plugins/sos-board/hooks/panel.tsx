@@ -79,8 +79,14 @@ async function putKept($: EngineInterface) {
 
 // The open tasks ended sessions saved in the project's HANDOFF.md; none where the file is missing or unreadable.
 // Read as a session starts or loads and as each turn starts, so a clear of either kind finds what the ending session saved.
+// Reads overlap: one that began before another was asked for is let go, so an older list never lands on a newer one.
+let savedReads = 0
+
 async function putSaved($: EngineInterface) {
+  savedReads += 1
+  const mine = savedReads
   const text = await $.fs.read(`${await $.session.root()}/HANDOFF.md`).then(String, () => '')
+  if (mine !== savedReads) return
   const saved = parseSaved(text)
   // An unchanged list keeps its value, so reading again draws nothing.
   await update($, savedAtom, held => (JSON.stringify(held) === JSON.stringify(saved) ? held : saved))
@@ -99,11 +105,11 @@ async function rereadSaved($: EngineInterface) {
   if (hasAnswered(await read($, boardAtom))) return
   let left = REREADS
   const timer = $.clock.every(REREAD_MS, () => {
+    left -= 1
+    if (left <= 0) timer.cancel() // before anything that can fail, so the count always ends it
     void quietly($, 'saved tasks not read again', async () => {
-      left -= 1
-      const isOver = hasAnswered(await read($, boardAtom))
-      if (isOver || left <= 0) timer.cancel()
-      if (!isOver) await putSaved($)
+      if (hasAnswered(await read($, boardAtom))) timer.cancel()
+      else await putSaved($)
     })
   })
   rereading = timer

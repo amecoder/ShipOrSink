@@ -257,7 +257,7 @@ bash tests/test-board-task-map.sh AC-04    # one AC: exit 0 only when that AC's 
   | AC-02 | 5 | AC-11 | 8 | AC-19 | 6 | AC-26 | 6 |
   | AC-04 | 2 | AC-12 | 1 | AC-20 | 3 | AC-27 | 8 |
   | AC-05 | 8 | AC-13 | 4 | AC-21 | 6 | AC-28 | 7 |
-  | AC-06 | 5 | AC-14 | 9 | AC-22 | 3 | AC-29 | 6 |
+  | AC-06 | 5 | AC-14 | 10 | AC-22 | 3 | AC-29 | 6 |
   | AC-07 | 3 | AC-15 | 3 | AC-23 | 2 | AC-30 | 4 |
   | AC-08 | 1 | AC-16 | 5 | AC-24 | 3 | | |
   | | | AC-17 | 5 | | | | |
@@ -275,7 +275,7 @@ bash tests/test-board-task-map.sh AC-04    # one AC: exit 0 only when that AC's 
 | Unit | `hooks/handoff.test.tsx` (더하기) | 12 | AC-06(일부), AC-10, AC-11, AC-12(일부) |
 | Unit | `hooks/graph.test.ts` | 32 | AC-25~AC-30 의 순수 함수 |
 | Unit | `hooks/pulse.test.tsx` | 2 | AC-01 |
-| Integration | `hooks/first.test.tsx` | 33 | AC-01, AC-02, AC-13~AC-17 |
+| Integration | `hooks/first.test.tsx` | 34 | AC-01, AC-02, AC-13~AC-17 |
 | Integration | `hooks/explain.test.tsx` | 10 | AC-18, AC-19 |
 | Integration | `hooks/detail.test.tsx` | 17 | AC-20~AC-24 |
 | Integration | `hooks/map.test.tsx` | 5 | AC-28~AC-30 의 화면 |

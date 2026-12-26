@@ -18,6 +18,7 @@ export const SETTINGS = JSON.stringify({ enabledPlugins: { 'sos@shiporsink': tru
 export type Opts = {
   placed?: boolean; settings?: string | Error; store?: Record<string, unknown>; percent?: number; root?: string; now?: number
   handoff?: string // the project's HANDOFF.md; missing when undefined
+  hold?: number // how long a read of HANDOFF.md takes, in the clock's ms: it answers what the file held as it began
   reads?: number; clock?: any // world fills these: how often HANDOFF.md was read, and the clock a test moves on
   set?: { key: string; value: unknown }[]; sent?: { text: string; origin: any }[]; toasts?: string[]; deny?: string; drop?: string; raise?: string
 }
@@ -28,11 +29,13 @@ export const world = (on: any, opts: Opts = {}) => {
   const placed = opts.placed ?? true
   mock.store(on, opts.store ?? {})
   mock.env(on, { HOME: '/home/me' })
-  on('fs.read', (_: any, e: any) => {
+  on('fs.read', async (_: any, e: any) => {
     if (String(e.path).endsWith('/HANDOFF.md')) {
       opts.reads = (opts.reads ?? 0) + 1
       if (opts.handoff === undefined) throw new Error('ENOENT: no such file')
-      return { value: opts.handoff }
+      const value = opts.handoff
+      if (opts.hold !== undefined) await opts.clock.sleep(opts.hold)
+      return { value }
     }
     const s = opts.settings ?? SETTINGS
     if (s instanceof Error) throw s
