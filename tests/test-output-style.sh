@@ -44,8 +44,27 @@ printf '%s\n' "$items" | grep -q '(진행 중) — `/clear` 뒤에 시작' && ok
 
 echo "O8 keyword lines: the five keywords and their rules are in the open tasks section"
 section="$(awk '/^## 맥락 줄과 열린 작업$/{f=1; next} f && /^## /{exit} f' "$STYLE")"
+# has WORD: the open tasks section holds WORD. A here-string, not a pipe: grep -q quitting early broke the pipe.
+has() { grep -qF -- "$1" <<<"$section"; }
 for word in '`정할 것`' '`추천`' '`왜`' '`뒤`' '`같은 일`' '꼭 쓴다' '있을 때만' '번호 줄에 쓰지 않는다' '번호 줄의 모양은 그대로다'; do
-  printf '%s\n' "$section" | grep -qF -- "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
+  has "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
+done
+
+echo "O9 a scheduled item carries a 24-hour time, not a vague word"
+# No dated example blurred by a vague word anywhere in the section; a condition like `PR 머지 뒤` has no date.
+vague="$(grep -oE '`([0-9]{4}-)?[0-9]{2}-[0-9]{2}( [0-9:]+)? ?(무렵|이후|전)`' <<<"$section")"
+[ -z "$vague" ] && ok "no vague dated example" || bad "vague dated examples: $vague"
+for word in '24시간제' '날짜만 정해지고 시각이 없으면' '제안한 시각' '`무렵`·`이후`·`전`' '마감보다 앞선 시각' '날짜와 시각에 이르거나'; do
+  has "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
+done
+# Every dated item of the example list says the hour too: MM-DD HH:MM or YYYY-MM-DD HH:MM, hours 00-23.
+dated="$(sed -E 's/^  [0-9]+\. //' <<<"$items" | grep -E '^([0-9]{4}-)?[0-9]{2}-[0-9]{2}')"
+[ -n "$dated" ] && ok "example has a dated item" || bad "example has no dated item"
+grep -qvE '^([0-9]{4}-)?[0-9]{2}-[0-9]{2} ([01][0-9]|2[0-3]):[0-5][0-9] — ' <<<"$dated" && bad "a dated example item has no valid HH:MM" || ok "dated example items say HH:MM"
+
+echo "O10 work for another machine goes to the hand-off's own section, not the open tasks list"
+for word in '「다른 기기에서 할 일」 절에 기기별로 적는다' '`open-tasks` 표식 사이에는 적지 않는다' '시작할 때 이 절에서 자기 기기의 일을 열린 작업 목록으로 가져오고' '저장된 것을 확인한 뒤 그 항목만 이 절에서 지운다' '다른 저장소의 일은 그 저장소의 목록' '먼저 그 일의 저장소를 정하고'; do
+  has "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
 done
 
 summary
