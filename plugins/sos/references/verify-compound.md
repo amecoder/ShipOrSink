@@ -155,14 +155,14 @@ sos 는 PR 을 열기 전까지의 검사를 맡는다. PR 이 열린 뒤 머지
 sos 가 남기는 것은 세 가지다.
 
 - **PR 본문의 검사 결과 표**: `sos:ship` 9단계의 `| 검사 | 명령 | 결과 |` 표다. 사람이 읽는 요약이라 판정의 근거로는 아래 결과 파일을 읽는다
-- **증거 영역**: PR 본문의 `<!-- sos:evidence:start -->` 와 `<!-- sos:evidence:end -->` 사이다. 영역 안에서 파일마다 `<!-- sos:file <이름> sha256=<앞 12자> -->` 표식 줄이 있고, 그 아래 한 줄이 GitHub 첨부 주소다. 첫 줄의 `찍은 커밋` 이 증거를 찍은 커밋이다. 영역이 맞는지는 도구가 직접 대조하지 말고 `python3 <sos>/scripts/sos_evidence.py verify <기준> --pr <번호>` 의 종료 코드(0 맞음, 1 어긋남, 2 실행 오류)를 쓴다
-- **결과 파일**: `<공용 git 폴더>/sos/results/<HEAD>/<검사>@<기준>.json` 이다(`git rev-parse --git-common-dir` 아래, 작업 트리 밖). 검사 이름은 `comment-check`, `lint-rules`, `stale-branch`, `evidence` 다. `status` 가 `PASS` 나 `N/A` 일 때만 통과다. `evidence` 의 기준은 브랜치가 기준 브랜치에서 갈라진 커밋(merge-base)이다. 결과 파일은 그 커밋에서만 유효하고, 커밋이 바뀌면 다시 돌린다
+- **증거 영역**: PR 본문의 `<!-- sos:evidence:start -->` 와 `<!-- sos:evidence:end -->` 사이다. 영역 안에서 파일마다 `<!-- sos:file <이름> sha256=<앞 12자> -->` 표식 줄이 있고, 그 아래 한 줄이 GitHub 첨부 주소다. 제목 `## 화면 증거` 아래 `찍은 커밋` 줄이 증거를 찍은 커밋이다. 영역이 맞는지는 도구가 직접 대조하지 말고 `python3 <sos>/scripts/sos_evidence.py verify <기준> --pr <번호>` 의 종료 코드(0 맞음, 1 어긋남, 2 실행 오류)를 쓴다
+- **결과 파일**: `<공용 git 폴더>/sos/results/<HEAD>/<검사>@<기준>.json` 이다(`git rev-parse --git-common-dir` 아래, 작업 트리 밖). 검사 이름은 `comment-check`, `lint-rules`, `stale-branch`, `evidence` 다. `status` 가 `PASS` 나 `N/A` 일 때만 통과다. `evidence` 의 기준은 브랜치가 기준 브랜치에서 갈라진 커밋(merge-base)이다. 결과 파일은 그 커밋에서만 유효하고, 커밋이 바뀌면 다시 돌린다. 증거 파일은 `results/<HEAD>/evidence@<기준>/` 에, 처음 `verify` 가 고정한 첨부 주소는 `results/<HEAD>/evidence-pins/pr-<번호>@<기준>.json` 에 있다
 
 다른 도구로 옮길 때는 아래처럼 한다.
 
 1. 그 도구의 「필수 검사」에 `bash docs/features/<기능>/done.sh` 를 넣는다. exit 0 이 통과이고, 출력은 AC 마다 `PASS AC-01` 한 줄이다. 동결 사본(`done.sh.frozen`)과 같은지도 함께 보게 한다
 2. 테스트 명령은 프로젝트의 것을 그대로 옮긴다(`pytest -q`, `pnpm test` 등). sos 는 테스트 명령을 따로 정하지 않는다
-3. 화면을 바꾸는 저장소면 `sos_evidence.py gate <기준> --head <커밋> --pr <번호>` 를 머지 관문에 넣는다. 화면을 바꾸지 않은 커밋은 스스로 `N/A` 를 적고 통과한다. 화면을 바꾼 커밋은 PASS 결과, 기록된 파일의 해시, PR 본문 대조가 모두 맞아야 통과한다. 증거를 다시 찍지는 않는다
+3. 화면을 바꾸는 저장소면 `sos_evidence.py gate <기준> --head <커밋> --pr <번호>` 를 머지 관문에 넣는다. 화면을 바꾸지 않은 커밋은 스스로 `N/A` 를 적고 통과한다. 화면을 바꾼 커밋은 PASS 결과, 기록된 파일의 해시, PR 본문 대조, 처음 `verify` 가 고정한 주소가 모두 맞아야 통과한다. 증거를 다시 찍지는 않는다. 그래서 `gate` 는 증거를 찍고 `verify` 를 돌린 그 저장소 사본(같은 공용 git 폴더)에서 돌린다. 다른 기계나 CI 로 옮길 때는 `results/<HEAD>/` 아래의 `evidence@<기준>.json`, `evidence@<기준>/`, `evidence-pins/` 를 함께 옮긴다. 고정 기록이 빠지면 `gate` 는 「올린 뒤 대조한 기록이 없어」로 막는다
 4. 머지는 그 도구의 규칙대로 사람이 승인한다. sos 의 일반 ship 은 머지하지 않는다
 
 ## 완료 보고

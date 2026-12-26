@@ -214,6 +214,14 @@ gh = next(t for t in doc.TOOLS if t.name == "gh")
 assert gh.min_version == GH_MIN_ATTACH, (gh.min_version, GH_MIN_ATTACH)
 EOF
 }
+r_t5_1_wrapper_version_not_read() {  # [제안]: a first line that is not gh's own version
+  doctor_with_gh "wrapper 1.2.3"
+  is "exit 0" 0 "$DOC_RC"
+  chk "no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
+}
+r_t5_2_handoff_names_the_pins() {  # [필수]: the hand-off names every file gate needs
+  chk "section names evidence-pins" bash -c 'awk "/^## PR 뒤 판정 도구와 잇기/{on=1; next} on && /^## /{exit} on" "$1" | grep -qF "evidence-pins/"' _ "$REF"
+}
 tc_018_1() {
   chk "heading" grep -qE '^## PR 뒤 판정 도구와 잇기' "$REF"
   local w
