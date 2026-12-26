@@ -415,10 +415,37 @@ r_t3b_4_image_on_heading_line() {  # an old image put on the AC heading line
   is "exit 1" 1 "$RC"
 }
 
+# --- PR review regressions (codex, T3 third review) ---
+r_t3c_1_failed_edit_keeps_pin() {  # pinned, URL swapped, then an update whose upload fails
+  make_pr
+  ev_run verify main --pr 7
+  edit_body 're.sub(r"https://github.com/user-attachments/assets/[0-9]+", "https://github.com/user-attachments/assets/9999", t, count=1)'
+  echo edit > "$FK/gh-fail"
+  ev_run update main --pr 7
+  is "failed update exit 2" 2 "$RC"
+  rm -f "$FK/gh-fail"
+  ev_run verify main --pr 7
+  is "verify after the failed update exit 1" 1 "$RC"
+}
+r_t3c_2_image_inside_multiline_comment() {  # <!-- and --> on their own lines around a picture
+  make_pr
+  edit_body 're.sub(r"(!\[AC-01 1\]\([^)]+\))", "<!--\n" + r"\1" + "\n-->", t, count=1)'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+r_t3c_3_url_in_e2e_title() {  # a title that holds a URL is not a stray reference
+  ev_init "AC-01 https://example.org 차단 화면이 보인다${TAB}passed"; touch_tsx; ev_commit
+  ev_run run main; summary_file
+  ev_run body main --summary-file "$FK/summary.md"; body_args
+  ev_gh pr create --title t --body-file "$BF" "${ATTACH[@]}"
+  ev_run verify main --pr 7
+  is "verify exit 0" 0 "$RC"
+}
+
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r_t3_|r_t3b_)' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r_t3_|r_t3b_|r_t3c_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"

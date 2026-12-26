@@ -57,8 +57,9 @@ TITLE_NOISE_RE = re.compile(r"AC-[0-9]+|@\w+")
 
 
 def clean_title(title: str) -> str:
-    """The E2E title without its AC IDs and @tags."""
-    return " ".join(TITLE_NOISE_RE.sub(" ", title).split()).strip(" —-:·")
+    """The E2E title without its AC IDs, @tags and URLs (a URL in the region is a file's)."""
+    text = URL_ANY_RE.sub("(주소)", TITLE_NOISE_RE.sub(" ", title))
+    return " ".join(text.split()).strip(" —-:·")
 
 
 def ref(kind: str, label: str, path: str, sha: str) -> list[str]:
@@ -220,8 +221,16 @@ def parse_region(body: str) -> dict[str, Any] | None:
         "sections": [],
         "no_evidence": NO_EVIDENCE in text,
     }
-    section, pending = "기타", None
+    section, pending, hidden = "기타", None, False
     for line in text.splitlines():
+        # lines inside a multi-line HTML comment show nothing on GitHub
+        opens = "<!--" in line and "-->" not in line.split("<!--")[-1]
+        if hidden or opens:
+            hidden = "-->" not in line.split("<!--")[-1] if opens else "-->" not in line
+            parsed["loose"] += [
+                {"section": section, "ref": r, "local": lo} for r, lo in _refs(line)
+            ]
+            continue
         if line.startswith("### "):
             if pending:
                 parsed["entries"].append({**pending, "ref": None, "local": False})
@@ -528,8 +537,9 @@ def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
         for f in attachments(data, store / "results" / head):
             args += ["--attach", str(f)]
     rc, out = gh(root, args)
-    # a new upload hands out new URLs: the pin of this commit is taken again
-    _pin_path(store, head, base, pr).unlink(missing_ok=True)
+    if rc == 0:
+        # a new upload hands out new URLs: the pin of this commit is taken again
+        _pin_path(store, head, base, pr).unlink(missing_ok=True)
     if rc != 0:
         print(f"gh pr edit {pr} 가 실패했어: {out}")
     checked = cmd_verify(root, store, head, base, pr)
