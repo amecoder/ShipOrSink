@@ -151,10 +151,23 @@ def literal_dir(token: str) -> bool:
 def moved(
     bases: tuple[Path, ...], target: str, fallback: tuple[Path, ...]
 ) -> tuple[Path, ...]:
-    """Bases after changing directory to `target`; unknown targets keep every candidate."""
+    """Bases after changing directory to `target`; unknown targets keep every candidate.
+
+    A cd into a folder that is not there fails and the shell stays where it
+    was (`cd missing; rm tests/x` runs in the old folder), so such a base is
+    kept next to the one the cd names."""
     if literal_dir(target):
-        return tuple(dict.fromkeys(_resolve(b / target) for b in bases))
+        moved_to = [_resolve(b / target) for b in bases]
+        stayed = [b for b, m in zip(bases, moved_to) if not _is_dir(m)]
+        return tuple(dict.fromkeys((*moved_to, *stayed)))
     return tuple(dict.fromkeys((*bases, *fallback)))
+
+
+def _is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except (OSError, ValueError):
+        return False
 
 
 def _resolve(path: Path) -> Path:
