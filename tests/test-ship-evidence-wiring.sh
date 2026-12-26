@@ -25,19 +25,23 @@ ev_gate() {  # ev_gate: sos_evidence.py gate main --head HEAD --pr 7 in $R
 write_result() {  # write_result <STATUS>: a hand-written evidence result for HEAD
   python3 "$PLUGIN/scripts/sos_results.py" --cwd "$R" record evidence "$1" --base main --detail "손으로 씀" >/dev/null
 }
-check_problems_of() {  # the gate's check list for HEAD of $R (pr 7), one problem per line
+check_problems_of() {  # check_problems_of [PR]: the gate's problems for HEAD of $R, one per line, then RAN
   (cd "$R" && env PATH="$FK/bin:$FK/tools" EV_FAKE="$FK" SOS_EVIDENCE_GH="$FK/bin/gh" SOS_EVIDENCE_NPX="$FK/bin/npx" \
-    python3 - "$PLUGIN/scripts" "$R" <<'EOF'
+    python3 - "$PLUGIN/scripts" "$R" "${1:-}" <<'EOF'
 import sys
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from sos_results import git
 from sos_stealth_merge import check_problems
 root = Path(sys.argv[2])
-problems, _ = check_problems(root, git(root, "rev-parse", "HEAD"), git, 7)
-print("\n".join(problems))
+pr = int(sys.argv[3]) if sys.argv[3] else None
+problems, _ = check_problems(root, git(root, "rev-parse", "HEAD"), git, pr) if pr else check_problems(root, git(root, "rev-parse", "HEAD"), git)
+print("\n".join([*problems, "RAN"]))
 EOF
   )
+}
+ran_without_evidence() {  # ran_without_evidence <output>: the call finished and named no evidence problem
+  grep -qx RAN <<<"$1" && ! grep -qi "evidence" <<<"$1"
 }
 
 tc_014_1() {  # review < evidence < overlap
@@ -126,7 +130,39 @@ tc_016_8() {  # PASS, but the PR body has no region
 tc_016_9() {  # the stealth gate in a repository without screens: no evidence problem
   two_pass; printf 'def api():\n    return 2\n' > "$R/src/api.py"; ev_commit
   git -C "$R" update-ref refs/remotes/origin/main "$BASE"
-  chk "no evidence problem" bash -c '! grep -qi "evidence" <<<"$1"' _ "$(check_problems_of)"
+  chk "no evidence problem" ran_without_evidence "$(check_problems_of 7)"
+}
+
+# --- PR review regressions (codex, T4 first review) and AC-20 findings ---
+r_t4_1_hand_pass_without_files() {  # a PASS recorded by hand: no AC, no file
+  two_pass; touch_tsx; ev_commit; write_result PASS; summary_file
+  ev_run body main --summary-file "$FK/summary.md"; body_args
+  ev_gh pr create --title t --body-file "$BF" "${ATTACH[@]}"
+  ev_run verify main --pr 7
+  is "verify exit 1" 1 "$RC"
+  ev_gate
+  is "gate exit 1" 1 "$RC"
+}
+r_t4_2_base_moves_without_overlap() {  # main moves on (another file) after the run
+  pass_run
+  git -C "$R" checkout -q main; printf 'x\n' > "$R/other.txt"; git -C "$R" add -A; git -C "$R" commit -qm other; git -C "$R" checkout -q feat/x
+  summary_file
+  ev_run body main --summary-file "$FK/summary.md"
+  is "body still finds the result" 0 "$RC"
+}
+r_t4_3_no_pr_no_screen() {  # [제안]: the three-argument call in a repository without screens
+  two_pass; printf 'def api():\n    return 2\n' > "$R/src/api.py"; ev_commit
+  git -C "$R" update-ref refs/remotes/origin/main "$BASE"
+  chk "no evidence problem without a PR number" ran_without_evidence "$(check_problems_of)"
+}
+r_t4_4_video_becomes_a_player() {  # AC-20: gh turns a lone ![..](./x.webm) line into the bare URL
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}passed" "AC-02 메뉴가 열린다 @video${TAB}passed"
+  touch_tsx; ev_commit; ev_run run main; summary_file
+  ev_run body main --summary-file "$FK/summary.md"; body_args
+  ev_gh pr create --title t --body-file "$BF" "${ATTACH[@]}"
+  chk "video is a bare asset line in the region" grep -qxE 'https://github.com/user-attachments/assets/[0-9]+' <<<"$(region "$(pr_body)")"
+  ev_run verify main --pr 7
+  is "verify exit 0" 0 "$RC"
 }
 
 main_wiring() {

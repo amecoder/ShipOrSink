@@ -70,7 +70,9 @@ def ref(kind: str, label: str, path: str, sha: str) -> list[str]:
     """A file marker and its local reference (the body sits in the evidence folder)."""
     name = path.rsplit("/", 1)[-1]
     mark = f"<!-- sos:file {name} sha256={sha[:12]} -->"
-    return [mark, f"./{name}" if kind == "video" else f"![{label}](./{name})"]
+    # gh 2.107.0 turns a lone ![..](./x.webm) line into the bare asset URL,
+    # which GitHub shows as a player; a bare ./x.webm line it leaves alone
+    return [mark, f"![{label}](./{name})"]
 
 
 def expected_files(result: dict[str, Any]) -> list[dict[str, str]]:
@@ -329,6 +331,13 @@ def compare(
         if parsed["entries"] or not parsed["no_evidence"]:
             problems.append(f"증거가 없는 커밋인데 영역이 「{NO_EVIDENCE}」가 아니야.")
         return problems
+    if not expected_files(result) or any(
+        not any(f["kind"] == "screenshot" for f in a["files"])
+        for a in result.get("acs") or []
+    ):
+        problems.append(
+            "PASS 인데 증거 파일이 없는 AC 가 있어. sos_evidence.py run 이 쓴 결과가 아니야."
+        )
     return problems + _entry_problems(result, parsed)
 
 
@@ -432,6 +441,9 @@ def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
         print(f"요약 파일을 읽지 못했어: {e}")
         return 2
     body = summary
+    if data["status"] == "PASS" and not expected_files(data):
+        print("증거 결과가 PASS 인데 파일이 없어. sos_evidence.py run 으로 다시 찍어.")
+        return 1
     if data["status"] == "PASS":
         try:
             body = replace_region(summary, render_region(data))
@@ -573,7 +585,7 @@ def cmd_gate(
     store: Path,
     head: str,
     base: str,
-    pr: int,
+    pr: int | None,
     kinds: tuple[bool, bool] | None,
 ) -> int:
     """The stealth merge gate: compare, never take again (done.sh checks the tests).
@@ -594,6 +606,9 @@ def cmd_gate(
         )
         print("evidence: N/A — 화면 파일을 바꾸지 않았어.")
         return 0
+    if pr is None:
+        print("evidence: 화면을 바꿨는데 PR 번호가 없어 증거 영역을 대조할 수 없어.")
+        return 1
     data = read_result(store, CHECK, head, base)
     if data is None or data.get("head") != head or data.get("base") != base:
         print(

@@ -8,10 +8,13 @@ from __future__ import annotations
 #   gh-counter   last asset number handed out
 #   gh-fail      words that make calls fail: create | edit | view | partial
 #                (partial: only the first attachment uploads, then exit 1)
-# `pr create|edit --body-file F --attach P ...` follows gh 2.99+: a reference to
-# an attached file in the body (`](./x.png)`, or a line that is only `./x.webm`)
-# becomes https://github.com/user-attachments/assets/<n>; paths in the body are
-# relative to F's folder; an attachment the body does not reference is appended.
+# `pr create|edit --body-file F --attach P ...` follows what gh 2.107.0 did on
+# GitHub (2026-12-26, AC-20): a markdown reference to an attached file,
+# `![alt](./x.png)` or `[alt](./x)`, gets the asset URL in place of the path.
+# A video given as `![alt](./x.webm)` alone on its line becomes the bare URL
+# (GitHub shows a player); inline, it becomes the link `[alt](url)`. A line
+# that is only `./x.webm` is left as it is. Paths in the body are relative to
+# F's folder; an attachment the body does not reference is appended.
 
 import json
 import os
@@ -21,7 +24,8 @@ import sys
 
 F = os.environ["EV_FAKE"]
 ASSET = "https://github.com/user-attachments/assets/"
-REF_RE = re.compile(r"(\]\()(\./[^)\s]+)(\))|^(\./\S+)$", re.M)
+REF_RE = re.compile(r"(!?)\[([^\]]*)\]\((\./[^)\s]+)\)")
+VIDEO = (".webm", ".mp4", ".mov")
 
 
 def path(name: str) -> str:
@@ -78,15 +82,19 @@ def upload(body: str, here: str, attach: list[str]) -> tuple[str, bool]:
         else:
             ok = False
 
-    def swap(m: re.Match[str]) -> str:
-        ref = m.group(2) or m.group(4)
-        url = urls.get(os.path.realpath(os.path.join(here, ref)))
-        if url is None:
-            return m.group(0)
-        return f"{m.group(1)}{url}{m.group(3)}" if m.group(2) else url
+    def swap_line(line: str) -> str:
+        def swap(m: re.Match[str]) -> str:
+            url = urls.get(os.path.realpath(os.path.join(here, m.group(3))))
+            if url is None:
+                return m.group(0)
+            if m.group(3).endswith(VIDEO):
+                return url if m.group(0) == line.strip() else f"[{m.group(2)}]({url})"
+            return f"{m.group(1)}[{m.group(2)}]({url})"
 
-    used = {os.path.realpath(os.path.join(here, m.group(2) or m.group(4))) for m in REF_RE.finditer(body)}
-    body = REF_RE.sub(swap, body)
+        return REF_RE.sub(swap, line)
+
+    used = {os.path.realpath(os.path.join(here, m.group(3))) for m in REF_RE.finditer(body)}
+    body = "\n".join(swap_line(line) for line in body.split("\n"))
     extra = [urls[w] for w in urls if w not in used]
     if extra:
         body = body.rstrip("\n") + "\n\n" + "\n".join(extra) + "\n"

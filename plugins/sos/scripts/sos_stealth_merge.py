@@ -125,10 +125,9 @@ def check_problems(
 
 
 def evidence_problems(root: Path, head: str, base: str, pr: int | None) -> list[str]:
-    if pr is None:
-        return ["evidence: PR 번호 없이는 증거 영역을 대조할 수 없어."]
-    argv = [sys.executable, str(HERE / "sos_evidence.py"), "--cwd", str(root), "gate", base]
-    rc, out = run([*argv, "--head", head, "--pr", str(pr)], root, CHECK_TIMEOUT)
+    argv = [sys.executable, str(HERE / "sos_evidence.py"), "--cwd", str(root), "gate", base, "--head", head]
+    # without a PR number the gate still passes a change that touches no screen
+    rc, out = run([*argv, *(["--pr", str(pr)] if pr is not None else [])], root, CHECK_TIMEOUT)
     if rc == 0:
         return []
     lines = [ln for ln in out.strip().splitlines() if ln.strip()]

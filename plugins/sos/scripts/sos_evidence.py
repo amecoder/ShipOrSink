@@ -621,6 +621,7 @@ def cmd_run(
     base = git(cwd, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}")
     if not base:
         return finish(None, Outcome("ERROR", f"기준 커밋 {base_ref} 를 찾지 못했어."))
+    base = fork_point(cwd, base, head)
     root = Path(root_s)
     preview = as_is_shots(root / preview_dir) if preview_dir else ()
     ctx = Ctx(root, store, head, base, preview)
@@ -664,12 +665,19 @@ def main(argv: list[str] | None = None) -> int:
     gate = sub.add_parser("gate", help="the stealth merge gate's evidence check")
     gate.add_argument("base")
     gate.add_argument("--head", required=True)
-    gate.add_argument("--pr", type=int, required=True)
+    gate.add_argument("--pr", type=int)
     a = ap.parse_args(argv)
     cwd = Path(a.cwd).resolve()
     if a.cmd == "run":
         return cmd_run(cwd, a.base, a.e2e_dir, a.preview_dir)
     return pr_command(cwd, a)
+
+
+def fork_point(cwd: Path, base: str, head: str) -> str:
+    """The commit the branch left base at: results are keyed by it, so a base
+    branch that moves on (a fetch before the overlap check) keeps them found.
+    The diff base...head is the same either way."""
+    return git(cwd, "merge-base", base, head) or base
 
 
 def pr_command(cwd: Path, a: argparse.Namespace) -> int:
@@ -682,6 +690,7 @@ def pr_command(cwd: Path, a: argparse.Namespace) -> int:
     if not root_s or store is None or not head or not base:
         print("git 저장소, HEAD 나 기준 커밋을 찾지 못했어.")
         return 2
+    base = fork_point(cwd, base, head)
     if a.cmd == "body":
         return cmd_body(store, head, base, Path(a.summary_file))
     if a.cmd == "update":
