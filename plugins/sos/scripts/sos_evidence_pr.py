@@ -37,8 +37,10 @@ NEW_SCREEN = "새 화면"
 GH_TIMEOUT = 120
 SHA_RE = re.compile(r"찍은 커밋 `([0-9a-f]{7,40})`")
 AC_HEADING_RE = re.compile(r"^### (AC-[0-9]+)(?![0-9])")
-URL_RE = re.compile(r"\]\((https://[^)\s]+)\)|^(https://\S+)$")
-LOCAL_RE = re.compile(r"\]\((\./[^)\s]+)\)|^(\./\S+)$", re.M)
+URL_ANY_RE = re.compile(r"https?://[^\s)\]>]+")
+FILE_MARK_RE = re.compile(r"^<!-- sos:file (\S+) sha256=([0-9a-f]{12}) -->$")
+ASSET = "https://github.com/user-attachments/assets/"
+LOCAL_RE = re.compile(r"\]\((\./[^)\s]+)\)|^\s*(\./\S+)\s*$")
 TITLE_NOISE_RE = re.compile(r"AC-[0-9]+|@\w+")
 
 
@@ -47,118 +49,221 @@ def clean_title(title: str) -> str:
     return " ".join(TITLE_NOISE_RE.sub(" ", title).split()).strip(" —-:·")
 
 
-def ref(kind: str, label: str, path: str) -> str:
-    """A local reference; results keep folder/name, the body sits in that folder."""
+def ref(kind: str, label: str, path: str, sha: str) -> list[str]:
+    """A file marker and its local reference (the body sits in the evidence folder)."""
     name = path.rsplit("/", 1)[-1]
-    return f"./{name}" if kind == "video" else f"![{label}](./{name})"
+    mark = f"<!-- sos:file {name} sha256={sha[:12]} -->"
+    return [mark, f"./{name}" if kind == "video" else f"![{label}](./{name})"]
 
 
-def _as_is_by_ac(result: dict[str, Any]) -> dict[str | None, list[str]]:
-    by: dict[str | None, list[str]] = {}
+def expected_files(result: dict[str, Any]) -> list[dict[str, str]]:
+    """Every file the region shows: section (as-is or an AC), kind, path, sha256.
+
+    An as-is shot named for an AC the result does not hold is left out, so it
+    is neither shown nor attached."""
+    acs = [a for a in result.get("acs") or []]
+    ids = {a["id"] for a in acs}
+    out = []
     for a in result.get("as_is") or []:
-        by.setdefault(a.get("ac"), []).append(a["path"])
-    return by
+        ac = a.get("ac")
+        if ac is None or ac in ids:
+            out.append(
+                {
+                    "section": ac or "as-is",
+                    "kind": "screenshot",
+                    "path": a["path"],
+                    "sha": a["sha256"],
+                }
+            )
+    for a in acs:
+        for f in a["files"]:
+            out.append(
+                {
+                    "section": a["id"],
+                    "kind": f["kind"],
+                    "path": f["path"],
+                    "sha": f["sha256"],
+                }
+            )
+    return out
+
+
+def _no_evidence(result: dict[str, Any]) -> str:
+    details = [str(d) for d in result.get("details") or []]
+    why = "; ".join(details) or str(result.get("status"))
+    head12 = str(result["head"])[:12]
+    return "\n".join(
+        [
+            START,
+            "## 화면 증거",
+            "",
+            f"찍은 커밋 `{head12}` · {NO_EVIDENCE}",
+            "",
+            f"이유: {why}",
+            END,
+        ]
+    )
 
 
 def render_region(result: dict[str, Any]) -> str:
     """The whole region, markers included, for one evidence result."""
-    head12 = str(result["head"])[:12]
-    details = [str(d) for d in result.get("details") or []]
     if result.get("status") != "PASS":
-        why = "; ".join(details) or str(result.get("status"))
-        return "\n".join(
-            [
-                START,
-                "## 화면 증거",
-                "",
-                f"찍은 커밋 `{head12}` · {NO_EVIDENCE}",
-                "",
-                f"이유: {why}",
-                END,
-            ]
-        )
-    as_is = _as_is_by_ac(result)
+        return _no_evidence(result)
+    details = [str(d) for d in result.get("details") or []]
+    files = expected_files(result)
     lines = [
         START,
         "## 화면 증거",
         "",
-        f"찍은 커밋 `{head12}` · {details[0] if details else ''}".rstrip(" ·"),
+        f"찍은 커밋 `{str(result['head'])[:12]}` · {details[0] if details else ''}".rstrip(
+            " ·"
+        ),
         "",
     ]
     lines += [AS_IS_HEADING, ""]
-    if as_is.get(None):
-        lines += [ref("screenshot", "as-is", p) for p in as_is[None]]
-    elif as_is:
-        lines.append("AC 아래에 붙였어.")
-    else:
-        lines.append(NEW_SCREEN)
+    general = [f for f in files if f["section"] == "as-is"]
+    for f in general:
+        lines += ref("screenshot", "as-is", f["path"], f["sha"])
+    if not general:
+        per_ac = any(f["path"].rsplit("/", 1)[-1].startswith("as-is") for f in files)
+        lines.append("AC 아래에 붙였어." if per_ac else NEW_SCREEN)
     for a in result.get("acs") or []:
         title = clean_title(str(a.get("title", "")))
         lines += ["", f"### {a['id']}" + (f" — {title}" if title else ""), ""]
-        lines += [
-            ref("screenshot", f"{a['id']} as-is", p) for p in as_is.get(a["id"], [])
-        ]
-        for n, f in enumerate(a["files"], start=1):
-            if f["kind"] == "video":
-                lines += ["", ref("video", "", f["path"]), ""]
-            else:
-                lines.append(ref("screenshot", f"{a['id']} {n}", f["path"]))
+        mine = [f for f in files if f["section"] == a["id"]]
+        for n, f in enumerate(mine, start=1):
+            label = (
+                f"{a['id']} as-is"
+                if f["path"].rsplit("/", 1)[-1].startswith("as-is")
+                else f"{a['id']} {n}"
+            )
+            gap = [""] if f["kind"] == "video" else []
+            lines += [*gap, *ref(f["kind"], label, f["path"], f["sha"]), *gap]
         lines += [f"- {note}" for note in a.get("notes") or []]
     return "\n".join([*lines, END])
 
 
 def replace_region(body: str, region: str) -> str:
-    """body with its one region swapped for `region`, or `region` added at the end."""
+    """body with its one region swapped for `region`, or `region` added at the end.
+
+    Every byte outside the region stays as it was."""
     starts, ends = body.count(START), body.count(END)
     if starts == 0 and ends == 0:
-        return (body.rstrip("\n") + "\n\n" if body.strip() else "") + region + "\n"
+        if not body:
+            return region + "\n"
+        sep = "" if body.endswith("\n\n") else "\n" if body.endswith("\n") else "\n\n"
+        return body + sep + region + "\n"
     s, e = body.find(START), body.find(END)
     if starts != 1 or ends != 1 or e < s:
         raise ValueError("증거 영역의 시작·끝 표식이 짝이 맞지 않아.")
     return body[:s] + region + body[e + len(END) :]
 
 
+def _section_of(line: str) -> str:
+    m = AC_HEADING_RE.match(line)
+    if m:
+        return m.group(1)
+    return "as-is" if line.startswith(AS_IS_HEADING) else "기타"
+
+
+def _refs(line: str) -> list[tuple[str, bool]]:
+    """(reference, is it still local) for every URL or ./ reference on a line."""
+    found = [(m.start(), m.group(0), False) for m in URL_ANY_RE.finditer(line)]
+    found += [
+        (m.start(), m.group(1) or m.group(2), True) for m in LOCAL_RE.finditer(line)
+    ]
+    return [(r, local) for _, r, local in sorted(found)]
+
+
 def parse_region(body: str) -> dict[str, Any] | None:
-    """sha, AC sections with their uploaded URLs, as-is URLs, local refs; None without a region."""
-    s, e = body.find(START), body.find(END)
-    if s < 0 or e < s:
+    """The one region of body: sha, file entries under their markers, loose references.
+
+    None without any marker; {"broken": why} when the markers do not pair up."""
+    starts, ends = body.count(START), body.count(END)
+    if starts == 0 and ends == 0:
         return None
+    s, e = body.find(START), body.find(END)
+    if starts != 1 or ends != 1 or e < s:
+        return {
+            "broken": f"증거 영역 표식이 시작 {starts}개, 끝 {ends}개야. 영역은 정확히 하나여야 해."
+        }
     text = body[s:e]
     sha = SHA_RE.search(text)
     parsed: dict[str, Any] = {
         "sha": sha.group(1) if sha else None,
-        "acs": {},
-        "as_is": [],
+        "entries": [],
         "loose": [],
-        "local": [m.group(1) or m.group(2) for m in LOCAL_RE.finditer(text)],
+        "sections": [],
         "no_evidence": NO_EVIDENCE in text,
     }
-    bucket: list[str] = parsed["loose"]
+    section, pending = "기타", None
     for line in text.splitlines():
         if line.startswith("### "):
-            m = AC_HEADING_RE.match(line)
-            if m:
-                bucket = parsed["acs"].setdefault(m.group(1), [])
-            else:
-                bucket = (
-                    parsed["as_is"]
-                    if line.startswith(AS_IS_HEADING)
-                    else parsed["loose"]
-                )
+            if pending:
+                parsed["entries"].append({**pending, "ref": None, "local": False})
+                pending = None
+            section = _section_of(line)
+            parsed["sections"].append(section)
             continue
-        u = URL_RE.search(line.strip())
-        if u:
-            bucket.append(u.group(1) or u.group(2))
+        mark = FILE_MARK_RE.match(line.strip())
+        if mark:
+            if pending:
+                parsed["entries"].append({**pending, "ref": None, "local": False})
+            pending = {"section": section, "name": mark.group(1), "sha": mark.group(2)}
+            continue
+        refs = _refs(line)
+        if pending and refs:
+            first, local = refs[0]
+            parsed["entries"].append({**pending, "ref": first, "local": local})
+            refs, pending = refs[1:], None
+        parsed["loose"] += [
+            {"section": section, "ref": r, "local": lo} for r, lo in refs
+        ]
+    if pending:
+        parsed["entries"].append({**pending, "ref": None, "local": False})
     return parsed
 
 
-def _expected(result: dict[str, Any]) -> tuple[dict[str, int], int]:
-    as_is = _as_is_by_ac(result)
-    per_ac = {
-        a["id"]: len(a["files"]) + len(as_is.get(a["id"], []))
-        for a in result.get("acs") or []
+def _entry_problems(result: dict[str, Any], parsed: dict[str, Any]) -> list[str]:
+    want = {
+        (f["section"], f["path"].rsplit("/", 1)[-1]): f["sha"][:12]
+        for f in expected_files(result)
     }
-    return per_ac, len(as_is.get(None, []))
+    ids = {a["id"] for a in result.get("acs") or []}
+    problems = [
+        f"{s} 는 증거 결과에 없는 AC 야."
+        for s in dict.fromkeys(parsed["sections"])
+        if s.startswith("AC-") and s not in ids
+    ]
+    got: dict[tuple[str, str], dict[str, Any]] = {}
+    for en in parsed["entries"]:
+        key = (en["section"], en["name"])
+        if key in got or key not in want:
+            problems.append(
+                f"{en['section']} 아래의 {en['name']} 는 증거 결과에 없는 파일이야."
+            )
+            continue
+        got[key] = en
+    for (section, name), sha in want.items():
+        en = got.get((section, name))
+        if en is None:
+            problems.append(f"{section} 의 {name} 가 증거 영역에 없어.")
+        elif en["sha"] != sha:
+            problems.append(
+                f"{section} 의 {name} 가 다른 커밋의 파일이야(sha256 {en['sha']})."
+            )
+        elif en["ref"] is None:
+            problems.append(f"{section} 의 {name} 에 올린 주소가 없어.")
+        elif en["local"]:
+            problems.append(f"올라가지 않은 파일이 남아 있어: {section} 의 {name}")
+        elif not en["ref"].startswith(ASSET):
+            problems.append(
+                f"{section} 의 {name} 주소가 GitHub 첨부 주소가 아니야: {en['ref']}"
+            )
+    urls = [en["ref"] for en in parsed["entries"] if en["ref"] and not en["local"]]
+    if len(set(urls)) != len(urls):
+        problems.append("증거 영역에 같은 주소가 두 번 나와.")
+    return problems
 
 
 def compare(
@@ -175,45 +280,36 @@ def compare(
         if result.get("status") == "PASS":
             problems.append("PR 본문에 증거 영역이 없어.")
         return problems
+    if "broken" in parsed:
+        return [*problems, parsed["broken"]]
     if not parsed["sha"] or not head.startswith(parsed["sha"]):
         problems.append(
             f"증거 영역의 커밋({parsed['sha'] or '없음'})이 증거를 찍은 커밋({head[:12]})과 달라."
         )
-    problems += [f"올라가지 않은 파일이 남아 있어: {name}" for name in parsed["local"]]
+    for lo in parsed["loose"]:
+        what = "올라가지 않은 파일" if lo["local"] else "표식 없는 주소"
+        problems.append(f"{lo['section']} 아래에 {what}가 있어: {lo['ref']}")
     if result.get("status") != "PASS":
-        if (
-            parsed["acs"]
-            or parsed["as_is"]
-            or parsed["loose"]
-            or not parsed["no_evidence"]
-        ):
+        if parsed["entries"] or not parsed["no_evidence"]:
             problems.append(f"증거가 없는 커밋인데 영역이 「{NO_EVIDENCE}」가 아니야.")
         return problems
-    want, want_as_is = _expected(result)
-    got = parsed["acs"]
-    for ac in sorted(set(want) | set(got)):
-        if ac not in got:
-            problems.append(f"{ac} 가 증거 영역에 없어.")
-        elif ac not in want:
-            problems.append(f"{ac} 는 증거 결과에 없는 AC 야.")
-        elif len(got[ac]) != want[ac]:
-            problems.append(
-                f"{ac} 의 올린 주소가 {len(got[ac])}개인데 증거 파일은 {want[ac]}개야."
-            )
-    if len(parsed["as_is"]) != want_as_is:
-        problems.append(
-            f"바꾸기 전 그림의 주소가 {len(parsed['as_is'])}개인데 파일은 {want_as_is}개야."
-        )
-    if parsed["loose"]:
-        problems.append(f"AC 제목 밖에 주소가 {len(parsed['loose'])}개 있어.")
-    return problems
+    return problems + _entry_problems(result, parsed)
+
+
+def uploaded(parsed: dict[str, Any] | None) -> dict[str, str]:
+    """section/name -> uploaded URL, for the pin of a verified region."""
+    if not parsed or "broken" in parsed:
+        return {}
+    return {
+        f"{en['section']}/{en['name']}": en["ref"]
+        for en in parsed["entries"]
+        if en["ref"] and not en["local"]
+    }
 
 
 def attachments(result: dict[str, Any], head_dir: Path) -> list[Path]:
-    """Every file the region references, as-is first, as absolute paths."""
-    paths = [a["path"] for a in result.get("as_is") or []]
-    paths += [f["path"] for a in result.get("acs") or [] for f in a["files"]]
-    return [head_dir / p for p in paths]
+    """Every file the region references, as absolute paths, in region order."""
+    return [head_dir / f["path"] for f in expected_files(result)]
 
 
 def gh_path() -> str | None:
@@ -316,6 +412,40 @@ def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
     return 0
 
 
+def _pin_path(store: Path, head: str, base: str, pr: int) -> Path:
+    return store / "results" / head / folder_name(base) / f"pr-{pr}-urls.json"
+
+
+def pin_problems(
+    store: Path, head: str, base: str, pr: int, urls: dict[str, str]
+) -> list[str]:
+    """The URLs first verified for this commit stay the same, and none is an older commit's.
+
+    The first verify runs right after the upload, so what it sees is what gh
+    uploaded; it is written down then, and later verifies (the merge gate) compare."""
+    pin = _pin_path(store, head, base, pr)
+    if pin.is_file():
+        try:
+            pinned = json.loads(pin.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return [f"고정해 둔 주소 파일 {pin} 을 읽지 못했어."]
+        return (
+            [] if pinned == urls else ["처음 대조한 뒤로 증거 영역의 주소가 바뀌었어."]
+        )
+    older: set[str] = set()
+    for other in (store / "results").glob(f"*/evidence@*/pr-{pr}-urls.json"):
+        if other != pin:
+            try:
+                older |= set(json.loads(other.read_text(encoding="utf-8")).values())
+            except (OSError, ValueError, AttributeError):
+                continue
+    reused = sorted(set(urls.values()) & older)
+    if reused:
+        return [f"다른 커밋 때 올린 주소가 남아 있어: {u}" for u in reused]
+    _write(pin, json.dumps(urls, ensure_ascii=False, indent=1))
+    return []
+
+
 def cmd_verify(root: Path, store: Path, head: str, base: str, pr: int) -> int:
     data = _result(store, head, base)
     if isinstance(data, str):
@@ -326,7 +456,10 @@ def cmd_verify(root: Path, store: Path, head: str, base: str, pr: int) -> int:
         print(state)
         return 2
     body, pr_head = state
-    problems = compare(data, parse_region(body), pr_head)
+    parsed = parse_region(body)
+    problems = compare(data, parsed, pr_head)
+    if not problems and data["status"] == "PASS":
+        problems = pin_problems(store, head, base, pr, uploaded(parsed))
     for p in problems:
         print(f"  {p}")
     if problems:
@@ -346,7 +479,13 @@ def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
     if isinstance(state, str):
         print(state)
         return 2
-    body = state[0]
+    body, pr_head = state
+    if pr_head != head:
+        print(
+            f"PR #{pr} 의 머리({pr_head[:12] or '?'})가 증거를 찍은 커밋({head[:12]})과 달라. "
+            "이 커밋을 푸시했는지, 그 커밋에서 다시 찍었는지 봐. 본문은 고치지 않았어."
+        )
+        return 1
     if data["status"] == "N/A" and START not in body and END not in body:
         print("화면을 바꾸지 않은 커밋이고 본문에 증거 영역도 없어. 고칠 것이 없어.")
         return cmd_verify(root, store, head, base, pr)

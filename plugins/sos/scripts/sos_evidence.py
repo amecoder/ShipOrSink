@@ -527,8 +527,11 @@ def moved(ctx: Ctx) -> str | None:
 
 def collected(ctx: Ctx, entries: list[dict[str, Any]]) -> Outcome:
     staged, stored = stage_files(ctx.store / "results" / ctx.head, ctx.base, entries)
+    ids = {e["id"] for e in stored}
+    # an as-is shot for an AC this run did not take has no place in the region
+    shots = tuple(s for s in ctx.preview if s[0] is None or s[0] in ids)
     try:
-        as_is = stage_as_is(staged, ctx.base, ctx.preview)
+        as_is = stage_as_is(staged, ctx.base, shots)
     except OSError:
         discard(staged)
         raise

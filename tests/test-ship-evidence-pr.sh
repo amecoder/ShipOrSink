@@ -3,7 +3,8 @@
 # evidence region of the PR body, swap it whole after a new run, and check what
 # GitHub holds against the result; plus the as-is pair from the preview folder.
 # gh is faked (tests/fixtures/evidence/fake_gh.py), Playwright too.
-# Usage: test-ship-evidence-pr.sh [TC-prefix]   e.g. TC-008 runs only the AC-08 cases.
+# Usage: test-ship-evidence-pr.sh [TC-prefix]   e.g. TC-008 runs only the AC-08 cases,
+# R-T3 only the PR review regressions.
 # A prefix that matches no case exits 1, so an empty run never reads as a pass.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -309,10 +310,87 @@ tc_010_3() {  # an as-is named for one AC
   chk "attached" attach_has "/as-is.AC-02.png"
 }
 
+# --- PR review regressions (codex, T3 first review) ---
+r_t3_1_update_other_pr_head() {  # PR still on the old commit: update must not touch the body
+  make_pr; local a; a="$(git -C "$R" rev-parse HEAD)"
+  next_commit; ev_run run main
+  echo "$a" > "$FK/pr-head"; : > "$FK/gh.log"
+  local before; before="$(cat "$(pr_body)")"
+  ev_run update main --pr 7
+  is "exit 1" 1 "$RC"
+  is "no pr edit" "" "$(gh_edits)"
+  is "body untouched" "$before" "$(cat "$(pr_body)")"
+}
+r_t3_2a_foreign_url() {  # same count, a URL that is not a GitHub asset
+  make_pr
+  edit_body 're.sub(r"https://github.com/user-attachments/assets/[0-9]+", "https://example.org/a.png", t, count=1)'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+r_t3_2b_swapped_after_pin() {  # verified once, then one asset swapped for another
+  make_pr
+  ev_run verify main --pr 7
+  is "first verify exit 0" 0 "$RC"
+  edit_body 're.sub(r"https://github.com/user-attachments/assets/[0-9]+", "https://github.com/user-attachments/assets/9999", t, count=1)'
+  ev_run verify main --pr 7
+  is "second verify exit 1" 1 "$RC"
+}
+r_t3_2c_old_commit_url() {  # after update, one URL from commit A put back
+  make_pr
+  ev_run verify main --pr 7
+  local old; old="$(printf '%s\n' "$A_URLS" | head -n 1)"
+  next_commit; ev_run run main
+  ev_run update main --pr 7
+  rm -f "$(dirname "$(ev_result_path)")/evidence@$BASE/pr-7-urls.json"
+  edit_body "re.sub(r\"https://github.com/user-attachments/assets/[0-9]+\", \"$old\", t, count=1)"
+  ev_run verify main --pr 7
+  is "verify exit 1" 1 "$RC"
+  chk "names the old URL" out_has "$old"
+}
+r_t3_3_two_regions() {  # a second region from another commit appended
+  make_pr
+  edit_body 't + "\n" + t[t.find("<!-- sos:evidence:start -->"):t.find("<!-- sos:evidence:end -->") + len("<!-- sos:evidence:end -->")].replace("assets/", "assets/8") + "\n"'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+r_t3_4_skip_with_broken_old_region() {  # SKIP now, the old region lost its end marker
+  make_pr; next_commit; echo fail > "$FK/pw-version"
+  ev_run run main
+  edit_body 't.replace("<!-- sos:evidence:end -->", "")'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+r_t3_5_as_is_for_absent_ac() {  # as-is for AC-02 while the run took only AC-01
+  ev_init "AC-01 로그인 버튼이 보인다${TAB}passed"; touch_tsx; mkdir -p "$R/$PREVIEW"
+  printf '# 시안\n' > "$R/$PREVIEW/PREVIEW.md"; png "$R/$PREVIEW/as-is.AC-02.png" 1024; ev_commit
+  ev_run run main --preview-dir "$PREVIEW"; summary_file
+  ev_run body main --summary-file "$FK/summary.md"; body_args
+  is "exit 0" 0 "$RC"
+  is "as-is of AC-02 not kept" 0 "$(rq 'len(r.get("as_is") or [])')"
+  chk "as-is of AC-02 not attached" bash -c '! printf "%s\n" "$@" | grep -q "as-is"' _ "${ATTACH[@]}"
+}
+r_t3_6_second_url_on_a_line() {  # an old image put on the same line as a good one
+  make_pr
+  edit_body 're.sub(r"(!\[AC-01 1\]\(https://[^)]+\))", r"\1 ![old](https://github.com/user-attachments/assets/9999)", t, count=1)'
+  ev_run verify main --pr 7
+  is "exit 1" 1 "$RC"
+}
+r_t3_7_bytes_before_region_kept() {  # [제안]: trailing blank lines of a body without a region
+  chk "trailing newlines kept" python3 - "$PLUGIN/scripts" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from sos_evidence_pr import replace_region
+for body in ("x\n\n\n", "x", "x\n", "  \n"):
+    out = replace_region(body, "R")
+    assert out.startswith(body), (body, out)
+    assert out.endswith("R\n"), out
+EOF
+}
+
 main() {
   local pat fn n=0
   pat="$(printf '%s' "${1:-}" | tr 'A-Z-' 'a-z_')"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^tc_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(tc_[0-9]|r_t3_)' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1))
     CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"
