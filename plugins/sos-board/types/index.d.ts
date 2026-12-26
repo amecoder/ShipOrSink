@@ -21,7 +21,10 @@ export type Board = {
   asks: Ask[] // what the last reply left for the person to decide
 }
 // The open tasks saved in the project's HANDOFF.md, one list per ended session (hooks/handoff.ts).
-export type Saved = { label: string; tasks: Task[] } // label: '' for the older single-list block
+// What a session's 「끝난 일 (이 세션) N」 block says: how many it finished, and the names it lists.
+export type Done = { count: number; names: string[] }
+// label: '' and no id for the older single-list block; done only where the section has the block.
+export type Saved = { label: string; id?: string; tasks: Task[]; done?: Done }
 export type Gauge = { percent: number; limit: number | null; tries: number } // tries: limits the slider asked for
 // The sos options of the settings screen (hooks/options.ts).
 export type Options = {

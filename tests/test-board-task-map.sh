@@ -19,7 +19,7 @@ declare -A NEED=(
   [AC-25]=6 [AC-26]=6 [AC-27]=8 [AC-28]=7 [AC-29]=6 [AC-30]=4
 )
 # ACs checked by a shell section below; the others of the feature land with their task.
-SHELL_ACS=(AC-03 AC-08 AC-09 AC-35)
+SHELL_ACS=(AC-03 AC-08 AC-09 AC-12 AC-35)
 STYLE="$ROOT/plugins/sos/output-styles/beginner-friendly.md"
 W="$(mktemp -d "${TMPDIR:-/tmp}/sos-board-map.XXXXXX")" || exit 99
 trap 'rm -rf "$W"' EXIT
@@ -121,7 +121,7 @@ ac_08() {
   # STYLE_EXAMPLE alone, from its opening backtick to the closing one: other constants may hold the same lines.
   example="$(awk '/^const STYLE_EXAMPLE = `/ { f = 1; sub(/^const STYLE_EXAMPLE = `/, "") } f { if (sub(/`$/, "")) { print; exit } print }' "$BOARD/hooks/keys.test.ts")"
   if [ -z "$block" ]; then bad "AC-08: the style has no code block with 정할 것:"
-  elif [ "$example" = "${block%$'\n'}" ]; then ok "AC-08 the style's example block is the one the mod test reads"
+  elif [ "$example" = "$block" ]; then ok "AC-08 the style's example block is the one the mod test reads"
   else bad "AC-08: STYLE_EXAMPLE in keys.test.ts differs from the style's block"; fi
   if bash "$ROOT/tests/test-output-style.sh" >"$W/style.log" 2>&1; then ok "AC-08 the output style checks pass"
   else bad "AC-08 the output style checks fail: $(grep FAIL "$W/style.log" | head -3)"; fi
@@ -139,6 +139,23 @@ ac_09() {
   gate "$(printf '%s\n\n---\n\n열린 작업 (이 세션)\n  4. 지금 — 넣을지. 추천: 미루기 (결정 대기)' "$REPORT")"
   if [ "$GATE_STATE" = unlocked ]; then ok "AC-09 a marker on the waiting line unlocks as before"
   else bad "AC-09 a marker on the waiting line left the state $GATE_STATE"; fi
+}
+
+ac_12() {
+  echo "== AC-12 the HANDOFF format note"
+  mod_ac AC-12
+  local note="$BOARD/HANDOFF-FORMAT.md" word missing=0 block example
+  if [ ! -f "$note" ]; then bad "AC-12: ${note#"$ROOT"/} is missing"; return; fi
+  for word in '<!-- open-tasks:start -->' 'open-tasks:session id=' '끝난 일 (이 세션) 3' '읽기만'; do
+    grep -qF -- "$word" "$note" || { bad "AC-12: the note lacks $word"; missing=1; }
+  done
+  [ "$missing" -eq 0 ] && ok "AC-12 the format note names the markers, the done block and who writes it"
+  # The note's code block that holds open-tasks:start, against FORMAT_EXAMPLE alone, line for line.
+  block="$(awk '/^```/ { if (f) { if (b ~ /open-tasks:start/) { printf "%s", b; exit } f = 0; b = ""; next } f = 1; next } f { b = b $0 "\n" }' "$note")"
+  example="$(awk '/^const FORMAT_EXAMPLE = `/ { f = 1; sub(/^const FORMAT_EXAMPLE = `/, "") } f { if (sub(/`$/, "")) { print; exit } print }' "$BOARD/hooks/handoff.test.tsx")"
+  if [ -z "$block" ]; then bad "AC-12: the note has no code block with open-tasks:start"
+  elif [ "$example" = "$block" ]; then ok "AC-12 the note's example block is the one the mod test reads"
+  else bad "AC-12: FORMAT_EXAMPLE in handoff.test.tsx differs from the note's block"; fi
 }
 
 ac_35() {
