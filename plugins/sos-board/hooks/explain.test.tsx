@@ -111,8 +111,7 @@ test('TC-019-2 a press unfolds the sentence under its title and one more folds i
 
 test('TC-019-3 the sentences are the same on every surface', async ($: any, on: any) => {
   let ui = await mount($, on)
-  const desktop: string[] = []
-  for (const name of NAMES) desktop.push(words(holder(await tip(ui, name), ABOUT[name])).join(''))
+  const desktop = await Promise.all(NAMES.map(async name => words(holder(await tip(ui, name), ABOUT[name])).join('')))
   await ui.unmount()
   ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   for (const name of NAMES) await ui.press({ key: `info:${name}` })
@@ -129,6 +128,13 @@ test('TC-019-4 the ⓘ folds no group and opens no screen', async ($: any, on: a
   const all = await texts(ui)
   expect(all).toContain(MINE)
   expect(await button(ui, 'open:decisions')).toBeDefined()
+  // A folded group stays folded: the sentence unfolds and the tasks stay hidden.
+  await ui.press({ key: 'info:mine' })
+  await ui.press({ key: 'group:mine' })
+  await ui.press({ key: 'info:mine' })
+  const folded = await texts(ui)
+  expect(folded).toContain(ABOUT.mine)
+  expect(folded).not.toContain(MINE)
   await ui.unmount()
 })
 
@@ -139,6 +145,15 @@ test('TC-019-5 leaving the screen folds the sentence', async ($: any, on: any) =
   await ui.press({ key: 'open:decisions' })
   await ui.press({ key: 'back' })
   expect(await texts(ui)).not.toContain(ABOUT.now)
+  // The map link and the map screen's title share info:map: opening either screen folds it.
+  await ui.press({ key: 'info:map' })
+  expect(await texts(ui)).toContain(ABOUT.map)
+  await ui.press({ key: 'open:map' })
+  expect(await texts(ui)).not.toContain(ABOUT.map)
+  await ui.press({ key: 'info:map' })
+  expect(await texts(ui)).toContain(ABOUT.map)
+  await ui.press({ key: 'back' })
+  expect(await texts(ui)).not.toContain(ABOUT.map)
   await ui.unmount()
 })
 
