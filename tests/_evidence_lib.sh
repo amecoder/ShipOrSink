@@ -29,7 +29,8 @@
 #     | sleep (sleeps 30 s with a child; pids in sleep.pids) | nobrowser
 #     ("Executable doesn't exist", exit 1).
 # - gh: logs to $EV_FAKE/gh.log; `gh --version` prints the version in
-#   $EV_FAKE/gh-version the way gh does. Anything else exits 1.
+#   $EV_FAKE/gh-version the way gh does. `gh pr create|edit|view` are played by
+#   tests/fixtures/evidence/fake_gh.py (see its header). Anything else exits 1.
 # Requires _lib.sh to be sourced first.
 
 EV="$PLUGIN/scripts/sos_evidence.py"
@@ -75,12 +76,14 @@ if [ "${1:-}" = "--version" ]; then
   printf 'gh version %s (2026-01-01)\nhttps://github.com/cli/cli/releases/tag/v%s\n' "$v" "$v"
   exit 0
 fi
+[ "${1:-}" = "pr" ] && exec python3 "$F/fake_gh.py" "$@"
 echo "fake gh: unsupported: $*" >&2
 exit 1
 EOF
   chmod +x "$f/bin/npx" "$f/bin/gh"
-  # the Playwright stand-in lives in tests/fixtures/evidence/fake_pw.py
+  # the Playwright and gh pr stand-ins live in tests/fixtures/evidence/
   cp "$ROOT/tests/fixtures/evidence/fake_pw.py" "$f/fake_pw.py"
+  cp "$ROOT/tests/fixtures/evidence/fake_gh.py" "$f/fake_gh.py"
 }
 
 # ev_init "title<TAB>status" ...: a repo on branch feat/x (main = base commit)

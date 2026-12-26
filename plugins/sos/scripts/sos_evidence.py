@@ -4,7 +4,15 @@ from __future__ import annotations
 # sos:ship evidence step — screenshots (and recordings) of the AC scenarios,
 # bound to HEAD and kept outside the work tree.
 #
-#   sos_evidence.py [--cwd DIR] run <base> [--e2e-dir DIR]
+#   sos_evidence.py [--cwd DIR] run    <base> [--e2e-dir DIR] [--preview-dir DIR]
+#   sos_evidence.py [--cwd DIR] body   <base> --summary-file FILE
+#   sos_evidence.py [--cwd DIR] update <base> --pr N
+#   sos_evidence.py [--cwd DIR] verify <base> --pr N
+#
+# body, update and verify write and check the PR body region (sos_evidence_pr).
+# run --preview-dir takes the as-is shots of the design preview (as-is.png,
+# as-is.AC-02.png): the to-be shots are taken at the as-is width and both sides
+# are kept with the evidence.
 #
 # run sorts the files changed since <base>, checks the tools, runs the E2E
 # tests whose title names an AC ID through Playwright, and records
@@ -66,7 +74,15 @@ from sos_evidence_run import (  # noqa: E402  # pyright: ignore[reportMissingImp
     run_proc,
     scenarios_of,
 )
-from sos_evidence_store import discard, promote, stage_files  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_evidence_pr import cmd_body, cmd_update, cmd_verify  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_evidence_store import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+    as_is_shots,
+    discard,
+    png_width,
+    promote,
+    stage_as_is,
+    stage_files,
+)
 from sos_results import git, sos_root, write_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_stealth import load, running  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_stealth_scope import required_acs  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
@@ -124,6 +140,13 @@ class Ctx:
     store: Path
     head: str
     base: str
+    preview: tuple[tuple[str | None, Path], ...] = ()
+
+    @property
+    def width(self) -> int | None:
+        """The as-is width the to-be shots are taken at (the screen shot first)."""
+        shots = sorted(self.preview, key=lambda s: s[0] is not None)
+        return next((w for _, p in shots if (w := png_width(p))), None)
 
 
 @dataclass(frozen=True)
@@ -280,7 +303,7 @@ def clean_env(environ: dict[str, str]) -> dict[str, str]:
 
 
 def make_plan(
-    root: Path, settings: Settings, tmp: Path, deadline: float
+    root: Path, settings: Settings, tmp: Path, deadline: float, width: int | None
 ) -> Plan | None:
     npx = executable("SOS_EVIDENCE_NPX", "npx")
     if npx is None:
@@ -300,6 +323,8 @@ def make_plan(
         env["SOS_EVIDENCE_BASE_CONFIG"] = str(base_cfg)
     if settings.mask:
         env["SOS_EVIDENCE_MASK"] = json.dumps(list(settings.mask))
+    if width is not None:
+        env["SOS_EVIDENCE_VIEWPORT_WIDTH"] = str(width)
     return Plan(npx, project, test_dir, env, deadline)
 
 
@@ -431,7 +456,7 @@ def prepare(ctx: Ctx, settings: Settings, tmp: Path) -> Outcome | Run:
     problem = gh_problem()
     clock = time.monotonic
     budget = timeout_budget()
-    plan = make_plan(ctx.root, settings, tmp, clock() + budget)
+    plan = make_plan(ctx.root, settings, tmp, clock() + budget, ctx.width)
     if problem is not None:
         return Outcome("SKIP", problem)
     if plan is None:
@@ -502,6 +527,14 @@ def moved(ctx: Ctx) -> str | None:
 
 def collected(ctx: Ctx, entries: list[dict[str, Any]]) -> Outcome:
     staged, stored = stage_files(ctx.store / "results" / ctx.head, ctx.base, entries)
+    ids = {e["id"] for e in stored}
+    # an as-is shot for an AC this run did not take has no place in the region
+    shots = tuple(s for s in ctx.preview if s[0] is None or s[0] in ids)
+    try:
+        as_is = stage_as_is(staged, ctx.base, shots)
+    except OSError:
+        discard(staged)
+        raise
     changed = moved(ctx)
     if changed is not None:
         discard(staged)
@@ -522,9 +555,9 @@ def collected(ctx: Ctx, entries: list[dict[str, Any]]) -> Outcome:
             "SKIP",
             f"{why} ({', '.join(missing)}) · {summary}",
             (summary, *notes),
-            {"acs": stored},
+            {"acs": stored, "as_is": as_is},
         )
-    return Outcome("PASS", summary, (summary, *notes), {"acs": stored})
+    return Outcome("PASS", summary, (summary, *notes), {"acs": stored, "as_is": as_is})
 
 
 def evidence(ctx: Ctx, settings: Settings) -> Outcome:
@@ -573,7 +606,9 @@ def guarded(ctx: Ctx, settings: Settings) -> Outcome:
     return out if changed is None else Outcome("ERROR", changed)
 
 
-def cmd_run(cwd: Path, base_ref: str, e2e_dir: str | None) -> int:
+def cmd_run(
+    cwd: Path, base_ref: str, e2e_dir: str | None, preview_dir: str | None
+) -> int:
     root_s = git(cwd, "rev-parse", "--show-toplevel")
     store = sos_root(cwd)
     head = git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
@@ -583,7 +618,8 @@ def cmd_run(cwd: Path, base_ref: str, e2e_dir: str | None) -> int:
     if not base:
         return finish(None, Outcome("ERROR", f"기준 커밋 {base_ref} 를 찾지 못했어."))
     root = Path(root_s)
-    ctx = Ctx(root, store, head, base)
+    preview = as_is_shots(root / preview_dir) if preview_dir else ()
+    ctx = Ctx(root, store, head, base, preview)
     # an earlier PASS of this HEAD and base must not outlive a run that breaks off
     write_result(store, CHECK, head, base, "ERROR", [RUNNING_NOTE])
     dirty = git(root, "status", "--porcelain")
@@ -613,8 +649,35 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="take the evidence of HEAD against <base>")
     run.add_argument("base")
     run.add_argument("--e2e-dir")
+    run.add_argument("--preview-dir")
+    body = sub.add_parser("body", help="write the PR body with the evidence region")
+    body.add_argument("base")
+    body.add_argument("--summary-file", required=True)
+    for name, text in (("update", "swap the region of a PR"), ("verify", "check a PR")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("base")
+        p.add_argument("--pr", type=int, required=True)
     a = ap.parse_args(argv)
-    return cmd_run(Path(a.cwd).resolve(), a.base, a.e2e_dir)
+    cwd = Path(a.cwd).resolve()
+    if a.cmd == "run":
+        return cmd_run(cwd, a.base, a.e2e_dir, a.preview_dir)
+    return pr_command(cwd, a)
+
+
+def pr_command(cwd: Path, a: argparse.Namespace) -> int:
+    """body / update / verify: HEAD and base resolved as run does."""
+    root_s = git(cwd, "rev-parse", "--show-toplevel")
+    store = sos_root(cwd)
+    head = git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    base = git(cwd, "rev-parse", "--verify", "--quiet", f"{a.base}^{{commit}}")
+    if not root_s or store is None or not head or not base:
+        print("git 저장소, HEAD 나 기준 커밋을 찾지 못했어.")
+        return 2
+    if a.cmd == "body":
+        return cmd_body(store, head, base, Path(a.summary_file))
+    if a.cmd == "update":
+        return cmd_update(Path(root_s), store, head, base, a.pr)
+    return cmd_verify(Path(root_s), store, head, base, a.pr)
 
 
 if __name__ == "__main__":
