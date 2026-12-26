@@ -306,3 +306,12 @@ test('TC-029-8 a link into the older single-list block names its task by number'
   expect(inOld).toContain('└─ ○ 1. 옛 일')
   expect(inOld).toContain('   └─ ○ 2. 옛 둘')
 })
+
+test('TC-029-9 a guess against a written 뒤 the other way is dropped, and two guesses make no pair', () => {
+  const mixed = list(task('검토', '보류', { after: [{ session: '', number: 2 }] }), task('배포', '보류', { when: '검토 뒤' }))
+  expect(mixed.edges.map(e => e.isMutual ?? false)).toEqual([false])
+  expect(treeText(mixed)).toEqual(['이 대화 · 열린 일 2개', '└─ ○ 2. 배포', '   └─ ○ 1. 검토'])
+  const guesses = list(task('검토', '보류', { when: '배포 뒤' }), task('배포', '보류', { when: '검토 뒤' }))
+  expect(guesses.edges.every(e => e.isGuess && !e.isMutual)).toBe(true)
+  expect(treeText(guesses).filter(l => l.includes('── 뒤'))).toHaveLength(0)
+})

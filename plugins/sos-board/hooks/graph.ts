@@ -80,7 +80,8 @@ function linksOf(built: Built[]): Edge[] {
     if (e.from === e.to || edges.some(o => o.from === e.from && o.to === e.to)) return
     const back = edges.findIndex(o => o.from === e.to && o.to === e.from)
     if (back < 0) edges.push(e)
-    else if (edges[back]?.kind === e.kind) edges[back] = { ...(edges[back] as Edge), isMutual: true }
+    // Only two written 뒤 make a pair; a guess against a line already there is dropped (INV-04).
+    else if (edges[back]?.kind === 'after' && e.kind === 'after' && !edges[back]?.isGuess && !e.isGuess) edges[back] = { ...(edges[back] as Edge), isMutual: true }
   }
   const each = (f: (b: Built, at: number, t: Task, i: number) => void) => built.forEach((b, at) => b.tasks.forEach((t, i) => f(b, at, t, i)))
   each((b, at, t, i) => {
