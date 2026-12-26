@@ -12,7 +12,9 @@ BLOCK="$(awk '/^### 2-B/{s=1} s&&/^```bash/{b=1;next} b&&/^```/{exit} b{print}' 
 
 # A fake codex: keeps the prompt, and copies any file the prompt names under the
 # review temp dir, so the test sees what Codex could read.
-STUB="$(mktemp -d "${TMPDIR:-/tmp}/sos-qr-stub.XXXXXX")"
+# A private TMPDIR: the block writes a fixed sos-quick-codex.txt there.
+TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/sos-qr-tmp.XXXXXX")"; export TMPDIR
+STUB="$(mktemp -d "$TMPDIR/sos-qr-stub.XXXXXX")"
 cat > "$STUB/codex" <<'EOF'
 #!/usr/bin/env bash
 out=""; prompt=""
@@ -126,5 +128,20 @@ expect "big file listed" 0 "$(has grep -qF big.txt "$CAPTURE/prompt.txt")"
 expect "big file skipped notice" 0 "$(has grep -qiE 'skipped.*big.txt|big.txt.*skipped' "$CAPTURE/prompt.txt")"
 expect "full diff stays small" 0 "$(has test "$(wc -c < "$CAPTURE/files.txt")" -lt 100000)"; rm -rf "$R" "$CAPTURE"
 
-rm -rf "$STUB"
+echo "Q14 broken links and nested repos among new files do not break the block"
+setup_repo; ln -s /nonexistent/target "$R/dangling"; mkdir -p "$R/inner" && git -C "$R/inner" init -q
+echo 'LINK_MARK = 1' > "$R/real.py"; run_block "$R"
+expect "other new file still seen" 0 "$(has seen LINK_MARK)"
+expect "no shell error text" 1 "$(has grep -qiE 'integer expression|unary operator' "$CAPTURE/stdout.txt")"; rm -rf "$R" "$CAPTURE"
+
+echo "Q15 a related file with a space in its path stays whole"
+if command -v rg >/dev/null; then
+  setup_repo; printf 'gamma = 1\n' > "$R/gamma.py"; mkdir -p "$R/my dir"; printf 'import gamma\n' > "$R/my dir/use_gamma.py"
+  git -C "$R" add -A && git -C "$R" commit -qm g; echo 'gamma = 2' > "$R/gamma.py"; run_block "$R"
+  expect "spaced related path whole" 0 "$(has grep -qF 'my dir/use_gamma.py' "$CAPTURE/prompt.txt")"; rm -rf "$R" "$CAPTURE"
+else
+  ok "rg missing, skipped"
+fi
+
+rm -rf "$STUB" "$TMPDIR"
 summary

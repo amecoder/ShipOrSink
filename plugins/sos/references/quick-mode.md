@@ -129,17 +129,20 @@ if [ -f CLAUDE.md ]; then ARCH=$(clip CLAUDE.md 2000 "CLAUDE.md" 2>>"$REVIEW_DIR
 # Every change against HEAD: staged, unstaged, and untracked files.
 # quotepath=off keeps Korean and spaced names as they are; ext diff, color and
 # noprefix settings of the user must not leak into the file Codex reads.
-g() { git -c core.quotepath=off -c color.ui=never -c diff.noprefix=false "$@"; }
+_sos_git() { command git -c core.quotepath=off -c color.ui=never -c diff.noprefix=false "$@"; }
 BASE=HEAD
 git rev-parse -q --verify HEAD >/dev/null || BASE=4b825dc642cb6eb9a060e54bf8d69288fbee4904  # empty tree
 UNTRACKED_MAX=100000
-{ g diff --name-only "$BASE"; g ls-files --others --exclude-standard; } 2>/dev/null | sort -u > "$LIST_FILE"
-g diff --no-ext-diff --no-color "$BASE" > "$DIFF_FILE" 2>/dev/null
-g ls-files --others --exclude-standard 2>/dev/null | while IFS= read -r f; do
-  if [ "$(wc -c < "$f" | tr -d ' ')" -gt "$UNTRACKED_MAX" ]; then
+{ _sos_git diff --name-only "$BASE"; _sos_git ls-files --others --exclude-standard; } 2>/dev/null | sort -u > "$LIST_FILE"
+_sos_git diff --no-ext-diff --no-color "$BASE" > "$DIFF_FILE" 2>/dev/null
+_sos_git ls-files --others --exclude-standard 2>/dev/null | while IFS= read -r f; do
+  # Only regular files: a broken link or a nested repo has no size to read.
+  if [ ! -f "$f" ] || [ -L "$f" ]; then
+    echo "[NOTE: untracked entry skipped (not a regular file): $f]" >> "$REVIEW_DIR/skipped.txt"
+  elif [ "$(wc -c < "$f" | tr -d ' ')" -gt "$UNTRACKED_MAX" ]; then
     echo "[NOTE: untracked file skipped (over $UNTRACKED_MAX bytes): $f]" >> "$REVIEW_DIR/skipped.txt"
   else
-    g diff --no-ext-diff --no-color --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null
+    _sos_git diff --no-ext-diff --no-color --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null
   fi
 done
 if [ ! -s "$LIST_FILE" ]; then
@@ -150,12 +153,13 @@ DIFF_CONTENT=$(clip "$DIFF_FILE" "$DIFF_LIMIT" "diff" 2>>"$REVIEW_DIR/notes.txt"
 
 RELATED=""
 while IFS= read -r f <&3; do
-  fname=$(basename "$f" | sed 's/\.[^.]*$//')
+  fname=$(basename -- "$f" | sed 's/\.[^.]*$//')
   [ -n "$fname" ] || continue
-  hits=$(rg -lF --max-count=3 "$fname" --type-add 'src:*.{ts,tsx,js,jsx,py,java,kt,go}' -t src . </dev/null 2>/dev/null | sed 's|^\./||' | grep -vxF "$f" | head -3)
-  [ -n "$hits" ] && RELATED="$RELATED $hits"
+  hits=$(rg -lF --max-count=3 --type-add 'src:*.{ts,tsx,js,jsx,py,java,kt,go}' -t src -e "$fname" -- . </dev/null 2>/dev/null | sed 's|^\./||' | grep -vxF -e "$f" | head -3)
+  [ -n "$hits" ] && RELATED="$RELATED$hits
+"  # one path per line: paths may hold spaces
 done 3< "$LIST_FILE"
-RELATED=$(echo "$RELATED" | tr ' ' '\n' | sort -u | grep -v '^$' | head -10 | tr '\n' ' ')
+RELATED=$(printf '%s' "$RELATED" | grep -v '^$' | sort -u | head -10 | sed 's/^/  - /')
 
 # 프롬프트를 임시 파일에 작성 (shell injection 방지)
 PROMPT_FILE="$REVIEW_DIR/prompt.txt"
@@ -174,7 +178,8 @@ $SPEC
 ARCHITECTURE (CLAUDE.md):
 $ARCH
 
-RELATED FILES (callers/dependents): $RELATED
+RELATED FILES (callers/dependents):
+$RELATED
 $(cat "$REVIEW_DIR/skipped.txt" 2>/dev/null)
 
 CODE CHANGES (excerpt):
