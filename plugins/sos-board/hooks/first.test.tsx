@@ -1,6 +1,7 @@
 // What the first screen shows before anything is pressed: the three state marks and the "정해 줘" card.
 // They hold the behaviour #98 shipped, so splitting view.tsx (T0) cannot change it unseen.
 import { expect, test } from 'claude-code/testing'
+import { EMPTY_BOARD, afterReply } from './board'
 import { ABOUT } from './explain'
 import { ASK, BLOCK, LINE, PANE, finish, reply, sosSettings, start, texts, world } from './world'
 
@@ -176,13 +177,115 @@ test('TC-014-1 the first screen holds this conversation\'s tasks alone', async (
   await ui.unmount()
 })
 
-test('TC-014-2 a fresh conversation shows no saved task on the first screen', async ($: any, on: any) => {
+const LAST = '직전 대화가 남긴 일'
+const clear = ($: any) => $.session.end({ reason: 'clear', sessionId: 's1', resume: {} })
+
+// Turned over by D-28 (2026-12-26): before the first reply the last conversation's tasks are on the first screen.
+test('TC-014-2 before the first reply the first screen shows what the last conversation left', async ($: any, on: any) => {
   world(on, { handoff: TWO })
   await start($)
   const ui = await $.ui.mount(PANE)
   const all = await texts(ui)
-  for (const word of ['저장된 열린 작업', 'sos mod 작업 이어 가기', '세션 aaaa1111']) expect(all).not.toContain(word)
-  expect(all).toContain('작업 답이 오면')
+  for (const word of [`${LAST}  2`, '세션 aaaa1111 · 12-22 14:54 저장', 'sos mod 작업 이어 가기', '리눅스에서 git pull 뒤 import 하기', '작업 답이 오면']) expect(all).toContain(word)
+  for (const word of ['저장된 열린 작업', '세션 bbbb2222', '옛 목록의 일 그대로 두기']) expect(all).not.toContain(word)
+  await ui.unmount()
+})
+
+test('TC-014-3 a reply with no list ends it too', async ($: any, on: any) => {
+  world(on, { handoff: TWO })
+  await start($)
+  await finish($, '안녕, 무엇을 할까')
+  const ui = await $.ui.mount(PANE)
+  const all = await texts(ui)
+  for (const word of [LAST, 'sos mod 작업 이어 가기', '세션 aaaa1111']) expect(all).not.toContain(word)
+  await ui.unmount()
+})
+
+test('TC-014-4 with no past section the screen is as before', async ($: any, on: any) => {
+  const opts: any = {}
+  world(on, opts)
+  for (const handoff of [undefined, handoffOf(sessionOf('s1', [MOD]))]) {
+    opts.handoff = handoff
+    await start($)
+    const ui = await $.ui.mount(PANE)
+    const all = await texts(ui)
+    expect(all).not.toContain(LAST)
+    expect(all).not.toContain('sos mod 작업 이어 가기')
+    expect(all).toContain('작업 답이 오면')
+    await ui.unmount()
+  }
+})
+
+test('TC-014-5 a task the clear carried over is drawn once', async ($: any, on: any) => {
+  const opts: any = {}
+  world(on, opts)
+  await start($)
+  await finish($, reply([PULL]))
+  await clear($)
+  for (const [items, isShown] of [[[PULL, MOD], true], [[PULL], false]] as const) {
+    opts.handoff = handoffOf(sessionOf(AAAA, [...items]))
+    await start($)
+    const ui = await $.ui.mount(PANE)
+    const all = await texts(ui)
+    expect(all.split('리눅스에서 git pull 뒤 import 하기').length - 1).toBe(1)
+    expect(all.includes(`${LAST}  1`)).toBe(isShown)
+    expect(all.includes('sos mod 작업 이어 가기')).toBe(isShown)
+    await ui.unmount()
+  }
+})
+
+test('TC-014-6 a list saved after the start still comes up', async ($: any, on: any) => {
+  const opts: any = { handoff: handoffOf(sessionOf(BBBB, [OLD])) }
+  world(on, opts)
+  await start($)
+  await opts.clock.advance(1000)
+  opts.handoff = TWO
+  await opts.clock.advance(1000)
+  const ui = await $.ui.mount(PANE)
+  const all = await texts(ui)
+  expect(all).toContain('sos mod 작업 이어 가기')
+  expect(all).not.toContain('옛 목록의 일 그대로 두기')
+  await ui.unmount()
+})
+
+test('TC-014-7 the reading again stops', async ($: any, on: any) => {
+  const opts: any = { handoff: TWO }
+  world(on, opts)
+  await start($)
+  const first = opts.reads
+  await opts.clock.advance(60_000)
+  expect(opts.reads - first).toBe(15)
+  await start($)
+  await opts.clock.advance(2000)
+  await finish($, reply([ASK]))
+  const answered = opts.reads
+  await opts.clock.advance(60_000)
+  expect(opts.reads).toBe(answered)
+})
+
+test('TC-014-8 /fold reads the list again and a task opens as saved', async ($: any, on: any) => {
+  const opts: any = {}
+  world(on, opts)
+  await start($)
+  opts.handoff = TWO
+  await $.command.run({ command: 'fold', args: '' })
+  const ui = await $.ui.mount(PANE)
+  expect(await texts(ui)).toContain(`${LAST}  2`)
+  await ui.press({ key: 'saved:0:sos mod 작업 이어 가기' })
+  expect(await texts(ui)).toContain('HANDOFF 에 저장됨')
+  await ui.press({ key: 'back' })
+  expect(await texts(ui)).toContain(`${LAST}  2`)
+  await ui.unmount()
+})
+
+test('TC-014-9 a board kept before this field counts as answered', async ($: any, on: any) => {
+  const { answered: _, ...old } = afterReply(EMPTY_BOARD, reply([ASK])) as any
+  world(on, { handoff: TWO, store: { 'board:s1': { shape: 'board-2', board: old } } })
+  await start($)
+  const ui = await $.ui.mount(PANE)
+  const all = await texts(ui)
+  expect(all).toContain('패널을 만들지 정하기')
+  expect(all).not.toContain(LAST)
   await ui.unmount()
 })
 
@@ -211,6 +314,22 @@ test('TC-015-2 the empty note stands where 지금 would', async ($: any, on: any
   const note = lines.findIndex(t => t.startsWith('작업 답이 오면 여기에 지금 하는 일을 보여 줄게'))
   expect(note).toBeGreaterThan(-1)
   expect(note).toBeLessThan(lines.findIndex(t => t.startsWith('결정 모아 보기')))
+  await ui.unmount()
+})
+
+test('TC-015-3 what the last conversation left stands above 지금', async ($: any, on: any) => {
+  const opts: any = {}
+  world(on, opts)
+  await start($)
+  await finish($, reply([MINE_A]))
+  await clear($)
+  opts.handoff = TWO
+  await start($)
+  const ui = await $.ui.mount(PANE)
+  const lines = (await textList(ui)).filter(t => !(Object.values(ABOUT) as string[]).includes(t))
+  const order = ['이 대화에서 내가 할 일', LAST, '지금'].map(head => lines.findIndex(t => t.startsWith(head)))
+  expect(order[0]).toBeGreaterThan(-1)
+  expect(order).toEqual([...order].sort((x, y) => x - y))
   await ui.unmount()
 })
 

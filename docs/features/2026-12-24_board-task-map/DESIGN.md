@@ -185,7 +185,7 @@ export type Kit = {
 - 데스크톱: 제목을 `<Box key="tip:<이름>" flexDirection="column">` 로 감싸고, 그 안에 제목과 `<Box position="absolute" top={1.5} left={0} right={0} display="none" hover={{ display: 'flex' }} borderStyle="round" backgroundColor="userMessageBackground" padding={1}><Text size="footnote">{문장}</Text></Box>` 를 둔다. 제목이 `Button` 이면 숨은 상자는 버튼 밖 형제다(카드 버튼은 hover `display` 를 가진 상자를 품지 못한다).
 - 그 밖: 제목 줄을 `row` 로 두고 끝에 `<Button key="info:<이름>" plain dimColor label="<제목> 설명 보기|접기">ⓘ</Button>` 를 둔다. `screen.opened` 에 `info:<이름>` 이 있으면 제목 바로 아래에 `small(문장)` 을 그린다. `flip` 만 부르므로 묶음과 화면은 그대로다. `show()` 가 `opened` 를 비우므로 화면을 옮기면 접힌다.
 
-**첫 화면 (`list.tsx`)** 은 AC-15 의 순서로 그린다. `saved` 묶음은 없다. 맨 아래 링크 묶음은 `결정 모아 보기`, `설정`(`options !== null` 일 때), `작업 지도 · 지난 대화 ${kit.past.length}개` 순서다.
+**첫 화면 (`list.tsx`)** 은 AC-15 의 순서로 그린다. `saved` 묶음은 없다. 첫 답 전에만 `last` 묶음(직전 대화가 남긴 일, `kit.last`)을 「지금」 위에 그린다(D-28). 맨 아래 링크 묶음은 `결정 모아 보기`, `설정`(`options !== null` 일 때), `작업 지도 · 지난 대화 ${kit.past.length}개` 순서다.
 
 **상세 화면 (`detail.tsx`)**
 
@@ -257,8 +257,8 @@ bash tests/test-board-task-map.sh AC-04    # one AC: exit 0 only when that AC's 
   | AC-02 | 5 | AC-11 | 8 | AC-19 | 6 | AC-26 | 6 |
   | AC-04 | 2 | AC-12 | 1 | AC-20 | 3 | AC-27 | 8 |
   | AC-05 | 8 | AC-13 | 4 | AC-21 | 6 | AC-28 | 7 |
-  | AC-06 | 5 | AC-14 | 2 | AC-22 | 3 | AC-29 | 6 |
-  | AC-07 | 3 | AC-15 | 2 | AC-23 | 2 | AC-30 | 4 |
+  | AC-06 | 5 | AC-14 | 9 | AC-22 | 3 | AC-29 | 6 |
+  | AC-07 | 3 | AC-15 | 3 | AC-23 | 2 | AC-30 | 4 |
   | AC-08 | 1 | AC-16 | 5 | AC-24 | 3 | | |
   | | | AC-17 | 5 | | | | |
 
@@ -275,7 +275,7 @@ bash tests/test-board-task-map.sh AC-04    # one AC: exit 0 only when that AC's 
 | Unit | `hooks/handoff.test.tsx` (더하기) | 12 | AC-06(일부), AC-10, AC-11, AC-12(일부) |
 | Unit | `hooks/graph.test.ts` | 32 | AC-25~AC-30 의 순수 함수 |
 | Unit | `hooks/pulse.test.tsx` | 2 | AC-01 |
-| Integration | `hooks/first.test.tsx` | 25 | AC-01, AC-02, AC-13~AC-17 |
+| Integration | `hooks/first.test.tsx` | 33 | AC-01, AC-02, AC-13~AC-17 |
 | Integration | `hooks/explain.test.tsx` | 10 | AC-18, AC-19 |
 | Integration | `hooks/detail.test.tsx` | 17 | AC-20~AC-24 |
 | Integration | `hooks/map.test.tsx` | 5 | AC-28~AC-30 의 화면 |

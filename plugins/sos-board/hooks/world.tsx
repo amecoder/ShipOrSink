@@ -18,6 +18,7 @@ export const SETTINGS = JSON.stringify({ enabledPlugins: { 'sos@shiporsink': tru
 export type Opts = {
   placed?: boolean; settings?: string | Error; store?: Record<string, unknown>; percent?: number; root?: string; now?: number
   handoff?: string // the project's HANDOFF.md; missing when undefined
+  reads?: number; clock?: any // world fills these: how often HANDOFF.md was read, and the clock a test moves on
   set?: { key: string; value: unknown }[]; sent?: { text: string; origin: any }[]; toasts?: string[]; deny?: string; drop?: string; raise?: string
 }
 export const sosSettings = (options: Record<string, unknown>) =>
@@ -29,6 +30,7 @@ export const world = (on: any, opts: Opts = {}) => {
   mock.env(on, { HOME: '/home/me' })
   on('fs.read', (_: any, e: any) => {
     if (String(e.path).endsWith('/HANDOFF.md')) {
+      opts.reads = (opts.reads ?? 0) + 1
       if (opts.handoff === undefined) throw new Error('ENOENT: no such file')
       return { value: opts.handoff }
     }
@@ -66,7 +68,7 @@ export const world = (on: any, opts: Opts = {}) => {
     return { value: e.value }
   })
   on('ui.toast', (_: any, e: any) => { opts.toasts?.push(String(e.text)); return { value: undefined } })
-  mock.clock(on, { now: opts.now ?? NOON })
+  opts.clock = mock.clock(on, { now: opts.now ?? NOON })
   return open
 }
 export const usage = (percent: number) => ({ tokens: percent * 10_000, window: 1_000_000, percent })

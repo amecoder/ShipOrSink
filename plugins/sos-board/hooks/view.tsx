@@ -4,11 +4,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 import type { Board, Gauge, Group, Options, Saved, Screen } from '../types'
-import { EMPTY_BOARD } from './board'
+import { EMPTY_BOARD, hasAnswered } from './board'
 import { detail } from './detail'
 import { FIRST_GROUPS, LIST, PANE } from './first'
 import { changeLog } from './keep'
-import { notShown, pastOf } from './handoff'
+import { lastOf, notShown, pastOf } from './handoff'
 import type { Kit } from './kit'
 import { submitted } from './kit'
 import { list } from './list'
@@ -104,6 +104,7 @@ export function registerView(on: On) {
       isAsked: board.asks.length > 0 && !isRunning,
       isTerminal: e.surface === 'terminal',
       savedTasks: saved.flatMap(s => s.tasks),
+      last: hasAnswered(board) ? null : lastOf(past, board.tasks),
       show: (at, task, from) => show($, at, task, from),
       flip: id => flip($, id),
       fold: g => fold($, g),

@@ -14,7 +14,7 @@ unset CLAUDE_CONFIG_DIR
 # AC -> how many TC lines of that AC the mod's tests must pass (DESIGN.md 「tests/test-board-task-map.sh」).
 declare -A NEED=(
   [AC-01]=4 [AC-02]=5 [AC-04]=2 [AC-05]=8 [AC-06]=5 [AC-07]=3 [AC-08]=1
-  [AC-10]=2 [AC-11]=8 [AC-12]=1 [AC-13]=4 [AC-14]=2 [AC-15]=2 [AC-16]=5 [AC-17]=5
+  [AC-10]=2 [AC-11]=8 [AC-12]=1 [AC-13]=4 [AC-14]=9 [AC-15]=3 [AC-16]=5 [AC-17]=5
   [AC-18]=4 [AC-19]=6 [AC-20]=3 [AC-21]=6 [AC-22]=3 [AC-23]=2 [AC-24]=3
   [AC-25]=6 [AC-26]=6 [AC-27]=8 [AC-28]=7 [AC-29]=6 [AC-30]=4
 )
