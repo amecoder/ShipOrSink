@@ -1,6 +1,6 @@
 // The task map screen: what other conversations left, kept off the first screen so that screen holds this
-// conversation alone (SPEC AC-14, AC-17). The map drawing itself comes with T6; for now the screen holds the title
-// and the list of saved open tasks the first screen used to carry.
+// conversation alone (SPEC AC-14, AC-17). It holds the title and the list of saved open tasks the first screen
+// used to carry; the drawing of the map is T6's (DESIGN.md).
 import type { EngineInterface } from 'claude-code'
 import type { Kit } from './kit'
 import { pieces } from './kit'

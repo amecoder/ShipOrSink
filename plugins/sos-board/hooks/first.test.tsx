@@ -355,7 +355,11 @@ test('TC-017-2 the saved list stays folded in the next conversation', async ($: 
   await start($)
   ui = await $.ui.mount(PANE)
   await openMap(ui)
+  // The list is there and folded, not missing: its title stands, and a press shows the task again.
+  expect(await texts(ui)).toContain('저장된 열린 작업  3')
   expect(await texts(ui)).not.toContain('sos mod 작업 이어 가기')
+  await ui.press({ key: 'group:saved' })
+  expect(await texts(ui)).toContain('sos mod 작업 이어 가기')
   await ui.unmount()
 })
 
