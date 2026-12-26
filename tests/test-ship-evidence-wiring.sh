@@ -219,6 +219,10 @@ r_t5_1_wrapper_version_not_read() {  # [제안]: a first line that is not gh's o
   is "exit 0" 0 "$DOC_RC"
   chk "no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
 }
+r_t5_3_other_tool_named_gh() {  # [제안]: "my-gh version 1.2.3" is another tool's version
+  doctor_with_gh "wrapper 3.0.0 (my-gh version 1.2.3)"
+  chk "no upgrade command" bash -c '! grep -qF "brew upgrade gh" <<<"$1"' _ "$DOC_OUT"
+}
 r_t5_2_handoff_names_the_pins() {  # [필수]: the hand-off names every file gate needs
   chk "section names evidence-pins" bash -c 'awk "/^## PR 뒤 판정 도구와 잇기/{on=1; next} on && /^## /{exit} on" "$1" | grep -qF "evidence-pins/"' _ "$REF"
 }

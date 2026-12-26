@@ -176,7 +176,7 @@ def below_minimum(tool: Tool, version: str) -> bool:
 
     The line must name the tool as it prints itself (`gh version 2.45.0`), so a
     wrapper's own version is not read as the tool's."""
-    m = re.search(rf"\b{re.escape(tool.name)} version (\d+)\.(\d+)\.(\d+)", version)
+    m = re.search(rf"(?:^|\s){re.escape(tool.name)} version (\d+)\.(\d+)\.(\d+)", version)
     if tool.min_version is None or not m:
         return False
     return tuple(int(x) for x in m.groups()) < tool.min_version
