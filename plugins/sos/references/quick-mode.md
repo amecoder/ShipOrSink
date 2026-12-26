@@ -100,10 +100,14 @@ quick 은 가볍게 유지한다. `STATE.md` 와 Done Loop 표는 **첫 실패 �
 - 스펙과 `CLAUDE.md` 도 잘랐으면 같은 식으로 알린다.
 - 100,000바이트가 넘는 새 파일은 목록에만 넣고 내용은 보내지 않는다. 빌드 산출물이나 무시 목록에서 빠진 큰 파일이 Codex 로 나가지 않게 하려는 것이고, 건너뛴 파일은 프롬프트와 결과에 적는다.
 - 변경이 없으면 Codex 를 부르지 않고 "변경 없음" 을 적는다. Codex 가 실패하면 옛 결과 파일을 지우고 실패를 적는다.
-- 블록은 zsh 에서도 돈다. 매치가 없을 수 있는 글로브(`docs/specs/*.md`)를 쓰지 않는다.
+- 블록은 zsh 에서도 돈다. 매치가 없을 수 있는 글로브(`docs/specs/*.md`)를 쓰지 않는다. `set -e` 가 켜진 셸에서도 끝까지 돌도록 처음에 끈다.
+- 블록은 저장소 맨 위 폴더로 옮겨 가서 돈다. 하위 폴더에서 불러도 저장소 전체의 새 파일이 들어간다.
+- 프롬프트는 표준 입력으로 넘긴다(`codex exec … -`). 한 인자로 넘기면 길 때 운영 체제의 인자 길이 한도에 걸린다.
 
 ```bash
 # 컨텍스트 수집 + Codex 호출을 단일 블록에서 실행
+set +e  # git diff --no-index and grep return 1 on normal results
+cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || exit 1  # untracked files outside a subfolder count too
 REVIEW_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sos-quick-review.XXXXXXXX")
 DIFF_FILE="$REVIEW_DIR/changes.diff"
 LIST_FILE="$REVIEW_DIR/changed-files.txt"
@@ -133,16 +137,17 @@ _sos_git() { command git -c core.quotepath=off -c color.ui=never -c diff.noprefi
 BASE=HEAD
 git rev-parse -q --verify HEAD >/dev/null || BASE=4b825dc642cb6eb9a060e54bf8d69288fbee4904  # empty tree
 UNTRACKED_MAX=100000
-{ _sos_git diff --name-only "$BASE"; _sos_git ls-files --others --exclude-standard; } 2>/dev/null | sort -u > "$LIST_FILE"
+# -z: names with quotes, backslashes or tabs come out as they are, not escaped.
+{ _sos_git diff --name-only -z "$BASE"; _sos_git ls-files -z --others --exclude-standard; } 2>/dev/null | tr '\0' '\n' | sort -u > "$LIST_FILE"
 _sos_git diff --no-ext-diff --no-color "$BASE" > "$DIFF_FILE" 2>/dev/null
-_sos_git ls-files --others --exclude-standard 2>/dev/null | while IFS= read -r f; do
+_sos_git ls-files -z --others --exclude-standard 2>/dev/null | while IFS= read -r -d '' f; do
   # Only regular files: a broken link or a nested repo has no size to read.
   if [ ! -f "$f" ] || [ -L "$f" ]; then
     echo "[NOTE: untracked entry skipped (not a regular file): $f]" >> "$REVIEW_DIR/skipped.txt"
   elif [ "$(wc -c < "$f" | tr -d ' ')" -gt "$UNTRACKED_MAX" ]; then
     echo "[NOTE: untracked file skipped (over $UNTRACKED_MAX bytes): $f]" >> "$REVIEW_DIR/skipped.txt"
   else
-    _sos_git diff --no-ext-diff --no-color --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null
+    _sos_git diff --no-ext-diff --no-color --no-index -- /dev/null "$f" >> "$DIFF_FILE" 2>/dev/null || true
   fi
 done
 if [ ! -s "$LIST_FILE" ]; then
@@ -168,7 +173,8 @@ You are reviewing code with FULL PROJECT CONTEXT.
 
 SCOPE: all changes against HEAD in this working tree (staged, unstaged and untracked files).
 CHANGED FILES (full list): $LIST_FILE
-$(cat "$LIST_FILE")
+$(head -200 "$LIST_FILE")
+$([ "$(wc -l < "$LIST_FILE")" -gt 200 ] && echo "[NOTE: file list truncated: showing 200 of $(wc -l < "$LIST_FILE" | tr -d ' ') files. Read the full list: $LIST_FILE]")
 FULL DIFF: $DIFF_FILE
 Read the full diff file and the changed files themselves; do not review from the excerpt alone.
 
@@ -198,7 +204,8 @@ REVIEWEOF
 
 CODEX_OUT="${TMPDIR:-/tmp}/sos-quick-codex.txt"
 rm -f "$CODEX_OUT"  # an old result must not pass for this run
-if codex exec -s read-only -o "$CODEX_OUT" "$(cat "$PROMPT_FILE")" 2>"$REVIEW_DIR/codex-err.txt" && [ -s "$CODEX_OUT" ]; then
+# The prompt goes through stdin ("-"): a long prompt as one argument hits the OS argument limit.
+if codex exec -s read-only -o "$CODEX_OUT" - < "$PROMPT_FILE" 2>"$REVIEW_DIR/codex-err.txt" && [ -s "$CODEX_OUT" ]; then
   echo "Codex review 완료: $(wc -l < "$CODEX_OUT" | tr -d ' ') lines, 변경 파일 $(wc -l < "$LIST_FILE" | tr -d ' ')개"
 else
   echo "Codex 리뷰 실패: $(tail -1 "$REVIEW_DIR/codex-err.txt" 2>/dev/null)"

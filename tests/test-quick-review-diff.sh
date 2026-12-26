@@ -22,6 +22,7 @@ while [ $# -gt 0 ]; do
   case "$1" in -o) out="$2"; shift 2 ;; -s) shift 2 ;; exec) shift ;; *) prompt="$1"; shift ;; esac
 done
 [ "${STUB_FAIL:-0}" = 1 ] && exit 3
+[ "$prompt" = "-" ] && prompt="$(cat)" && echo stdin > "$CAPTURE/via.txt"
 printf '%s' "$prompt" > "$CAPTURE/prompt.txt"
 : > "$CAPTURE/files.txt"
 for p in $(printf '%s' "$prompt" | grep -oE '/[^ ]*sos-quick-review[^ ]*/[A-Za-z0-9._-]+' | sort -u); do
@@ -36,7 +37,7 @@ chmod +x "$STUB/codex"
 run_block() {
   CAPTURE="$(mktemp -d "${TMPDIR:-/tmp}/sos-qr-cap.XXXXXX")"
   export CAPTURE
-  (cd "$1" && PATH="$STUB:$PATH" "${2:-bash}" -c "$BLOCK") > "$CAPTURE/stdout.txt" 2>/dev/null
+  (cd "$1" && PATH="$STUB:$PATH" "${2:-bash}" ${3:+"$3"} -c "$BLOCK") > "$CAPTURE/stdout.txt" 2> "$CAPTURE/stderr.txt"
 }
 seen() { grep -qF -- "$1" "$CAPTURE/prompt.txt" "$CAPTURE/files.txt" 2>/dev/null; }
 has() { if "$@"; then echo 0; else echo 1; fi; }
@@ -132,7 +133,7 @@ echo "Q14 broken links and nested repos among new files do not break the block"
 setup_repo; ln -s /nonexistent/target "$R/dangling"; mkdir -p "$R/inner" && git -C "$R/inner" init -q
 echo 'LINK_MARK = 1' > "$R/real.py"; run_block "$R"
 expect "other new file still seen" 0 "$(has seen LINK_MARK)"
-expect "no shell error text" 1 "$(has grep -qiE 'integer expression|unary operator' "$CAPTURE/stdout.txt")"; rm -rf "$R" "$CAPTURE"
+expect "no shell error text" 1 "$(has grep -qiE 'integer expression|unary operator|no such file' "$CAPTURE/stdout.txt" "$CAPTURE/stderr.txt")"; rm -rf "$R" "$CAPTURE"
 
 echo "Q15 a related file with a space in its path stays whole"
 if command -v rg >/dev/null; then
@@ -142,6 +143,26 @@ if command -v rg >/dev/null; then
 else
   ok "rg missing, skipped"
 fi
+
+echo "Q16 a file name with a quote or backslash is listed and sent"
+setup_repo; echo 'QUOTE_MARK = 1' > "$R/a\"b\\c.py"; run_block "$R"
+expect "quoted name content seen" 0 "$(has seen QUOTE_MARK)"; rm -rf "$R" "$CAPTURE"
+
+echo "Q17 run from a subfolder, untracked files at the root are still sent"
+setup_repo; mkdir -p "$R/sub"; echo 'ROOT_NEW_MARK = 1' > "$R/root_new.py"; echo 'S = 1' > "$R/sub/s.py"
+git -C "$R" add sub && git -C "$R" commit -qm sub; echo 'S = 2' > "$R/sub/s.py"; run_block "$R/sub"
+expect "root untracked seen from sub" 0 "$(has seen ROOT_NEW_MARK)"; rm -rf "$R" "$CAPTURE"
+
+echo "Q18 the block survives errexit (bash -e and zsh -e)"
+setup_repo; echo 'ERREXIT_MARK = 1' > "$R/new_e.py"; run_block "$R" bash -e
+expect "bash -e reaches codex" 0 "$(has seen ERREXIT_MARK)"; rm -rf "$CAPTURE"
+if command -v zsh >/dev/null; then run_block "$R" zsh -e; expect "zsh -e reaches codex" 0 "$(has seen ERREXIT_MARK)"; rm -rf "$CAPTURE"; fi
+rm -rf "$R"
+
+echo "Q19 the prompt goes through stdin, and a long file list is cut with a notice"
+setup_repo; mkdir -p "$R/many"; for i in $(seq 1 600); do : > "$R/many/f_$i.txt"; done; run_block "$R"
+expect "prompt via stdin" 0 "$(has test -f "$CAPTURE/via.txt")"
+expect "list notice" 0 "$(has grep -qiE 'file list truncated' "$CAPTURE/prompt.txt")"; rm -rf "$R" "$CAPTURE"
 
 rm -rf "$STUB" "$TMPDIR"
 summary
