@@ -160,7 +160,7 @@ ac_12() {
 
 ac_31() {
   echo "== AC-31 versions and the release record"
-  local board marks code sos section first
+  local board marks code sos section
   board="$(jq -r .version "$BOARD/.claude-plugin/plugin.json")"
   marks="$(jq -r .version "$ROOT/plugins/sos-marks/.claude-plugin/plugin.json")"
   code="$(sed -nE "s/^export const VERSION = '([^']+)'.*/\\1/p" "$ROOT/plugins/sos-marks/hooks/marks.ts")"
@@ -176,16 +176,12 @@ ac_31() {
   sos="$(jq -r .version "$ROOT/plugins/sos/.claude-plugin/plugin.json")"
   if newer "$sos" 0.13.0; then ok "AC-31 sos says $sos, newer than 0.13.0"
   else bad "AC-31: sos says $sos, not newer than 0.13.0"; fi
-  # The release that shipped this feature: a version section newer than 0.13.0 that names both words. A later
-  # release (0.14.1, a fix) need not name the feature again; release.bats checks the current version's section.
-  first=""
-  while read -r v; do
-    newer "$v" 0.13.0 || continue
-    section="$(awk -v h="## $v (" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' "$ROOT/CHANGELOG.md")"
-    if grep -qF '작업 지도' <<<"$section" && grep -qF '열쇠말' <<<"$section"; then first=$v; break; fi
-  done < <(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+) \(.*/\1/p' "$ROOT/CHANGELOG.md")
-  if [ -n "$first" ]; then ok "AC-31 the $first section names 작업 지도 and 열쇠말"
-  else bad "AC-31: no CHANGELOG version section newer than 0.13.0 names both 작업 지도 and 열쇠말"; fi
+  # The release that ships this feature is 0.14.0 (DECISIONS D-21): its section names it. A later release
+  # (0.14.1, a fix) need not name it again; release.bats checks the current version has its own section.
+  section="$(awk -v h="## 0.14.0 (" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' "$ROOT/CHANGELOG.md")"
+  if [ -z "$section" ]; then bad "AC-31: CHANGELOG.md has no ## 0.14.0 section"
+  elif grep -qF '작업 지도' <<<"$section" && grep -qF '열쇠말' <<<"$section"; then ok "AC-31 the 0.14.0 section names 작업 지도 and 열쇠말"
+  else bad "AC-31: the 0.14.0 section lacks 작업 지도 or 열쇠말"; fi
   if (cd "$ROOT" && bats tests/release.bats >"$W/release.out" 2>&1); then ok "AC-31 tests/release.bats passes"
   else bad "AC-31: tests/release.bats fails: $(tail -5 "$W/release.out")"; fi
 }

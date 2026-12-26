@@ -149,11 +149,10 @@ has '셸 테스트' test-boardish.sh && bad "selected a test of a longer folder 
 has '셸 테스트' test-boardold.sh && bad "selected a test of plugins/sos-board.old" || ok "a dotted folder name is another folder"
 has '셸 테스트' test-myboard.sh && bad "selected a test of myplugins/sos-board" || ok "a folder under another name is another folder"
 has 'bats' mods.bats && ok "a mod file selects the bats naming its folder" || bad "mod bats: $OUT"
+printf '%s' "$OUT" | grep -q '경고: plugins/sos-board' && bad "warned about a mod file: $OUT" || ok "no warning for a mod file"
 git -C "$R" checkout -q -- .
 echo 'z' > "$R/plugins/sos/scripts/lonely.py"; OUT="$(pick)"
 has '셸 테스트' test-board.sh && bad "a sos file selected a mod test" || ok "plugins/sos/ is no mod folder"
-git -C "$R" checkout -q -- .
-printf '%s' "$OUT" | grep -q '경고: plugins/sos-board' && bad "warned about a mod file: $OUT" || ok "no warning for a mod file"
 git -C "$R" checkout -q -- .
 
 echo "T6 the repo rule points at it"
