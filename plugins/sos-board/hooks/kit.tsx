@@ -6,6 +6,8 @@ import type { EngineInterface } from 'claude-code'
 import type { Board, Decision, Gauge, Group, Groups, Log, Options, Saved, Screen, Task } from '../types'
 import type { Level } from './board'
 import { isMine } from './board'
+import type { About } from './explain'
+import { explainer } from './explain'
 import type { Reply } from './log'
 
 // Middle tones that read on a light and on a dark background.
@@ -60,6 +62,7 @@ export async function submitted($: EngineInterface, text: string): Promise<strin
 export function pieces($: EngineInterface, k: Kit) {
   const { e, isTerminal } = k
   const { Box, Text, Button } = $.ui.resolve(e)
+  const explained = explainer($, k)
 
   const small = (text: string) => <Text size="footnote" dimColor>{text}</Text>
   // Three states: running is a blue dot that blinks, waiting for a decision an orange ? that blinks, resting a gray dot.
@@ -87,12 +90,16 @@ export function pieces($: EngineInterface, k: Kit) {
       </Box>
     </Button>
   )
-  const group = (name: Group, title: string, count: number | null, rows: () => any) => (
-    <Box flexDirection="column" gap="xs">
-      {header(`group:${name}`, title, count, k.groups[name], () => k.fold(name))}
-      {k.groups[name] ? rows() : null}
-    </Box>
-  )
+  // `about` names the sentence that explains the title (explain.tsx).
+  const group = (name: Group, title: string, count: number | null, rows: () => any, about?: About) => {
+    const head = header(`group:${name}`, title, count, k.groups[name], () => k.fold(name))
+    return (
+      <Box flexDirection="column" gap="xs">
+        {about === undefined ? head : explained(about, head)}
+        {k.groups[name] ? rows() : null}
+      </Box>
+    )
+  }
   const part = (name: string, title: string, count: number | null, rows: () => any) => {
     const isOpen = k.screen.opened.includes(name)
     return (
@@ -133,5 +140,5 @@ export function pieces($: EngineInterface, k: Kit) {
       </Button>
     )
   }
-  return { Box, Text, Button, small, markOn, dot, row, arrow, header, group, part, keyedRow, back, decisionRow }
+  return { Box, Text, Button, explained, small, markOn, dot, row, arrow, header, group, part, keyedRow, back, decisionRow }
 }

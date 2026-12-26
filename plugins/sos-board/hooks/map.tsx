@@ -7,11 +7,11 @@ import { pieces } from './kit'
 
 export function taskMap($: EngineInterface, k: Kit) {
   const { saved, savedTasks } = k
-  const { Box, Text, small, group, keyedRow, back } = pieces($, k)
+  const { Box, Text, explained, small, group, keyedRow, back } = pieces($, k)
   return (
     <Box flexDirection="column" gap="lg" padding={1}>
       {back()}
-      <Text size="heading" weight="semibold">{'작업 지도'}</Text>
+      {explained('map', <Text size="heading" weight="semibold">{'작업 지도'}</Text>)}
       {savedTasks.length === 0 ? small('지난 대화가 저장한 일이 없어') : group('saved', '저장된 열린 작업', savedTasks.length, () => (
         <Box flexDirection="column" gap="md">
           {saved.map(one => (

@@ -1,6 +1,7 @@
 // What the first screen shows before anything is pressed: the three state marks and the "정해 줘" card.
 // They hold the behaviour #98 shipped, so splitting view.tsx (T0) cannot change it unseen.
 import { expect, test } from 'claude-code/testing'
+import { ABOUT } from './explain'
 import { ASK, BLOCK, LINE, PANE, finish, reply, sosSettings, start, texts, world } from './world'
 
 const pulses = async (ui: any) => (await ui.findAll({ type: 'Client' })).filter((c: any) => String(c.key).startsWith('pulse'))
@@ -193,7 +194,8 @@ test('TC-015-1 the first screen runs from what waits for an answer down to the m
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', advance: true })
   await finish($, BLOCK.replace(`  1. ${ASK}`, `  1. ${MINE_A}`))
   const ui = await $.ui.mount(PANE)
-  const lines = await textList(ui)
+  // A title's sentence (explain.tsx) is in the tree on the desktop, hidden until the pointer is on it: it is no row.
+  const lines = (await textList(ui)).filter(t => !(Object.values(ABOUT) as string[]).includes(t))
   const at = (head: string) => lines.findIndex(t => t.startsWith(head))
   const order = ['컨텍스트', '되짚기 꺼짐', '정해 줘', '이 대화에서 내가 할 일', '지금', '예정', '완료', '결정 모아 보기', '설정', '작업 지도 · 지난 대화 1개']
   for (const head of order) expect(at(head)).toBeGreaterThan(-1)
