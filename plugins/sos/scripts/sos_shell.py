@@ -348,6 +348,8 @@ def token_bases(
     out: list[tuple[Path, ...]] = []
     followed = 0
     stayed: tuple[Path, ...] = ()  # where a failed cd leaves the shell
+    stayed_depth = 0  # parenthesis depth of that cd
+    cd_in_seg = False  # the simple command now ending is that cd
     for i, raw in enumerate(tokens):
         stack.extend([current] * (len(raw) - len(raw.lstrip("("))))
         w = word(raw)
@@ -356,7 +358,10 @@ def token_bases(
             followed += 1
             target = cd_target(tokens, i) if w != "popd" else ""
             if w != "popd":
-                stayed = tuple(dict.fromkeys((*stayed, *failed_cd_bases(current, target))))
+                failed = failed_cd_bases(current, target)
+                if failed:
+                    stayed = tuple(dict.fromkeys((*stayed, *failed)))
+                    stayed_depth, cd_in_seg = len(stack), True
             current = moved(current, target, fallback)
             seg_base = current
         elif w == "git" and tool_moves:
@@ -371,14 +376,24 @@ def token_bases(
         if raw in SEPARATORS or raw.endswith(";") or closers(raw):
             for _ in range(closers(raw)):
                 current = stack.pop() if stack else current
-            if stayed and raw != "&&":
-                # a failed cd skipped only its && chain: what follows runs where the shell stayed
+            if stayed and ends_failed_cd(raw, cd_in_seg, len(stack) <= stayed_depth):
                 current, stayed = tuple(dict.fromkeys((*current, *stayed))), ()
+            cd_in_seg = False
             seg_base, seg_words = current, []
     if followed != len(DIR_WORD_RE.findall(command)) or DYNAMIC_RE.search(command):
         every = tuple(dict.fromkeys((*seen, *fallback)))
         return [every] * len(tokens)
     return out
+
+
+def ends_failed_cd(raw: str, cd_in_seg: bool, same_depth: bool) -> bool:
+    """The separator `raw` ends the && chain a failed cd skips.
+
+    The command after the chain runs where the shell stayed. A pipe ends the
+    chain only when the cd itself is in the pipeline (`cd x | cat > f`);
+    inside the chain (`cd x && a | b`) the whole pipeline is skipped.
+    Separators inside a deeper ( ) belong to the skipped part."""
+    return same_depth and raw != "&&" and (raw not in ("|", "|&") or cd_in_seg)
 
 
 def segments(tokens: list[str]) -> list[list[int]]:

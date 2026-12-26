@@ -1264,6 +1264,7 @@ cd docs; cd nonexistent; echo x > ../tests/test_auth.py
 cd missing && make; rm tests/test_auth.py
 git -C missing show HEAD:tests/test_auth.py > tests/test_auth.py
 cd missing | cat > tests/test_auth.py
+cd missing && (make; make test); rm tests/test_auth.py
 EOF
 check 0 "$R" <<'EOF'
 cd nonexistent; echo x > out.log
@@ -1273,6 +1274,7 @@ mkdir -p scratch-new/tests && cd scratch-new && echo x > tests/test_auth.py
 git clone ./source scratch-new && git -C scratch-new checkout HEAD -- tests/test_auth.py
 unzip a.zip -d extracted-new
 mkdir -p scratch-new/tests && cd scratch-new && echo x > tests/test_auth.py; pwd
+mkdir -p scratch-new/tests && cd scratch-new && echo x | tee tests/test_auth.py
 EOF
 
 echo "T46 an unreadable lock blocks, and a word with many slashes is judged quickly"
