@@ -136,8 +136,16 @@ tc_016_9() {  # the stealth gate in a repository without screens: no evidence pr
 # --- PR review regressions (codex, T4 first review) and AC-20 findings ---
 r_t4_1_hand_pass_without_files() {  # a PASS recorded by hand: no AC, no file
   two_pass; touch_tsx; ev_commit; write_result PASS; summary_file
-  ev_run body main --summary-file "$FK/summary.md"; body_args
-  ev_gh pr create --title t --body-file "$BF" "${ATTACH[@]}"
+  ev_run body main --summary-file "$FK/summary.md"
+  is "body refuses" 1 "$RC"
+  # the region such a result would render, put in the PR by hand: verify itself must refuse it
+  python3 - "$PLUGIN/scripts" "$(ev_result_path)" "$(pr_body)" <<'EOF'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from sos_evidence_pr import render_region
+r = json.load(open(sys.argv[2], encoding="utf-8"))
+open(sys.argv[3], "w", encoding="utf-8").write("요약\n\n" + render_region(r) + "\n")
+EOF
   ev_run verify main --pr 7
   is "verify exit 1" 1 "$RC"
   ev_gate

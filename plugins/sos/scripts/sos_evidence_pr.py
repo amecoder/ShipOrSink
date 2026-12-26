@@ -331,7 +331,7 @@ def compare(
         if parsed["entries"] or not parsed["no_evidence"]:
             problems.append(f"증거가 없는 커밋인데 영역이 「{NO_EVIDENCE}」가 아니야.")
         return problems
-    if not expected_files(result) or any(
+    if not result.get("acs") or any(
         not any(f["kind"] == "screenshot" for f in a["files"])
         for a in result.get("acs") or []
     ):
@@ -441,7 +441,7 @@ def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
         print(f"요약 파일을 읽지 못했어: {e}")
         return 2
     body = summary
-    if data["status"] == "PASS" and not expected_files(data):
+    if data["status"] == "PASS" and not data.get("acs"):
         print("증거 결과가 PASS 인데 파일이 없어. sos_evidence.py run 으로 다시 찍어.")
         return 1
     if data["status"] == "PASS":
