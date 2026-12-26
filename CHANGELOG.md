@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#121** `c9b803d` 수정: 없는 폴더로 cd 한 뒤 잠긴 시험을 고치던 틈
+  - 실패한 셸 `cd` 의 원래 폴더를 `&&` 사슬이 끝나는 곳부터 판정 기준에 되살리고, 리다이렉션은 `git -C`·`env -C` 를 따르지 않은 셸 기준으로도 본다. `main` 에서도 새던 `cd x && make; rm tests/y`, `git -C x show > tests/y` 도 막혔다
 - **#120** `1679c20` 기능: doctor gh 버전 안내와 PR 뒤 판정 도구 연결 안내 (화면 증거 T5)
   - `sos-doctor.py` 가 `gh` 2.99.0 미만이면 올리는 명령을 보인다. `references/verify-compound.md` 「PR 뒤 판정 도구와 잇기」. 쓰지 않던 `autopilot-flow.*` 그림 삭제. 화면 증거 PR 4 의 `done.sh` 19/19
 - **#119** `a536de1` 기능: ship 증거 단계와 스텔스 관문 증거 검사 (화면 증거 T4)
