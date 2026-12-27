@@ -168,6 +168,8 @@ is "도구를 쓰다 꺼진 대화를 다시 연 뒤" "$(gate "$(wrap "참고해
 is "다시 연 세션의 스텔스" "$(stealth false "$(wrap "배포해 줘")")" "true human"
 gate "$(ticket start)" >/dev/null; echo "$WORKING" >>"$TRANSCRIPT"
 is "다시 연 뒤 도구를 쓰는 중" "$(gate "$(wrap "참고해")")" unlocked
+turn "$WORKING"; mv "$TRANSCRIPT" "$R/away"; reopen 2>/dev/null; mv "$R/away" "$TRANSCRIPT"
+is "다시 연 때 기록 크기를 읽지 못했으면" "$(gate "$(wrap "참고해")")" locked
 PUB=""; rm -rf "$R/data/orch/opened"; reopen
 [ -e "$R/data/orch/opened" ] && bad "키를 적지 않으면 아무것도 적지 않는다" || ok "키를 적지 않으면 아무것도 적지 않는다"
 PUB="$(cat "$R/key.pub")"

@@ -137,6 +137,7 @@ def opened(data: dict[str, Any]) -> None:
         return
     path = opened_path(str(data["session_id"]))
     path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("unknown", encoding="utf-8")  # stays when the size cannot be read: mid_turn then says idle
     path.write_text(str(os.path.getsize(data["transcript_path"])), encoding="utf-8")
 
 
