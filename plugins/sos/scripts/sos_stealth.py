@@ -246,7 +246,7 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         )
         return 1
     a.feature_dir = fd.relative_to(root).as_posix()
-    from sos_stealth_merge import measure_problems  # pyright: ignore[reportMissingImports]
+    from sos_stealth_merge import measure_problems  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
     problems = approval_problems(root, a.feature_dir)
     problems += measure_problems(root / a.feature_dir, "design")
