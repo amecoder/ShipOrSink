@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Backend evidence: regression tests of the review findings on the T2 branch
 # (sos_effects_deps.py). r1_<n> is the test of [필수] n of the first review,
-# r2_<n> of the second one, r3_<n> of the third one (all 2026-12-27).
+# r2_<n> of the second one, r3_<n> of the third one (all 2026-12-27); r4_1 is
+# the TS ESM resolution added after it (DECISIONS.md D9).
 # Usage: test-ship-effects-deps-review.sh [prefix]   e.g. r1_3 runs only that case.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -166,10 +167,23 @@ r3_4_kotlin_property_getter() {  # a property with a getter: the name is before 
   kt_case Props.kt 'val answer get() = 42' b.answer
 }
 
+# --- TS ESM specifiers -------------------------------------------------------------
+
+esm_files() {
+  ts_files
+  printf 'export const e = 1;\n' > "$R/server/esm.mts"
+}
+r4_1_ts_esm_js_specifier() {  # './util.js' with only util.ts there means util.ts
+  base_tree esm_files
+  printf "import { x } from './util.js';\nimport { e } from './esm.mjs';\nexport const app = x + e;\n" > "$R/server/app.ts"
+  fx_commit; fx_run run main
+  new_is '[["server/app.ts", "server/esm.mts"], ["server/app.ts", "server/util.ts"]]'
+}
+
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^r[123]_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^r[1-4]_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
