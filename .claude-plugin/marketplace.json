@@ -21,6 +21,11 @@
       "description": "글자 색칠 mod. /sos:mods install marks 로 설치한다"
     },
     {
+      "name": "sos-continue",
+      "source": "./plugins/sos-continue",
+      "description": "컨텍스트 자동 이어 가기 mod. sos 설정 auto_continue 와 함께 쓴다. /sos:mods install continue 로 설치한다"
+    },
+    {
       "name": "sos-clear-probe",
       "source": "./plugins/sos-clear-probe",
       "description": "시험용 mod. 사람이 친 /clear 앞뒤 사건을 기록한다. 맥 앱 시험이 끝나면 지운다"

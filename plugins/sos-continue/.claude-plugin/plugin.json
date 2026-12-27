@@ -1,0 +1,5 @@
+{
+  "name": "sos-continue",
+  "version": "0.1.0",
+  "description": "sos 의 컨텍스트 자동 이어 가기 mod. sos 설정 auto_continue 를 켜고 가드가 기준을 넘었을 때 Claude 가 비우기를 요청하면, 이 세션의 그 요청만 받아 턴이 끝난 뒤 /clear 를 한 번 실행한다. 데스크톱 앱에서만 비운다. /sos-continue 로 기록을 본다"
+}

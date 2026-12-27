@@ -195,14 +195,15 @@ bash "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/sos/0.10.0/scripts/so
 }
 ```
 
-### 화면 mod 두 개
+### 화면 mod 세 개
 
-sos 는 Claude 화면을 바꾸는 mod 를 두 개 함께 낸다. mod 는 사용자 권한으로 도는 코드라 따로 설치하고, 끄면 실행되지 않는다.
+sos 는 Claude 화면과 동작을 바꾸는 mod 를 세 개 함께 낸다. mod 는 사용자 권한으로 도는 코드라 따로 설치하고, 끄면 실행되지 않는다.
 
 | 이름 | 하는 일 |
 |---|---|
 | `board` | 답의 맥락 줄과 열린 작업 목록을 옆 패널에 모아 보인다. 정한 것을 저장소별로 기록하고, sos 설정을 패널에서 바꾼다. `/fold` 로 열고 닫는다 |
 | `marks` | 답의 강조 표시를 색으로 그린다. 좋은 결과는 초록, 문제는 빨강, 개념은 보라, 핵심은 금색 상자다 |
+| `continue` | 컨텍스트 자동 이어 가기. 설정 `auto_continue` 를 켜면, 가드가 기준을 넘었을 때 Claude 가 보낸 이 세션의 비우기 요청을 받아 턴이 끝난 뒤 `/clear` 를 한 번 실행한다. 데스크톱 앱에서만 비우고, 조건이 빠지면 답 아래에 이유를 보인다. `/sos-continue` 로 기록을 본다 |
 
 ```text
 /sos:mods                 # 목록과 상태
@@ -247,6 +248,8 @@ sos 는 Claude 화면을 바꾸는 mod 를 두 개 함께 낸다. mod 는 사용
 | `restate_gate` | `true`/`false` (기본 `true`) | 되짚기 장치 |
 | `approval_words` | 쉼표로 나눈 말 (기본 빈 값) | 승인하는 말을 바꾼다. 비우면 내장 목록(승인·승인해·tmddls·진행해·진행하자·이대로 진행·이어서 진행·계속 진행·응·어·ㅇㅇ·dmd·그래·그러자·맞아·맞어·좋아·굿·추천대로·하자·시작하자·만들자·가자·yes·yep·yeah·ok·okay·sure·good·approve·approved·proceed·lgtm·agreed·continue·go ahead·sounds good·looks good·do it·let's go·let's do it·as recommended)을 쓴다. 영어는 대소문자를 가리지 않는다. 「이어서 진행해」「이대로 가자」「계속 하자」처럼 이어서·계속·이대로 바로 뒤의 진행해·진행하자·하자·가자·만들자도 승인이다. 목록에 없는 「~하자」(「커밋하자」, 「생략하자」 등)는 승인이 아니다. 「go」「right」「fine」 한 낱말은 다른 뜻으로도 자주 쓰여서 승인이 아니다 |
 | `context_guard_pct` | 1~95 의 정수, `0` 은 끔 (기본 `40`) | 컨텍스트 가드. 사용량이 이 퍼센트 이상이면 새 글마다, 도구 실행 뒤에는 세션당 한 번 Claude 에게 알린다. 자동 compact 가 꺼져 있으면 작업을 마무리하고 `/clear` 를 요청하라고, 켜져 있으면 「열린 작업」 목록을 최신으로 두라고 알린다 |
+| `auto_continue` | `true`/`false` (기본 `false`) | 컨텍스트 자동 이어 가기. 켜면 컨텍스트 가드가 기준을 넘었을 때 Claude 가 조건(지금 일을 검증까지 끝냄, 사용자 결정을 기다리지 않음, 백그라운드 작업·예약 없음 — `[clear-keepalive]` 는 세지 않음)을 채우면 가드가 알려 준 명령으로 비우기를 요청한다. `sos-continue` mod(`/sos:mods install continue`)가 같은 세션의 그 요청을 받아 턴이 끝난 뒤 `/clear` 를 한 번 실행하고, 새 대화는 저장된 열린 작업으로 이어 간다. 데스크톱 앱에서만 비운다. 터미널, 원격 접속으로 받은 글, mod 가 없을 때, `resume_hooks` 가 꺼졌을 때는 지금처럼 `/clear` 를 부탁한다 |
+| `resume_hooks` | `true`/`false` (기본 `true`) | 열린 작업 저장·이어 하기 훅. 세션이 끝날 때 마지막 답의 「열린 작업」을 `HANDOFF.md` 의 `open-tasks` 표식 사이에 세션별로, 기기 표식(`device=mac` 등, 환경 변수 `SOS_DEVICE` 로 바꿈)과 함께 저장한다. `/clear` 뒤에는 새 대화를 깨워 이 기기의 목록으로 이어 가게 하고, 앱이 비운 세션은 첫 글에 목록을 붙인다. 붙여 준 목록만 기록해 두었다가 그 세션이 끝날 때 바꾸므로, 다른 기기나 늦게 들어온 목록은 지우지 않는다. 사용자 `settings.json` 에 같은 일을 하는 개인 훅(`handoff-open-tasks.sh`·`clear-resume-wake.sh`·`clear-resume-first-prompt.sh`·`session-compact-recover.sh`)이 있으면 그 훅에 맡기고 물러난다 |
 | `grill_mode` | `batch`/`one`/`doc` (기본 `batch`) | `sos:grill` 의 질문 받는 방식. 위 「캐묻기」 절 |
 | `stealth_deny` | 쉼표나 줄바꿈으로 나눈 정규식 (기본 빈 값) | 스텔스 중 더 막을 명령. 내장 배포 차단 목록은 늘 켜져 있다 |
 | `stealth_wait_ci` | `true`/`false` (기본 `false`) | 켜면 스텔스 머지 관문이 CI 가 끝날 때까지 기다리고, 켜진 워크플로가 없는 저장소의 PR 도 머지를 허락한다 |
