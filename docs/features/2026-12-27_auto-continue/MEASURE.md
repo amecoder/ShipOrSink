@@ -84,12 +84,21 @@ GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, �
 - 린트: shellcheck(K19), ruff 0.15.4 check(K20), 새 Python 파일의 `ruff format --check`, `mypy --strict`(새·바꾼 파일에 오류 0, 기존 `sos_evidence_*`·`sos_effects.py` 의 오류 10건은 이 기능과 무관), markdownlint-cli2 0.23.2 로 바꾼 문서 12개 0건, `claude plugin validate plugins/sos-continue` 통과(아이콘 없음 경고만)
 - 크기: `restate_gate.py` 895줄 → 800줄. 새 파일 모두 400줄 이하, 50줄 넘는 함수 없음
 
+리뷰 1차 반영 뒤(`6e38ab2`, 샌드박스 밖에서 다시 잼):
+
+- 회귀 시험: `bash tests/test-auto-continue-review.sh` → PASS=56 FAIL=0 (고치기 전 `6160cbf` 에서 PASS=18 FAIL=38). mod 시험 31개 모두 통과(R1 12개, 고치기 전 10개 실패)
+- 완료 검사: `DONE 17/17`, exit 0. 이 문서: `CRITERIA 22/22 (수동 1)`, exit 0(K23 리뷰 회귀 줄을 더함)
+- 코디네이터 전체 검사에서 실패로 보였던 셋을 따로 다시 돌렸다: `test-restate-gate.sh` 1307/0(「바꾼 말에 다른 낱말이 섞이면 잠김」 포함), `test-mods.sh` 17/0(`claude plugin test sos-continue` 31 pass), `test-board-task-map.sh` 55/0, `test-measure-criteria-wiring.sh TC-011` 14/0. 셋 다 그 검사가 이 판을 고치는 도중(RED 커밋 뒤·수정 전)의 파일을 읽은 때였다
+- 린트: shellcheck, ruff 0.15.4 check·format(바꾼 파일), mypy --strict(바꾼 파일 0건), markdownlint 0건, `bats tests/lint.bats` 3/3, 패널 시험 229/229. `restate_gate.py` 800줄, 50줄 넘는 함수 없음
+
 판정: 채택. 반증 조건(보여 주지 않은 목록·다른 기기 목록 삭제, 개인 훅과 이중 동작, 다른 세션·하위 에이전트 요청으로 비움, 한 요청에 두 번 비움, 잠긴 턴의 다른 쓰기 통과)은 시험에서 하나도 일어나지 않았다.
 
 ## 확인하지 못한 것
 
 - 맥 앱에서 실제로 비우고 이어 가는지(K22): mod 시험 도구는 엔진의 `/clear` 를 흉내만 낸다. 맥에서 `auto_continue` 를 켜고 `/sos:mods install continue` 뒤, 가드가 알릴 때 요청 → 「mod 접수」 → 턴 뒤 `/clear` → 새 대화 첫 글이 `[clear-resume]` 인지, 앱 로그에 `Stopping session` 이 없는지 본다
 - `[clear-keepalive]` 예약 없이도 앱이 세션을 끄지 않는지(요청 8번, D11), 허락을 묻는 모드에서 `$.command.run` 이 묻는지
+- 실제 `CronList` 출력 모양: 머리글 줄이 있으면 mod 가 「예약 목록을 읽지 못했다」로 늘 비우지 않는다(D33)
+- 실제 엔진에서 `$.settings.read()` 가 `pluginConfigs` 를 돌려주는지(D26)
 - 실제 엔진에서 `prompt.submit` 의 `origin.kind` 가 원격 접속 글에 `bridge` 로 오는지(D9), 다른 세션 메시지가 `prompt.submit` 을 일으켜 대기 중인 비우기를 취소하는지
 - 리눅스·터미널: 터미널은 접수하지 않으므로(D12) 동작이 바뀌지 않는다. 리눅스 데스크톱 앱은 시험하지 않았다
 
