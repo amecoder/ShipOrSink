@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#130** `01f1173` 기능: 백엔드 증거 T4 — 예시 템플릿 (Python·TypeScript·Kotlin)
+  - `standards/common/testing-templates/effects/`(새): 효과 기록 스크립트 약속 README 와 Python(FastAPI)·TypeScript·Kotlin 예시. Testcontainers 로 DB·Kafka, WireMock 기록으로 바깥 호출, 버전은 `effects.sh` 한 곳에 renovate 주석과 함께
 - **#129** `33db468` 기능: 백엔드 증거 T3 — 트레이스 그림 (sos_effects_trace)
   - `sos_effects_trace.py`(새): 시나리오가 `SOS_EFFECTS_SPANS` 에 쓴 OpenTelemetry 스팬으로 서비스 간 호출 Mermaid 시퀀스 그림을 AC 마다 효과 결과 `trace` 에 싣는다. 스팬 이름은 열쇠·인증 낱말부터 끝까지 가린다(D10). 없으면 「N/A: OpenTelemetry 없음」
 - **#128** `419557c` 기능: 백엔드 증거 T2 — 의존 그래프 (sos_effects_deps)
