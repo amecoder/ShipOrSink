@@ -34,12 +34,23 @@ summary() {
   [ "$FAIL" -eq 0 ]
 }
 
-# measure_doc [result|design]: a complete MEASURE.md (plugins/sos/references/measure.md) on stdout.
-# design leaves the result section to its placeholder: the design check passes, the result check does not.
+# measure_doc [result|design] [criteria body|none]: a complete MEASURE.md (plugins/sos/references/measure.md)
+# on stdout. design leaves the result section to its placeholder: the design check passes, the result check
+# does not. The 「완료 기준요건」 section holds one row that passes in any git repo; a second argument replaces
+# its body, and none leaves the section out (a document written before that section existed).
 measure_doc() {
   local result='- `bash tests/x.sh` → FAIL=0
 판정: 채택'
   [ "${1:-result}" = design ] && result='<ship 전에 같은 명령으로 다시 재서 적는다>'
+  local crit='| # | 기준요건 | 확인 명령 | 통과 기준 |
+|---|---|---|---|
+| K1 (AC-01) | 저장소를 읽을 수 있다 | `git status --short` | exit 0 |'
+  [ -n "${2:-}" ] && crit="$2"
+  local section="## 완료 기준요건
+
+$crit
+"
+  [ "${2:-}" = none ] && section=""
   cat <<DOC
 ---
 type: measure
@@ -65,6 +76,7 @@ status: approved
 
 - AC-01: \`bash tests/x.sh\`
 
+$section
 ## 결과
 
 $result
