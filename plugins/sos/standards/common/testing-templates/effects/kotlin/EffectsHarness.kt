@@ -36,6 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.io.PrintStream
+import java.net.ServerSocket
 import java.math.BigDecimal
 import java.net.URI
 import java.net.URLDecoder
@@ -47,6 +48,7 @@ import java.sql.SQLException
 import java.time.Duration
 import java.time.temporal.TemporalAccessor
 import java.util.Properties
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
 
 // --- 프로젝트에 맞게 바꾸는 곳 ---------------------------------------------------------------
@@ -55,11 +57,10 @@ const val SERVICE = "api"
 val TABLES = listOf("orders")
 val TOPICS = listOf("order.created")
 val KEEP_HEADERS = setOf("content-type", "location", "idempotency-key") // all others never leave
-const val APP_PORT = 18080
 
 /** Arguments for the app's main; change them to what your app reads. */
-fun appArgs(db: PostgreSQLContainer, kafka: String, mock: String): Array<String> = arrayOf(
-    "--server.port=$APP_PORT",
+fun appArgs(port: Int, db: PostgreSQLContainer, kafka: String, mock: String): Array<String> = arrayOf(
+    "--server.port=$port",
     "--spring.datasource.url=${db.jdbcUrl}",
     "--spring.datasource.username=${db.username}",
     "--spring.datasource.password=${db.password}",
@@ -125,13 +126,14 @@ fun query(raw: String?): Map<String, List<String>> = raw.orEmpty().split("&").fi
 
 fun call(entry: JsonNode): Pair<Long?, Map<String, Any?>>? {
     val req = entry.get("request")?.takeIf { it.isObject } ?: return null
-    val uri = runCatching { URI(req.path("url").asText("")) }.getOrNull()
+    val rawUrl = req.get("url")?.takeIf { it.isTextual }?.asText().orEmpty()
+    val uri = runCatching { URI(rawUrl) }.getOrNull() // not a URL (e.g. "http://["): keep it as the path
     val resp = entry.get("response")?.takeIf { it.isObject } ?: entry.path("responseDefinition")
     val headers = req.path("headers").takeIf { it.isObject }
         ?.properties()?.associate { (k, v) -> k to (if (v.isArray) v.map { it.asText() } else v.asText()) }.orEmpty()
     return (req.get("loggedDate")?.takeIf { it.isNumber }?.asLong()) to mapOf(
         "method" to req.get("method")?.takeIf { it.isTextual }?.asText().orEmpty().ifEmpty { "?" },
-        "path" to uri?.rawPath.orEmpty(),
+        "path" to (uri?.rawPath ?: rawUrl),
         "query" to query(uri?.rawQuery),
         "headers" to keptHeaders(headers),
         "body" to body(req.get("body")?.takeIf { it.isTextual }?.asText()),
@@ -185,6 +187,20 @@ fun post(url: String, payload: Any?): Reply {
 
 fun get(url: String): String = HTTP.send(HttpRequest.newBuilder(URI(url)).build(), HttpResponse.BodyHandlers.ofString()).body()
 
+fun admin(method: String, url: String, r: Reply): Reply {
+    check(r.status in 200..299) { "WireMock $method $url answered ${r.status}: ${r.body.take(200)}" }
+    return r
+}
+
+/** POST JSON to a WireMock admin URL; a non-2xx answer (a rejected stub) fails the scenario. */
+fun adminPost(url: String, payload: Any?) { admin("POST", url, post(url, payload)) }
+
+/** GET a WireMock admin URL as JSON; a non-2xx answer fails the scenario. */
+fun adminGet(url: String): JsonNode {
+    val r = HTTP.send(HttpRequest.newBuilder(URI(url)).build(), HttpResponse.BodyHandlers.ofString())
+    return JSON.readTree(admin("GET", url, Reply(r.statusCode(), emptyMap(), r.body())).body)
+}
+
 /** "name:tag@sha256:…" as "name@sha256:…": the digest decides, the tag is for Renovate. */
 fun image(env: String): DockerImageName {
     val ref = System.getenv(env) ?: error("$env is not set: run through effects.sh")
@@ -218,9 +234,14 @@ fun readEvents(brokers: String): List<Map<String, Any?>> {
     val out = mutableListOf<Map<String, Any?>>()
     KafkaConsumer<String, String>(props).use { c ->
         c.subscribe(TOPICS)
-        val until = System.nanoTime() + Duration.ofSeconds(15).toNanos()
+        val assignBy = System.nanoTime() + Duration.ofSeconds(15).toNanos()
+        val cap = System.nanoTime() + Duration.ofSeconds(30).toNanos()
         var quiet = 0
-        while (System.nanoTime() < until && quiet < 3) { // three empty polls after assignment: done
+        while (quiet < 3) { // three empty polls (1.5 s) after the last message: done
+            check(c.assignment().isNotEmpty() || System.nanoTime() < assignBy) {
+                "the test consumer got no partition assignment in 15 s"
+            }
+            check(System.nanoTime() < cap) { "Kafka messages kept coming for 30 s" }
             val got = c.poll(Duration.ofMillis(500))
             got.forEach { out += mapOf("topic" to it.topic(), "key" to it.key(), "value" to body(it.value())) }
             quiet = if (got.isEmpty && c.assignment().isNotEmpty()) quiet + 1 else 0
@@ -229,15 +250,26 @@ fun readEvents(brokers: String): List<Map<String, Any?>> {
     return out
 }
 
-fun startApp(args: Array<String>) {
+/** A free ephemeral port, chosen by the OS. */
+fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+fun answers(port: Int): Boolean = runCatching { get("http://127.0.0.1:$port/") }.isSuccess
+
+/** Start the app's main on port and wait until it answers; its failure fails the scenario. */
+fun startApp(port: Int, args: Array<String>) {
+    check(!answers(port)) { "the app did not start: another server already answers on port $port" }
     val main = Class.forName(System.getenv("SOS_FX_MAIN_CLASS") ?: "com.example.ApplicationKt")
         .getMethod("main", Array<String>::class.java)
-    Thread { main.invoke(null, args) }.apply { isDaemon = true; start() }
+    val failed = AtomicReference<Throwable?>(null)
+    Thread { runCatching { main.invoke(null, args) }.onFailure { failed.set(it.cause ?: it) } }
+        .apply { isDaemon = true; start() }
     val until = System.nanoTime() + Duration.ofSeconds(90).toNanos()
-    while (runCatching { get("http://127.0.0.1:$APP_PORT/") }.isFailure) {
-        check(System.nanoTime() < until) { "the app did not answer on port $APP_PORT" }
+    while (!answers(port)) {
+        failed.get()?.let { error("the app did not start: ${it.javaClass.simpleName}: ${it.message}") }
+        check(System.nanoTime() < until) { "the app did not start: nothing answered on port $port in 90 s" }
         Thread.sleep(250)
     }
+    failed.get()?.let { error("the app did not start: ${it.javaClass.simpleName}: ${it.message}") }
 }
 
 fun run(name: String): Map<String, Any?> {
@@ -253,11 +285,12 @@ fun run(name: String): Map<String, Any?> {
                 .waitingFor(Wait.forHttp("/__admin/health").forPort(8080)).use { wm ->
                     db.start(); kafka.start(); wm.start()
                     val mock = "http://${wm.host}:${wm.getMappedPort(8080)}"
-                    sc.stubs.forEach { post("$mock/__admin/mappings", it) }
-                    startApp(appArgs(db, kafka.bootstrapServers, mock))
-                    val reply = sc.call("http://127.0.0.1:$APP_PORT")
+                    sc.stubs.forEach { adminPost("$mock/__admin/mappings", it) }
+                    val port = freePort()
+                    startApp(port, appArgs(port, db, kafka.bootstrapServers, mock))
+                    val reply = sc.call("http://127.0.0.1:$port")
                     val events = readEvents(kafka.bootstrapServers)
-                    val outbound = outboundFromJournal(JSON.readTree(get("$mock/__admin/requests")))
+                    val outbound = outboundFromJournal(adminGet("$mock/__admin/requests"))
                     System.getenv("SOS_EFFECTS_SPANS")?.takeIf { it.isNotEmpty() }
                         ?.let { File(it).writeText(JSON.writeValueAsString(spanRows(exporter))) }
                     return buildEffects(reply, TABLES.associateWith { readTable(db, it) }, events, outbound)

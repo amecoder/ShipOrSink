@@ -18,10 +18,12 @@ TPL="$PLUGIN/standards/common/testing-templates/effects"
 PY_H="$TPL/python/effects_harness.py"
 TS_H="$TPL/typescript/effects-harness.ts"
 KT_H="$TPL/kotlin/EffectsHarness.kt"
-TMPS=()
-cleanup() { local d; for d in "${TMPS[@]}"; do rm -rf "$d"; done; }
-trap cleanup EXIT
-tmp() { local d; d="$(mktemp -d "${TMPDIR:-/tmp}/sos-tpl.XXXXXX")"; TMPS+=("$d"); echo "$d"; }
+# one root for every temp folder, removed on exit (tmp runs in $(…) subshells, which cannot add to a list)
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sos-tpl.XXXXXX")"
+trap 'rm -rf "$TMP_ROOT"' EXIT
+tmp() { mktemp -d "$TMP_ROOT/d.XXXXXX"; }
+# no __pycache__ in the template folder (py_compile writes under the prefix)
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX="$TMP_ROOT/pycache"
 
 chk() { local d=$1; shift; if "$@"; then ok "$CUR $d"; else bad "$CUR $d"; fi; }
 has() { [ -f "$1" ] && grep -qF -- "$2" "$1"; }

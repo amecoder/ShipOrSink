@@ -54,6 +54,22 @@ async function post(url: string, body: unknown): Promise<Reply> {
   return { status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() };
 }
 
+function admin(method: string, url: string, r: Reply): Reply {
+  if (r.status < 200 || r.status > 299) throw new Error(`WireMock ${method} ${url} answered ${r.status}: ${r.body.slice(0, 200)}`);
+  return r;
+}
+
+/** POST JSON to a WireMock admin URL; a non-2xx answer (a rejected stub) rejects. */
+export async function adminPost(url: string, payload: unknown): Promise<void> {
+  admin("POST", url, await post(url, payload));
+}
+
+/** GET a WireMock admin URL as JSON; a non-2xx answer rejects. */
+export async function adminGet(url: string): Promise<unknown> {
+  const r = await fetch(url);
+  return JSON.parse(admin("GET", url, { status: r.status, headers: {}, body: await r.text() }).body);
+}
+
 // Scenario names carry the AC IDs they prove (sos_effects.py reads AC-\d+ from them).
 export const SCENARIOS: Record<string, Scenario> = {
   "AC-01 주문을 만들면 201 과 order.created": {
@@ -112,16 +128,24 @@ const record = (v: unknown): Record<string, unknown> | null =>
 function call(entry: unknown): { logged: unknown; out: Record<string, Json> } | null {
   const req = record(record(entry)?.request);
   if (!req) return null;
-  const u = new URL(typeof req.url === "string" ? req.url : "", "http://mock.invalid");
-  const query: Record<string, string[]> = {};
-  for (const [k, v] of u.searchParams) (query[k] ??= []).push(v);
+  const url = typeof req.url === "string" ? req.url : "";
+  // null prototype: query keys such as constructor or __proto__ are plain keys
+  const query: Record<string, string[]> = Object.create(null);
+  let path = url;
+  try {
+    const u = new URL(url, "http://mock.invalid");
+    path = u.pathname;
+    for (const [k, v] of u.searchParams) (query[k] ??= []).push(v);
+  } catch {
+    // not a URL (e.g. "http://["): keep it as the path
+  }
   const resp = record(record(entry)?.response) ?? record(record(entry)?.responseDefinition);
   const status = typeof resp?.status === "number" ? resp.status : null;
   return {
     logged: req.loggedDate,
     out: {
       method: typeof req.method === "string" ? req.method : "?",
-      path: u.pathname,
+      path,
       query,
       headers: headers(req.headers),
       body: body(req.body),
@@ -158,6 +182,19 @@ export function buildEffects(
 
 const log = (msg: string): void => void process.stderr.write(`effects-harness: ${msg}\n`);
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Wait until nothing arrived for quietMs (lastSeen: time of the last message), at most capMs. */
+export async function waitQuiet(lastSeen: () => number, quietMs: number, capMs: number): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < capMs && Date.now() - Math.max(lastSeen(), start) < quietMs) await sleep(20);
+}
+
+/** p, or a rejection with why after ms. */
+function within<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(why)), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 /** A local OTLP/HTTP JSON receiver; the documents it got, in order. */
 async function otlpReceiver(): Promise<{ endpoint: string; docs: string[]; close: () => void }> {
@@ -204,7 +241,7 @@ async function subscriber(brokers: string): Promise<{ events: unknown[]; settle:
   await admin.disconnect();
   const consumer = kafka.consumer({ groupId: "sos-effects" });
   const events: unknown[] = [];
-  let last = Date.now();
+  let last = 0;
   await consumer.connect();
   const joined = new Promise<void>((r) => consumer.on(consumer.events.GROUP_JOIN, () => r()));
   await consumer.subscribe({ topics: TOPICS, fromBeginning: true });
@@ -214,12 +251,14 @@ async function subscriber(brokers: string): Promise<{ events: unknown[]; settle:
       last = Date.now();
     },
   });
-  await joined;
-  const settle = async (): Promise<void> => {
-    const until = Date.now() + 10_000; // quiet for 1 s, at most 10 s
-    while (Date.now() < until && Date.now() - last < 1000) await sleep(100);
-    if (Date.now() - last >= 1000) await sleep(1000);
-  };
+  try {
+    await within(joined, 15_000, "the test consumer got no partition assignment in 15 s");
+  } catch (e) {
+    await consumer.disconnect();
+    throw e;
+  }
+  // quiet for 1 s after the last message (or after settle starts), at most 10 s
+  const settle = (): Promise<void> => waitQuiet(() => last, 1000, 10_000);
   return { events, settle, stop: () => consumer.disconnect() };
 }
 
@@ -238,7 +277,7 @@ async function run(name: string): Promise<Record<string, Json>> {
       .withExposedPorts(8080).withWaitStrategy(Wait.forHttp("/__admin/health", 8080)).start();
     stops.push(() => wm.stop());
     const mock = `http://${wm.getHost()}:${wm.getMappedPort(8080)}`;
-    for (const s of sc.stubs) await post(`${mock}/__admin/mappings`, s);
+    for (const s of sc.stubs) await adminPost(`${mock}/__admin/mappings`, s);
     const brokers = `${kafka.getHost()}:${kafka.getMappedPort(9093)}`;
     const sub = await subscriber(brokers);
     stops.push(sub.stop);
@@ -254,7 +293,7 @@ async function run(name: string): Promise<Record<string, Json>> {
     const reply = await sc.call(started.url);
     await sub.settle();
     await started.close();
-    const journal = await (await fetch(`${mock}/__admin/requests`)).json();
+    const journal = await adminGet(`${mock}/__admin/requests`);
     const spans = process.env.SOS_EFFECTS_SPANS;
     if (spans && otlp.docs.length) writeFileSync(spans, otlp.docs.join("\n") + "\n");
     return buildEffects(reply, await readDb(db.getConnectionUri()), sub.events, outboundFromJournal(journal));
@@ -263,14 +302,19 @@ async function run(name: string): Promise<Record<string, Json>> {
   }
 }
 
-async function main(argv: string[]): Promise<number> {
+/** Write to stdout and wait until the data is handed to the OS (a pipe may be read slowly). */
+function emit(text: string): Promise<void> {
+  return new Promise((ok, no) => process.stdout.write(text, (e) => (e ? no(e) : ok())));
+}
+
+export async function main(argv: string[], runScenario: (name: string) => Promise<Record<string, Json>> = run): Promise<number> {
   if (argv.length !== 1) return (log("usage: effects-harness.ts --list | <scenario>"), 2);
-  if (argv[0] === "--list") return (process.stdout.write(Object.keys(SCENARIOS).join("\n") + "\n"), 0);
+  if (argv[0] === "--list") return (await emit(Object.keys(SCENARIOS).join("\n") + "\n"), 0);
   if (!Object.hasOwn(SCENARIOS, argv[0])) return (log(`no scenario named ${JSON.stringify(argv[0])}`), 2);
   console.log = console.error; // only the effects JSON goes to stdout
   try {
-    const effects = await run(argv[0]);
-    process.stdout.write(JSON.stringify(effects) + "\n");
+    const effects = await runScenario(argv[0]);
+    await emit(JSON.stringify(effects) + "\n");
     return 0;
   } catch (e) {
     log(`scenario failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -281,5 +325,10 @@ async function main(argv: string[]): Promise<number> {
 // import.meta.main (Node 24.2+) is false when another module imports this one; older Node compares paths
 const entry = (import.meta as { main?: boolean }).main;
 if (entry ?? (!!process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)) {
-  main(process.argv.slice(2)).then((code) => process.exit(code));
+  // exitCode, not exit(): node exits once stdout is flushed. A handle a library leaves open
+  // (a socket, a timer) would keep node alive, so an unref'd timer ends it 2 s after the write.
+  main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+    setTimeout(() => process.exit(code), 2000).unref();
+  });
 }

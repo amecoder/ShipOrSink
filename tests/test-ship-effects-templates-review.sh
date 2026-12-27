@@ -44,10 +44,11 @@ time.sleep(1)
 d = json.loads(sys.stdin.read())
 sys.exit(0 if len(d["response"]["body"]) == 4 * 1024 * 1024 else 1)'
 }
-ts_no_hard_exit() { [ -f "$TS_H" ] && ! grep -qE 'process\.exit\(' "$TS_H" && grep -qF 'process.exitCode' "$TS_H"; }
+# process.exit( only as an unref'd fallback timer, which never cuts a pending write short
+ts_no_hard_exit() { [ -f "$TS_H" ] && ! grep -E 'process\.exit\(' "$TS_H" | grep -qv 'unref()' && grep -qF 'process.exitCode' "$TS_H"; }
 r1_1() {
   chk "4 MiB effects JSON arrives whole at a slow pipe reader" ts_big_write
-  chk "the entry point sets process.exitCode, never process.exit()" ts_no_hard_exit
+  chk "the entry point sets process.exitCode; process.exit() only as an unref fallback" ts_no_hard_exit
 }
 
 # --- r1_2: Kotlin app port ------------------------------------------------------------------
@@ -126,7 +127,7 @@ ts_journal() {
 const out = h.outboundFromJournal(JSON.parse(process.env.J));
 const q = JSON.parse(JSON.stringify(out[1]?.query ?? null));
 const ok = out.length === 3 && out[0].path === "/ok" && out[1].path === "/charges" && out[2].path === "http://["
-  && JSON.stringify(q) === JSON.stringify({ constructor: ["1"], __proto__: ["2"], toString: ["3"] });
+  && JSON.stringify(q) === '"'"'{"constructor":["1"],"__proto__":["2"],"toString":["3"]}'"'"';
 process.exitCode = ok ? 0 : 1;
 if (!ok) console.error(JSON.stringify(out));' 2>/dev/null
 }

@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -156,13 +157,20 @@ def _call(entry: Any) -> dict[str, Any] | None:
         return None
     raw_url = req.get("url")
     url: str = raw_url if isinstance(raw_url, str) else ""
-    parts = urllib.parse.urlsplit(url)
+    try:
+        parts = urllib.parse.urlsplit(url)
+        path, query = (
+            parts.path,
+            urllib.parse.parse_qs(parts.query, keep_blank_values=True),
+        )
+    except ValueError:  # not a URL (e.g. "http://["): keep it as the path
+        path, query = url, {}
     resp = entry.get("response") or entry.get("responseDefinition") or {}
     status = resp.get("status") if isinstance(resp, dict) else None
     return {
         "method": req["method"] if isinstance(req.get("method"), str) else "?",
-        "path": parts.path,
-        "query": urllib.parse.parse_qs(parts.query, keep_blank_values=True),
+        "path": path,
+        "query": query,
         "headers": _headers(req.get("headers")),
         "body": _body(req.get("body")),
         "status": status
@@ -290,20 +298,31 @@ def _otel_records(exporter: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _get_json(url: str) -> Any:
-    with urllib.request.urlopen(url, timeout=30) as r:  # noqa: S310  # a local test container
-        return json.loads(r.read().decode("utf-8"))
+def _admin(req: urllib.request.Request) -> bytes:
+    """One WireMock admin call; anything but a 2xx answer raises."""
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310  # a local test container
+            status, data = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, data = e.code, e.read()
+    if not 200 <= status < 300:
+        text = data[:200].decode("utf-8", "replace")
+        raise RuntimeError(
+            f"WireMock {req.get_method()} {req.full_url} answered {status}: {text}"
+        )
+    return data
 
 
-def _post_json(url: str, body: Any) -> None:
-    req = urllib.request.Request(  # noqa: S310  # a local test container
-        url,
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=30):  # noqa: S310
-        pass
+def admin_get(url: str) -> Any:
+    """GET a WireMock admin URL as JSON; a non-2xx answer raises."""
+    return json.loads(_admin(urllib.request.Request(url)).decode("utf-8"))  # noqa: S310
+
+
+def admin_post(url: str, body: Any) -> None:
+    """POST JSON to a WireMock admin URL; a non-2xx answer (a rejected stub) raises."""
+    data = json.dumps(body).encode()
+    headers = {"Content-Type": "application/json"}
+    _admin(urllib.request.Request(url, data=data, headers=headers, method="POST"))  # noqa: S310
 
 
 def _read_db(url: str) -> tuple[dict[str, Any], list[Any]]:
@@ -353,7 +372,7 @@ def run(name: str) -> dict[str, Any]:
     sc = SCENARIOS[name]
     with _containers() as (db_url, mock_url):
         for stub in sc.stubs:
-            _post_json(mock_url + "/__admin/mappings", stub)
+            admin_post(mock_url + "/__admin/mappings", stub)
         os.environ[DB_ENV] = db_url
         for env in MOCK_ENV:
             os.environ[env] = mock_url
@@ -368,7 +387,7 @@ def run(name: str) -> dict[str, Any]:
             "body": resp.content,
         }
         db, events = _read_db(db_url)
-        outbound = outbound_from_journal(_get_json(mock_url + "/__admin/requests"))
+        outbound = outbound_from_journal(admin_get(mock_url + "/__admin/requests"))
     write_spans(
         os.environ.get("SOS_EFFECTS_SPANS", ""), span_rows(_otel_records(exporter))
     )
