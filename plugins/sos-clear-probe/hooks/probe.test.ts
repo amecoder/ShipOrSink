@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { KEEPALIVE, cronAhead, jobId, stamp } from './probe'
+import { KEEPALIVE, cronAhead, jobId, ours, stamp } from './probe'
 
 const NOON = new Date('2026-12-27T12:00:00').getTime()
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -120,7 +120,7 @@ test('a refused delete keeps the id: the next /clear schedules no second job and
   on('tool.call', (_: any, e: any) => {
     calls.push(e)
     if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
-    if (e.tool === 'CronList') return { result: '1a2b3c4d one-shot', text: '1a2b3c4d one-shot' }
+    if (e.tool === 'CronList') return { result: `1a2b3c4d one-shot ${KEEPALIVE}`, text: `1a2b3c4d one-shot ${KEEPALIVE}` }
     if (refuse) throw new Error('막혔다')
     return { result: 'Deleted', text: 'Deleted' }
   })
@@ -168,7 +168,7 @@ test('a delete that answers isError while the job is listed keeps the id', { opt
   on('tool.call', (_: any, e: any) => {
     calls.push(e)
     if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
-    if (e.tool === 'CronList') return { result: '1a2b3c4d one-shot', text: '1a2b3c4d one-shot' }
+    if (e.tool === 'CronList') return { result: `1a2b3c4d one-shot ${KEEPALIVE}`, text: `1a2b3c4d one-shot ${KEEPALIVE}` }
     return { result: 'denied', text: 'denied', isError: true }
   })
   on('command.run', { command: 'clear' }, () => ({ text: '' }))
@@ -187,7 +187,7 @@ test('an empty error from CronDelete is a failure, and a job named only in the l
   on('tool.call', (_: any, e: any) => {
     calls.push(e)
     if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
-    if (e.tool === 'CronList') return { result: [{ id: '1a2b3c4d' }], text: '' }
+    if (e.tool === 'CronList') return { result: [{ id: '1a2b3c4d', prompt: KEEPALIVE }], text: '' }
     return { result: '', text: '', isError: true }
   })
   on('command.run', { command: 'clear' }, () => ({ text: '' }))
@@ -206,7 +206,7 @@ test('a delete that throws an empty error is a failure too', { options: { arm_ke
   on('tool.call', (_: any, e: any) => {
     calls.push(e)
     if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
-    if (e.tool === 'CronList') return { result: '1a2b3c4d', text: '1a2b3c4d' }
+    if (e.tool === 'CronList') return { result: `1a2b3c4d ${KEEPALIVE}`, text: `1a2b3c4d ${KEEPALIVE}` }
     throw new Error()
   })
   on('command.run', { command: 'clear' }, () => ({ text: '' }))
@@ -216,4 +216,11 @@ test('a delete that throws an empty error is a failure too', { options: { arm_ke
   await clock.advance(5_000)
   await $.command.run({ command: 'clear', args: '' })
   expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(1)
+})
+
+test('an id that only shows in another job is not ours: the job is gone and the next /clear arms again', () => {
+  const list = { text: '', result: [{ id: '1a2b3c4d', prompt: KEEPALIVE }] }
+  expect(ours(list, '1a2b3c4d')).toBe(true)
+  expect(ours({ text: '', result: [{ id: 'ffff0000', prompt: '빌드 1a2b3c4d 다시 보기' }] }, '1a2b3c4d')).toBe(false)
+  expect(ours({ text: `ffff0000 빌드 1a2b3c4d 다시 보기\n9999aaaa ${KEEPALIVE}`, result: '' }, '1a2b3c4d')).toBe(false)
 })

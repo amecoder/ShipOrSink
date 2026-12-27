@@ -55,11 +55,22 @@ export const arm = async ($: EngineInterface, why: string): Promise<void> => {
   }
 }
 
+// Whether one entry of the list names this job with the keep-alive text: an id alone can sit in another job's prompt.
+export const ours = (r: unknown, id: string): boolean => {
+  const o = r as { text?: unknown; result?: unknown }
+  const entries = [
+    ...(typeof o?.text === 'string' ? o.text.split('\n') : []),
+    ...(Array.isArray(o?.result) ? o.result.map(e => JSON.stringify(e)) : String(o?.result ?? '').split('\n')),
+  ]
+  return entries.some(e => e.includes(id) && e.includes('[clear-keepalive]'))
+}
+
 // Whether CronList still names the job; a list that cannot be read counts as named (keep the id, try again later).
 const listed = async ($: EngineInterface, id: string): Promise<boolean> => {
   try {
     const r = await $.tool.call({ tool: 'CronList' })
-    return (r as { isError?: unknown })?.isError === true || text(r).includes(id)
+    if ((r as { isError?: unknown })?.isError === true) return true
+    return ours(r, id)
   } catch {
     return true
   }
