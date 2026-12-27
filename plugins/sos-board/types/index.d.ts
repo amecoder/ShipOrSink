@@ -10,6 +10,8 @@ export type Ref = { session: string; number: number }
 export type Task = {
   when: string; text: string; state: string; note: string
   ask?: string; pick?: string; why?: string; after?: Ref[]; same?: Ref[]
+  // measure fields (docs/features/2026-12-26_measure-design): 가설, 기준선, 판정, 결과, 측정 문서
+  hypo?: string; base?: string; rule?: string; result?: string; doc?: string
 }
 export type Board = {
   context: Context | null

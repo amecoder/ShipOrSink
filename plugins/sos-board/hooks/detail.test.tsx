@@ -316,3 +316,37 @@ test('TC-024-3 it is marked as saved in the handoff file', async ($: any, on: an
   expect((await textList(ui)).some((l: string) => l.includes('HANDOFF 에 저장됨'))).toBe(true)
   await ui.unmount()
 })
+
+// 완료 측정 설계 (docs/features/2026-12-26_measure-design, AC-13): the measure fields follow 왜, only when written.
+test('MC-013-1 the measure fields follow 왜 in order', async ($: any, on: any) => {
+  const ui = await mounted($, on, listOf([
+    '  1. 지금 — 검사 속도 올리기 (결정 대기)',
+    '     정할 것: 캐시를 쓸지 / 추천: 쓴다 — 두 배 빨라',
+    '     왜: 머지가 느려',
+    '     가설: 캐시를 쓰면 검사가 절반이 된다',
+    '     기준선: `bash x.sh` → 120초',
+    '     판정: 60초 이하면 채택',
+    '     결과: 120초 → 55초, 채택',
+    '     측정 문서: docs/features/2026-12-27_cache/MEASURE.md',
+  ]))
+  await open(ui, '검사 속도 올리기')
+  const lines = await textList(ui)
+  const at = (t: string) => lines.findIndex((l: string) => l === t)
+  const order = ['정할 것', '내 추천', '왜', '가설', '기준선', '판정', '결과', '측정 문서']
+  for (const t of order) expect(at(t)).toBeGreaterThan(-1)
+  expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b))
+  expect(lines).toContain('120초 → 55초, 채택')
+  await ui.unmount()
+})
+
+test('MC-013-2 a measure field not written draws no heading', async ($: any, on: any) => {
+  const ui = await mounted($, on, listOf([
+    '  1. 지금 — 가설만 있는 일 (결정 대기)',
+    '     가설: 빨라진다',
+  ]))
+  await open(ui, '가설만 있는 일')
+  const lines = await textList(ui)
+  expect(lines).toContain('가설')
+  for (const t of ['기준선', '판정', '결과', '측정 문서']) expect(lines).not.toContain(t)
+  await ui.unmount()
+})
