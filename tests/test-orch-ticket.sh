@@ -37,7 +37,7 @@ PY
 wrap() { printf '<cross-session-message from="uds:x" from-name="o">\n%s\n</cross-session-message>' "$1"; }
 PUB="$(cat "$R/key.pub")"
 run() { # run <prompt> <command...>
-  local in; in=$(jq -nc --arg p "$1" --arg c "$R/repo" '{session_id: "s1", prompt: $p, cwd: $c, transcript_path: ""}'); shift
+  local in; in=$(jq -nc --arg p "$1" --arg c "$R/repo" --arg t "${TRANSCRIPT:-}" '{session_id: "s1", prompt: $p, cwd: $c, transcript_path: $t}'); shift
   env CLAUDE_CONFIG_DIR="$R/claude" CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_DATA="$R/data" \
     CLAUDE_PLUGIN_OPTION_ORCH_PUBLIC_KEY="$PUB" "$@" <<<"$in"
 }
@@ -71,6 +71,32 @@ is "멈춘 뒤 되살리기 기록" "$(stealth true "$(wrap "$(ticket revive)")"
 is "멈춘 뒤 시작 기록" "$(stealth true "$(wrap "$(ticket start)")")" "true stalled"
 is "세션 메시지에 든 「이어서 진행」" "$(stealth true "$(wrap "이어서 진행")")" "true stalled"
 PUB="" ; is "키를 적지 않으면 세션 메시지에 멈춘다" "$(stealth false "$(wrap "상태 알려 줘")")" "true human"
+
+PUB="$(cat "$R/key.pub")"
+echo "[O3] 추가 지시: 시작한 작업에만, 한 번씩"
+is "시작 기록" "$(gate "$(ticket start 'nonce="task"')")" unlocked
+M="$(ticket say 'uses={"say":1}' 'parent="task"')"
+is "시작한 작업의 추가 지시" "$(gate "$(wrap "$M")")" unlocked
+is "같은 지시를 한 번 더" "$(gate "$(wrap "$M")")" locked
+is "시작한 적 없는 작업의 추가 지시" "$(gate "$(wrap "$(ticket say 'uses={"say":1}' 'parent="other"')")")" locked
+is "처음 승인을 가리키지 않는 추가 지시" "$(gate "$(wrap "$(ticket say 'uses={"say":1}')")")" locked
+
+echo "[O4] 끼어든 메시지: 일하는 도중이면 풀린 턴을 그대로 두고, 쉬는 세션은 잠근다"
+TRANSCRIPT="$R/t.jsonl"
+WORKING='{"type":"assistant","message":{"stop_reason":"tool_use"}}'
+turn() { gate "$(ticket start)" >/dev/null; printf '%s\n' "$@" >"$TRANSCRIPT"; }
+turn "$WORKING" '{"type":"user","message":{"content":"ok"}}'
+is "도구를 쓰는 중" "$(gate "$(wrap "참고해")")" unlocked
+is "도구를 쓰는 중 사람의 글" "$(gate "이것도 해 줘")" locked
+is "잠긴 턴은 메시지로 풀리지 않는다" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING" '{"type":"assistant","message":{"stop_reason":"end_turn"}}'
+is "턴을 마친 뒤" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING" '{"type":"user","message":{"content":"[Request interrupted by user]"}}'
+is "사람이 멈춘 뒤" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING"; rm -f "$TRANSCRIPT"
+is "기록을 읽을 수 없으면" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING"; PUB=""
+is "키를 적지 않으면 전과 같이 잠근다" "$(gate "$(wrap "참고해")")" locked
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

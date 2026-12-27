@@ -63,6 +63,14 @@ def write_state(path: str, state: str, reason: str) -> None:
             json.dump(record, fh)
 
 
+def is_unlocked(path: str) -> bool:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh).get("state") == "unlocked"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def log_error(mode: str, exc: Exception) -> None:
     try:
         err = data_path("restate-gate.err")

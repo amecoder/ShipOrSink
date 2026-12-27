@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+TAIL_BYTES = 400_000
+INTERRUPTED = "[Request interrupted by user"
 CROSS_SESSION = "<cross-session-message"
 NAMESPACE = "orch-ticket"
 SIGNER = "orchestrator"
@@ -87,6 +89,35 @@ def repo_of(cwd: str) -> str:
     return found[1] if found else ""
 
 
+def spent(user: str, key: str) -> bool:
+    """Whether this reader has counted a use of this ticket."""
+    ledger = Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", f"{user}.json")
+    return ledger.exists() and int(json.loads(ledger.read_text(encoding="utf-8")).get(key, 0)) > 0
+
+
+def mid_turn(transcript: str) -> bool:
+    """Whether the session is in the middle of a turn: its last reply called a tool, and nobody stopped it
+    since. A transcript that cannot be read counts as idle."""
+    try:
+        with open(transcript, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(transcript) - TAIL_BYTES))
+            lines = fh.read().decode("utf-8", errors="ignore").splitlines()
+    except OSError:
+        return False
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # the first line of the tail may be cut
+        if not isinstance(row, dict) or row.get("isSidechain"):
+            continue
+        if row.get("type") == "user" and INTERRUPTED in line:
+            return False
+        if row.get("type") == "assistant":
+            return (row.get("message") or {}).get("stop_reason") == "tool_use"
+    return False
+
+
 def spend(user: str, key: str, limit: int) -> bool:
     """Count one use for this reader (the gate and stealth see the same prompt, so each counts its own)."""
     ledger = Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", f"{user}.json")
@@ -104,7 +135,7 @@ def spend(user: str, key: str, limit: int) -> bool:
 
 
 def accept(prompt: str, cwd: str, user: str) -> str | None:
-    """The ticket's kind (start, revive, event) when the prompt carries a good one, else None."""
+    """The ticket's kind (start, revive, event, say) when the prompt carries a good one, else None."""
     key = public_key()
     found = FORM.search(prompt) if key else None
     if found is None:
@@ -126,6 +157,9 @@ def accept(prompt: str, cwd: str, user: str) -> str | None:
             fits = here in ticket["hosts"] and repo_of(cwd) == ticket["repo"]
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
         if not fits or document != ticket["doc"] or time.time() >= ticket["exp"]:
+            return None
+        # a follow-up only counts where its task was started
+        if kind == "say" and not spent(user, f"{ticket['parent']}:start"):
             return None
         limit = int(ticket["uses"].get(kind, 0))
         return kind if spend(user, f"{ticket['nonce']}:{kind}", limit) else None

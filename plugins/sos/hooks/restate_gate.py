@@ -50,12 +50,13 @@ from restate_runs import (  # noqa: E402
 )
 from restate_state import (  # noqa: E402
     emit,
+    is_unlocked,
     log_error,
     session_of,
     state_path,
     write_state,
 )
-from orch_ticket import accept  # noqa: E402  # sys.path above
+from orch_ticket import accept, from_session, mid_turn, public_key  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
@@ -551,6 +552,14 @@ def run_prompt(data: dict[str, Any]) -> None:
     ):
         return  # a notification is not the user's words; with no data folder nothing is ever locked
     path = state_path(session_of(data))
+    # another session's message in the middle of an approved turn: not the user's words, so it neither
+    # approves nor takes the approval back. To an idle session it is a new prompt and locks.
+    keeps = (
+        bool(public_key())
+        and from_session(prompt)
+        and is_unlocked(path)
+        and mid_turn(str(data.get("transcript_path") or ""))
+    )
     try:
         write_state(path, "locked", "new-prompt")
     except OSError as exc:
@@ -563,6 +572,8 @@ def run_prompt(data: dict[str, Any]) -> None:
     try:
         if accept(prompt, str(data.get("cwd") or ""), "gate"):
             verdict = ("unlocked", "ticket")
+        elif keeps:
+            verdict = ("unlocked", "peer-message")
         else:
             verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
     except Exception as exc:  # unjudgeable: the turn stays locked
