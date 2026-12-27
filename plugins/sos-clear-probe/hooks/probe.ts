@@ -16,7 +16,8 @@ const WEEKS_AHEAD = 4
 
 let armOnClear = false
 
-const stamp = (ms: number): string => new Date(ms).toLocaleString('sv-SE')
+// Local time to the millisecond: a hook and the app log's `Stopping session` can fall in the same second.
+export const stamp = (ms: number): string => `${new Date(ms).toLocaleString('sv-SE')}.${String(ms % 1000).padStart(3, '0')}`
 
 export const note = async ($: EngineInterface, event: string, extra: Record<string, unknown> = {}): Promise<void> => {
   const at = stamp(await $.clock.now())
@@ -43,9 +44,11 @@ export const arm = async ($: EngineInterface, why: string): Promise<void> => {
   if (await $.store.get(CRON)) return note($, 'arm-skip', { why, reason: 'already armed' })
   try {
     const r = await $.tool.call({ tool: 'CronCreate', cron: cronAhead(await $.clock.now()), prompt: KEEPALIVE, recurring: false })
-    const id = jobId(text(r))
+    const isError = (r as { isError?: unknown })?.isError === true
+    // an error answer can carry other hex (a request id): only a scheduled job's answer names the job
+    const id = isError ? null : jobId(text(r))
     if (id) await $.store.set(CRON, id)
-    await note($, 'arm', { why, id, isError: (r as { isError?: unknown })?.isError === true })
+    await note($, isError ? 'arm-refused' : 'arm', { why, id, isError, ...(isError ? { error: text(r).slice(0, 200) } : {}) })
   } catch (err) {
     await note($, 'arm-refused', { why, error: String((err as Error)?.message ?? err).slice(0, 200) })
   }
@@ -54,11 +57,13 @@ export const arm = async ($: EngineInterface, why: string): Promise<void> => {
 export const drop = async ($: EngineInterface): Promise<void> => {
   const id = (await $.store.get(CRON)) as string | undefined
   if (!id) return
+  // the id is kept until the delete lands, so a refused delete neither forgets the job nor schedules a second one
   try {
     const r = await $.tool.call({ tool: 'CronDelete', id })
-    await note($, 'drop', { id, isError: (r as { isError?: unknown })?.isError === true })
+    if ((r as { isError?: unknown })?.isError === true) return note($, 'drop-refused', { id, error: text(r).slice(0, 200) })
+    await note($, 'drop', { id })
   } catch (err) {
-    await note($, 'drop-refused', { id, error: String((err as Error)?.message ?? err).slice(0, 200) })
+    return note($, 'drop-refused', { id, error: String((err as Error)?.message ?? err).slice(0, 200) })
   }
   await $.store.delete(CRON)
 }

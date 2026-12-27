@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { KEEPALIVE, cronAhead, jobId } from './probe'
+import { KEEPALIVE, cronAhead, jobId, stamp } from './probe'
 
 const NOON = new Date('2026-12-27T12:00:00').getTime()
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -94,3 +94,47 @@ test('/clear-probe reset empties the log', async ($: any, on: any) => {
   expect((await $.command.run({ command: 'clear-probe', args: 'reset' })).text).toContain('비웠어')
   expect(await log($)).toContain('기록이 없어')
 })
+
+test('the time keeps its milliseconds', () => {
+  expect(stamp(NOON + 100)).toMatch(/12:00:00\.100$/)
+  expect(stamp(NOON + 900)).toMatch(/12:00:00\.900$/)
+})
+
+test('an error answer from CronCreate stores no id and deletes nothing', { options: { arm_keepalive: true } }, async ($: any, on: any) => {
+  const clock = world(on)
+  const calls: any[] = []
+  on('tool.call', (_: any, e: any) => { calls.push(e); return { result: 'denied (request deadbeef)', text: 'denied (request deadbeef)', isError: true } })
+  on('command.run', { command: 'clear' }, () => ({ text: '' }))
+  await start($)
+  await $.command.run({ command: 'clear', args: '' })
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(5_000)
+  expect(calls.map(c => c.tool)).toEqual(['CronCreate'])
+  expect(await log($)).toContain('"event":"arm-refused"')
+})
+
+test('a refused delete keeps the id: the next /clear schedules no second job and the delete is tried again', { options: { arm_keepalive: true } }, async ($: any, on: any) => {
+  const clock = world(on)
+  const calls: any[] = []
+  let refuse = true
+  on('tool.call', (_: any, e: any) => {
+    calls.push(e)
+    if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
+    if (refuse) throw new Error('막혔다')
+    return { result: 'Deleted', text: 'Deleted' }
+  })
+  on('command.run', { command: 'clear' }, () => ({ text: '' }))
+  await start($)
+  await $.command.run({ command: 'clear', args: '' })
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(5_000)
+  await $.command.run({ command: 'clear', args: '' })
+  expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(1)
+  refuse = false
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(5_000)
+  expect(calls.filter(c => c.tool === 'CronDelete').map(c => c.id)).toEqual(['1a2b3c4d', '1a2b3c4d'])
+  expect(await log($)).toContain('"event":"drop-refused"')
+})
+
+// The kit cannot answer session.load (as sos-board's tests note), so the second way in is checked on the Mac (test 1).
