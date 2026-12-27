@@ -2,7 +2,9 @@
 # Backend evidence: regression tests of the review findings on the T3 branch
 # (sos_effects_trace.py). r1_<n> is the test of [필수] n of the first review,
 # r2_<n> of the second one (2026-12-27; r2_3 is its added generic secret rule,
-# r2_4 its [제안]).
+# r2_4 its [제안]), r3_<n> of the third one. Since the third review a masked
+# key or an auth scheme word hides everything to the end of the whole name, so
+# r2_1 and r2_2 check that the text after a separator is hidden too.
 # Usage: test-ship-effects-trace-review.sh [prefix]   e.g. r1_3 runs only that case.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -105,6 +107,7 @@ chain() {
   spans_repo "{'AC-10 x': $py]}"; fx_commit
   fx_run run main
 }
+arrows_lack() { chk "picture hides $2" bash -c '! grep -qF -- "$2" <<<"$1"' _ "$(arrows "$1")" "$2"; }
 lacks_all() { local x; for x in "$@"; do chk "no $x in results" results_lack "$x"; done; }
 arrows_have() { chk "picture shows $2" bash -c 'grep -qF -- "$2" <<<"$1"' _ "$(arrows "$1")" "$2"; }
 
@@ -113,15 +116,15 @@ r2_1_scheme_to_segment_end() {  # after an auth scheme word everything up to , ;
     'basic leak-a4, ok' 'Digest username="u" leak-a5' 'Negotiate leak-a6' 'apikey=leak-a7'
   state_is AC-10 ok
   lacks_all leak-a1 leak-a2 leak-a3 leak-a4 leak-a5 leak-a6 leak-a7 leak-a8 leak-a9
-  arrows_have AC-10 "| after"
-  arrows_have AC-10 ", ok"
+  arrows_lack AC-10 "| after"
+  arrows_lack AC-10 ", ok"
 }
 r2_2_markers_not_trusted() {  # a masked key loses its whole value whatever it starts with
   chain 'password=<가림>leak-b1' 'token=<가림> leak-b2' 'secret: <가림-1>leak-b3' 'x_password=leak-b4' \
     'Authorization:<가림>leak-b5' 'API_KEY = leak-b6; ok'
   state_is AC-10 ok
   lacks_all leak-b1 leak-b2 leak-b3 leak-b4 leak-b5 leak-b6
-  arrows_have AC-10 "; ok"
+  arrows_lack AC-10 "; ok"
 }
 r2_3_generic_secret_tokens() {  # long letter+digit tokens are masked; words and route paths stay
   # a JWT-shaped sample is built at run time so no secret-looking literal sits in the repo
@@ -147,10 +150,40 @@ r2_4_iso_forms() {  # every form datetime.fromisoformat reads is a start; non-AS
   state_is AC-03 깨짐
 }
 
+r3_1_key_value_past_separators() {  # a masked key hides the rest of the whole name, whatever separates it
+  chain 'password=abc|leak-ra' $'password=abc\r\nleak-rb' $'password=abc\tleak-rc' 'token=a;leak-rd' \
+    'secret=a,leak-re' $'password=a\u2028leak-rf' $'password=a\u3000leak-rg' 'x password=a & leak-rh'
+  state_is AC-10 ok
+  lacks_all leak-ra leak-rb leak-rc leak-rd leak-re leak-rf leak-rg leak-rh
+}
+r3_2_scheme_past_line_breaks() {  # an auth scheme word hides the rest of the name, line breaks too
+  chain $'Bearer\nleak-sa' $'Bearer\r\nleak-sb' $'Basic\tleak-sc' $'Token\u2029leak-sd' 'Bearer;leak-se' \
+    $'ApiKey\u00a0leak-sf' 'Negotiate,leak-sg'
+  state_is AC-10 ok
+  lacks_all leak-sa leak-sb leak-sc leak-sd leak-se leak-sf leak-sg
+}
+r3_3_mask_key_taken_literally() {  # a mask key with any characters is matched as it is written
+  spans_repo "{'AC-10 x': [
+    {'service': 'api', 'name': 'r', 'span_id': '1', 'parent_id': None, 'start': 1},
+    {'service': 'b', 'name': 'foo&bar=leak-ta', 'span_id': '2', 'parent_id': '1', 'start': 2},
+    {'service': 'c', 'name': 'x FOO&BAR: leak-tb', 'span_id': '3', 'parent_id': '2', 'start': 3},
+    {'service': 'd', 'name': 'a.b|c=leak-tc', 'span_id': '4', 'parent_id': '3', 'start': 4}]}"
+  printf '{"effects": {"mask": ["foo&bar", "a.b|c"]}}\n' > "$R/.sos-evidence.json"
+  fx_commit
+  fx_run run main
+  state_is AC-10 ok
+  lacks_all leak-ta leak-tb leak-tc
+}
+r3_4_key_in_disguise() {  # zero-width and full-width forms of a key are the key
+  chain $'pass\u200bword=leak-ua' $'\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff44=leak-ub' $'BEAR\u00adER leak-uc'
+  state_is AC-10 ok
+  lacks_all leak-ua leak-ub leak-uc
+}
+
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2)_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2|r3)_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
