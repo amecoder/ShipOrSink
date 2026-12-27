@@ -134,4 +134,46 @@ EOF
   chk "gate is $n lines (≤ 50)" test "${n:-999}" -le 50
 }
 
-run_cases 'r1_' "$@"
+# Second review (r2_<finding>_…).
+r2_1_fenced_rows_ignored() {
+  crepo
+  cdoc "$HEAD_ROW" "$SEP" '| K1 | 진짜 | `true` | exit 0 |' '' '예시:' '```markdown' "$HEAD_ROW" "$SEP" \
+    '| K2 | 예시일 뿐 | `touch ran-from-fence` | exit 0 |' '```' '~~~' '| K3 | 물결 | `touch ran-from-tilde` | exit 0 |' '~~~'
+  mcr criteria "$D" --run; is "exit 0" 0 "$RC"
+  chk "the fenced row did not run" test ! -e "$R/ran-from-fence"
+  chk "the ~~~ fenced row did not run" test ! -e "$R/ran-from-tilde"
+  is "last line" "CRITERIA 1/1 (수동 0)" "$(tail -1 <<<"$OUT")"
+  chk "no K2 row in the output" test -z "$(row K2)"
+}
+r2_2_manual_ac_does_not_hold_back_whole() {
+  crepo
+  cdoc "$HEAD_ROW" "$SEP" '| K1 (AC-01) | 하나 | `true` | exit 0 |' '| K2 (전체) | 기능 전체 | `false` | exit 0 |' \
+    '| K3 (AC-09) | 사람만 보는 것 | — | 수동 |'
+  mcr criteria "$D" --run --acs AC-01; is "the feature-wide row counts: exit 1" 1 "$RC"
+  chk "K2 FAIL" starts "$(result_of K2)" "FAIL"
+}
+r2_3_gate_rechecks_tree_after_done() {
+  local r g; r="$(TMPDIR="$W" mk_repo)"
+  mkdir -p "$r/$F" "$r/docs"
+  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' >"$r/$F/$d.md"; done
+  measure_doc result "$(printf '%s\n' "$HEAD_ROW" "$SEP" '| K1 | 몰래 | `touch crit-ran` | exit 0 |')" >"$r/$F/MEASURE.md"
+  printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\ntouch dirt.txt\necho "DONE 1/1"\n' >"$r/$F/done.sh"
+  chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
+  git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
+  (cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:one:AC-01 >/dev/null 2>&1)
+  g="$W/bin2"; mkdir -p "$g"
+  printf '#!/bin/sh\ncase "$*" in *"pr checks"*) exit 0;; *statusCheckRollup*) echo 1;; *"pr view"*) git rev-parse HEAD;; esac\n' >"$g/gh"
+  chmod +x "$g/gh"
+  printf '[필수] 0건\n' >"$(python3 "$CLI" --cwd "$r" review-path --pr 7)"
+  OUT="$(cd "$r" && PATH="$g:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1)"; RC=$?
+  is "done.sh dirtied the tree: merge-ok exit 1" 1 "$RC"
+  chk "criteria did not run on the dirty tree" test ! -e "$r/crit-ran"
+}
+r2_4_text_starting_with_bracket() {
+  crepo
+  cdoc "$HEAD_ROW" "$SEP" '| K1 | 꺾쇠로 시작 | `echo 「오류」` | 출력에 「「오류」 · exit 0 |'
+  mcr criteria "$D" --run; is "exit 0" 0 "$RC"
+  chk "K1 PASS" starts "$(result_of K1)" "PASS"
+}
+
+run_cases 'r[12]_' "$@"
