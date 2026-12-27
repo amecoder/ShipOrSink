@@ -16,12 +16,12 @@ approved_by: 사용자 (2026-12-26 대화 승인)
 
 ## 기준선
 
-구현 전 `feat/measure-design` 머리(`c9284a4`)에서 잰다.
+구현 전에 잰다. 앞 두 줄은 `feat/measure-design` 머리(`c9284a4`), 뒤 두 줄은 RED 커밋 직전의 `feat/measure-core`(`6bfc93d` 위, 새 시험만 더한 트리)에서 쟀다.
 
 - 측정 관련 문장: `grep -c '가설:' plugins/sos/output-styles/beginner-friendly.md` → 0
 - 판정 스크립트: `test -f plugins/sos/scripts/measure-check.py; echo $?` → 1 (없음)
-- 새 시험(RED 커밋 직후): `bash tests/test-measure-check.sh` 와 `bash tests/test-measure-hook.sh` 의 FAIL 수 → RED 커밋 때 적는다
-- 스텔스 시작: MEASURE.md 없는 승인된 기능 폴더에서 `sos_stealth.py start` 종료 코드 → RED 커밋 때 `tests/test-stealth-run.sh` 새 케이스로 잰다(지금은 0 으로 예상)
+- 새 시험(RED 커밋 직후, `feat/measure-core` 의 `6bfc93d` 위): `bash tests/test-measure-check.sh` → PASS=4 FAIL=42, `bash tests/test-measure-hook.sh` → PASS=16 FAIL=36 (출력이 없어야 하는 케이스는 훅이 없어도 통과한다), `bash tests/test-measure-docs.sh` → PASS=15 FAIL=46
+- 스텔스 시작: MEASURE.md 없는 승인된 기능 폴더에서 `sos_stealth.py start` 종료 코드 → 0 (`bash tests/test-stealth-run.sh TC-006-1` 이 exit 1 을 기대하고 0 을 받음). `bash tests/test-stealth-run.sh TC-006` → PASS=3 FAIL=7 (결과가 빈 채로 `merge-ok` 도 exit 0)
 
 ## 판정 기준
 

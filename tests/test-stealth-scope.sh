@@ -42,6 +42,7 @@ approved_repo() {
   local r; r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
   for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' > "$r/$F/$d.md"; done
+  measure_doc > "$r/$F/MEASURE.md"
   write_done "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
   echo "$r"
