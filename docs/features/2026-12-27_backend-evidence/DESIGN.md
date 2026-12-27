@@ -156,7 +156,9 @@ sequenceDiagram …
 - 순수 함수: `render_section(result) -> str | None`(`N/A` 면 `None`), `section_of(region_text) -> str | None`, `section_problems(result, body) -> list[str]`
 - 화면 쪽 `parse_region` 은 영역 글을 `\n## 백엔드 증거` 앞에서 자르고, 잘린 글에 `## 화면 증거` 가 없으면 화면 증거 절이 없는 것(`None`)으로 본다. 화면 결과 `N/A` 와 맞는다
 - `render_region(result, backend=None)`: 화면 절(지금과 같다) 뒤, 끝 표식 앞에 백엔드 절. 화면 절이 필요 없고(`body` 에서 `PASS` 가 아님, `update` 에서 `N/A`) 백엔드 절만 있으면 영역 안에 백엔드 절만
-- 칸 값은 짧은 JSON 글로(60자에서 자르고 `…`), `|` 는 `\|`, 줄바꿈은 공백. AC 마다 30줄까지
+- 칸 값은 짧은 JSON 글로(60자에서 자르고 `…`), 줄바꿈·제어 글자는 공백, `&`·`<`·`>`·`\|`·`\`·백틱·`*`·`~`·`[`·`]`·`#`·`@`·`!` 는 HTML 엔티티(D11). AC 마다 30줄까지
+- Mermaid 글은 백틱을 `'` 로, `<!--` 를 폭 없는 공백으로 끊고, `#` 로 시작하는 줄은 들여 쓴다. 그래서 값이 펜스·영역 표식·절 제목이 되지 못한다
+- 결과의 모양이 `run` 이 쓰는 것과 다르면(`acs` 가 목록이 아님 등) 그리지 않고 `ResultError` — `body`·`update` exit 1, `verify`·관문은 막음
 
 ### 스텔스 관문
 

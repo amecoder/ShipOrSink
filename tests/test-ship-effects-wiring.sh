@@ -101,6 +101,7 @@ print(t[s:e] if 0 <= s < e else "")
 EOF
 }
 in_region() { region "$1" | grep -qF -- "$2"; }
+not_in_region() { ! in_region "$@"; }
 region_count() { region "$1" | grep -cxF -- "$2" || true; }
 fences_paired() {  # every ``` line is a ```mermaid opener or a bare closer, in pairs
   python3 - "$1" <<'EOF'
@@ -154,7 +155,7 @@ tc_012_3() {  # SKIP (no effects.sh at HEAD): the reason and the graph
   is "body exit 0" 0 "$RC"
   chk "reason line" in_region "$BF" "건너뜀: effects.sh 없음"
   chk "dependency graph" in_region "$BF" "flowchart LR"
-  chk "no effects table" ! in_region "$BF" "| 칸 | 자리 |"
+  chk "no effects table" not_in_region "$BF" "| 칸 | 자리 |"
 }
 tc_012_4() {  # effects N/A or absent and screen N/A: no region
   wire_init; printf '# app 2\n' > "$R/README.md"; ev_commit
@@ -195,7 +196,7 @@ EOF
   ev_run update main --pr 7
   is "update exit 0" 0 "$RC"
   chk "new SHA in the section" in_region "$(pr_body)" "기록한 커밋 \`$(short)\`"
-  chk "old SHA gone" ! in_region "$(pr_body)" "기록한 커밋 \`$old\`"
+  chk "old SHA gone" not_in_region "$(pr_body)" "기록한 커밋 \`$old\`"
   python3 - "$(pr_body)" "$START" "$END" "$FK/outside2" <<'EOF'
 import sys
 t = open(sys.argv[1], encoding="utf-8").read()

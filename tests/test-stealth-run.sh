@@ -273,7 +273,8 @@ R_R2="$R"; G_R2="$G"  # R3 goes on with the repo of R2
 R="$(approved_repo)"; G="$(tmpd)"
 stub "$G" gh 'case "$*" in *"pr checks"*) exit 0;; *statusCheckRollup*) echo 1;; *"pr view"*) git rev-parse HEAD;; esac'
 cgate() { (cd "$R" && PATH="$G:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1); }
-printf 'x = 1  # HACK\n' > "$R/app.py"; git -C "$R" add app.py; git -C "$R" commit -qm "stopgap note"
+# app.sh, not a backend file: a backend change would also need the effects check (sos_effects.py gate)
+printf 'x = 1  # HACK\n' > "$R/app.sh"; git -C "$R" add app.sh; git -C "$R" commit -qm "stopgap note"
 printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
 OUT="$(cgate)"; RC=$?
 expect "a stopgap comment refuses the merge" 1 "$RC"
@@ -282,7 +283,7 @@ RF="$(python3 "$PLUGIN/scripts/sos_results.py" --cwd "$R" record comment-check P
 OUT="$(cgate)"; RC=$?
 expect "a PASS written by hand does not count: the gate checks again" 1 "$RC"
 grep -q '"status": "FAIL"' "$RF" && ok "the gate overwrote the hand-written result" || bad "result: $(cat "$RF")"
-printf 'x = 1  # read by the plugin loader\n' > "$R/app.py"; git -C "$R" commit -qam "say why"
+printf 'x = 1  # read by the plugin loader\n' > "$R/app.sh"; git -C "$R" commit -qam "say why"
 printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
 OUT="$(cgate)"; RC=$?
 expect "a plain comment passes the gate" 0 "$RC"
@@ -307,7 +308,7 @@ OUT="$(cgate)"; RC=$?
 expect "no rule file: lint-rules is N/A and the gate passes" 0 "$RC"
 OUT="$(PYTHONPATH="$PLUGIN/scripts" python3 -c 'from sos_stealth_merge import done_limit as d; print(d(0), d(100), d(560))' 2>&1)"
 [ "$OUT" = "540 470 30" ] && ok "done.sh gets what is left of the 570 s budget after the checks" || bad "done_limit: $OUT"
-git -C "$R" checkout -q main; printf 'y = 2\n' > "$R/app.py"; git -C "$R" add app.py; git -C "$R" commit -qm "main: app"
+git -C "$R" checkout -q main; printf 'y = 2\n' > "$R/app.sh"; git -C "$R" add app.sh; git -C "$R" commit -qm "main: app"
 git -C "$R" checkout -q feat/demo
 printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$R" review-path --pr 7)"
 OUT="$(cgate)"; RC=$?
