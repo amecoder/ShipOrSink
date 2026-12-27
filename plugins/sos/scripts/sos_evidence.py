@@ -10,7 +10,9 @@ from __future__ import annotations
 #   sos_evidence.py [--cwd DIR] verify <base> --pr N
 #   sos_evidence.py [--cwd DIR] gate   <base> --head SHA --pr N
 #
-# body, update and verify write and check the PR body region (sos_evidence_pr).
+# body, update and verify write and check the PR body region (sos_evidence_pr),
+# with the backend section of the effects result (sos_effects_pr) after the
+# screen one: body and update refuse an effects FAIL or ERROR.
 # run --preview-dir takes the as-is shots of the design preview (as-is.png,
 # as-is.AC-02.png): the to-be shots are taken at the as-is width and both sides
 # are kept with the evidence. gate is the stealth merge gate's check: it sorts
@@ -79,6 +81,7 @@ from sos_evidence_run import (  # noqa: E402  # pyright: ignore[reportMissingImp
     scenarios_of,
 )
 from sos_evidence_pr import cmd_body, cmd_gate, cmd_update, cmd_verify  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+import sos_effects_pr  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence_store import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     as_is_shots,
     discard,
@@ -172,7 +175,8 @@ def load_settings(root: Path) -> Settings:
         raise SettingsError(f"{SETTINGS_FILE} 를 읽지 못했어: {e}") from e
     if not isinstance(data, dict):
         raise SettingsError(f"{SETTINGS_FILE} 는 JSON 객체여야 해.")
-    unknown = sorted(set(data) - {"e2eDir", "mask"})
+    # "effects" belongs to the backend evidence (sos_effects.py), which checks it
+    unknown = sorted(set(data) - {"e2eDir", "mask", "effects"})
     if unknown:
         raise SettingsError(
             f"{SETTINGS_FILE} 에 모르는 열쇠가 있어: {', '.join(unknown)}"
@@ -692,13 +696,13 @@ def pr_command(cwd: Path, a: argparse.Namespace) -> int:
         return 2
     base = fork_point(cwd, base, head)
     if a.cmd == "body":
-        return cmd_body(store, head, base, Path(a.summary_file))
+        return cmd_body(store, head, base, Path(a.summary_file), sos_effects_pr)
     if a.cmd == "update":
-        return cmd_update(Path(root_s), store, head, base, a.pr)
+        return cmd_update(Path(root_s), store, head, base, a.pr, sos_effects_pr)
     if a.cmd == "gate":
         kinds = classify(Path(root_s), base, head)
         return cmd_gate(Path(root_s), store, head, base, a.pr, kinds)
-    return cmd_verify(Path(root_s), store, head, base, a.pr)
+    return cmd_verify(Path(root_s), store, head, base, a.pr, sos_effects_pr)
 
 
 if __name__ == "__main__":

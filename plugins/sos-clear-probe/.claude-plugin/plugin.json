@@ -1,0 +1,14 @@
+{
+  "name": "sos-clear-probe",
+  "version": "0.1.0",
+  "description": "시험용 mod — 사람이 친 /clear 앞뒤에 어떤 사건이 언제 오는지 기록한다(/clear-probe 로 본다). 설정을 켜면 /clear 를 받는 순간 [clear-keepalive] 예약을 걸고 새 대화가 시작되면 지운다. 시험이 끝나면 지운다",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "arm_keepalive": {
+      "type": "boolean",
+      "title": "/clear 때 예약 걸기",
+      "description": "켜면 /clear 를 받는 순간 [clear-keepalive] 예약(한 번만, 약 4주 뒤)을 걸고, 새 대화가 시작되고 5초 뒤 지운다",
+      "default": false
+    }
+  }
+}

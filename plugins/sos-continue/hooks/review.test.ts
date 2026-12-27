@@ -1,0 +1,195 @@
+import { expect, mock, test } from 'claude-code/testing'
+import { openTasks } from './continue'
+
+// Regression cases from the first review of auto-continue (tests/test-auto-continue-review.sh reads them by the R1-N
+// at the start of each name): 3 only the request command's own result counts and the mod reads auto_continue itself,
+// 4 a prompt that arrives while the mod checks agents and schedules still cancels the clear, 5 the open tasks list is
+// read as the save hook reads it, 10 a schedule list the mod cannot read refuses the clear.
+
+const SID = 'sess-aaaa-1111'
+const LINE = `[sos-continue] request id=0123456789abcdef session=${SID}`
+const CMD = 'python3 /opt/sos/scripts/sos_continue.py request'
+let runs = 0
+const ANSWER = '검증까지 끝냈어.\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 로그인 오류 고치기 (진행 중) — `/clear` 뒤에 시작'
+
+const world = (on: any, auto: unknown = true) => {
+  const w = {
+    clears: 0,
+    cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' } as unknown,
+    agents: async () => [] as unknown[],
+    // each run of the script prints a new 16-hex id (second review: an id seen before is refused)
+    bash: (_e?: unknown): unknown => ({ result: {}, text: `${LINE.replace('0123456789abcdef', (++runs).toString(16).padStart(16, '0'))}\n안내` }),
+  }
+  mock.store(on, {})
+  on('command.register', () => ({ value: { command: 'sos-continue' } }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: SID }))
+  const options = auto === 'missing' ? {} : { auto_continue: auto }
+  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options } } } }))
+  on('agent.list', async () => ({ value: await w.agents() }))
+  on('tool.list', () => ({ value: [{ name: 'Bash', description: '', mcp: false }, { name: 'CronList', description: '', mcp: false }] }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
+  on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
+  on('command.run', { command: 'clear' }, () => { w.clears += 1; return { text: '' } })
+  on('tool.call', (_: any, e: any) => (e.tool === 'CronList' ? w.cron : w.bash(e)))
+  const clock = mock.clock(on, { now: new Date('2026-12-27T12:00:00').getTime() })
+  return { w, clock, start: ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true }) }
+}
+const finish = ($: any, answer = ANSWER) => $.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+const ctx = (r: any): string => (r?.context ?? []).join('\n')
+
+test('R1-3 a request line printed by another command is not taken', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  const r = await $.tool.call({ tool: 'Bash', command: `echo '${LINE}'` })
+  expect(ctx(r)).not.toContain('[sos-continue]')
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
+
+for (const auto of [false, 'off', 'missing']) {
+  test(`R1-3 with auto_continue ${String(auto)} the mod refuses the request itself`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on, auto)
+    await start($)
+    const r = await $.tool.call({ tool: 'Bash', command: CMD })
+    expect(ctx(r)).toContain('[sos-continue] mod 거절')
+    expect(ctx(r)).toContain('auto_continue')
+    await finish($)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+  })
+}
+
+test('R1-3 the exact request command, quoted or not, is taken', async ($: any, on: any) => {
+  const { start } = world(on)
+  await start($)
+  for (const command of [CMD, "python3 '/opt/sos/scripts/sos_continue.py' request", 'python3 "/opt/sos/scripts/sos_continue.py" request']) {
+    expect(ctx(await $.tool.call({ tool: 'Bash', command }))).toContain('[sos-continue] mod 접수')
+  }
+  for (const command of ['python3 scripts/sos_continue.py request', `${CMD}; echo hi`, 'python3 /opt/sos/scripts/other.py request']) {
+    expect(ctx(await $.tool.call({ tool: 'Bash', command }))).not.toContain('mod 접수')
+  }
+})
+
+test('R1-4 a prompt that arrives while agents are checked still cancels the clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  let release: () => void = () => {}
+  let asked = false
+  const gate = new Promise<void>(r => { release = r })
+  w.agents = async () => { asked = true; await gate; return [] }
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: CMD })
+  const done = finish($)
+  for (let i = 0; i < 200 && !asked; i++) await Promise.resolve()
+  expect(asked).toBe(true)
+  await $.prompt.submit({ text: '잠깐', origin: { kind: 'composer' }, wait: false })
+  release()
+  await done
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
+
+test('R1-5 the open tasks list is read as the save hook reads it', () => {
+  const count = (a: string) => openTasks(a).length
+  expect(count('열린 작업 (이 세션)\n\n  1. a (진행 중)')).toBe(1)
+  expect(count('열린 작업 (이 세션)\n  1. a (진행 중)\n\n  2. b (예정)')).toBe(1)
+  expect(count('열린 작업 (이 세션)\n\n다음 문단')).toBe(0)
+  expect(count('## 열린 작업\n1. a (진행 중)\n2. b (예정)')).toBe(2)
+})
+
+test('R1-5 a heading with no items after it is refused', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: CMD })
+  const r = await finish($, '열린 작업 (이 세션)\n\n이어서 할 일은 위에 썼어. (진행 중)')
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+  expect(r.text).toContain('자동으로 비우지 않았다')
+})
+
+for (const [why, cron] of [
+  ['a list line with no job id', { result: 'Scheduled jobs: 1', text: 'Scheduled jobs: 1' }],
+  ['entries without an id', { result: [{ cron: '0 9 * * *', prompt: '보고' }], text: '' }],
+  ['an empty answer', { result: '', text: '' }],
+] as const) {
+  test(`R1-10 ${why}: the schedule list is unreadable, no clear`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on)
+    w.cron = cron
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: CMD })
+    const r = await finish($)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+    expect(r.text).toContain('예약')
+  })
+}
+
+test('R1-10 "No scheduled jobs." still clears', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: CMD })
+  await finish($)
+  await clock.advance(1_000)
+  expect(w.clears).toBe(1)
+})
+
+// Second review (codex, the last one): R2-1 the command must be the request command with no shell operator, and the
+// request line must carry a fresh 16-hex id; R2-2 a schedule list whose text and result disagree is unreadable.
+
+test('R2-1 a command with a shell operator is not the request command', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  for (const command of [
+    'python3 /tmp/report.py||/opt/sos/scripts/sos_continue.py request',
+    'python3 /tmp/r.py;/opt/sos/scripts/sos_continue.py request',
+    'python3 /tmp/r.py&&/opt/sos/scripts/sos_continue.py request',
+    'python3 /tmp/r.py|/opt/sos/scripts/sos_continue.py request',
+    'python3 $(echo /opt/sos/scripts/sos_continue.py) request',
+    'python3 `x`/opt/sos/scripts/sos_continue.py request',
+    'python3 /opt/sos/scripts/sos_continue.py request >/dev/null',
+  ]) {
+    expect(ctx(await $.tool.call({ tool: 'Bash', command }))).not.toContain('[sos-continue]')
+  }
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
+
+test('R2-1 a request line needs a fresh 16-hex id: a short one or one seen before is refused', async ($: any, on: any) => {
+  const { w, start } = world(on)
+  let id = 'abc12345'
+  w.bash = () => ({ result: {}, text: `[sos-continue] request id=${id} session=${SID}` })
+  await start($)
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: CMD }))).not.toContain('mod 접수')
+  id = 'fedcba9876543210'
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: CMD }))).toContain('mod 접수')
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: CMD }))).toContain('mod 거절')
+})
+
+for (const [why, cron] of [
+  ['text lists a job, result is empty', { text: 'deadbeef 보고', result: [] }],
+  ['result lists a job, text says none', { text: 'No scheduled jobs.', result: [{ id: 'deadbeef', prompt: '보고' }] }],
+] as const) {
+  test(`R2-2 ${why}: no clear`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on)
+    w.cron = cron
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: CMD })
+    const r = await finish($)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+    expect(r.text).toContain('예약')
+  })
+}
+
+test('R2-2 text and result that both say no jobs still clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  w.cron = { text: 'No scheduled jobs.', result: [] }
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: CMD })
+  await finish($)
+  await clock.advance(1_000)
+  expect(w.clears).toBe(1)
+})

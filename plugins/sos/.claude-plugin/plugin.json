@@ -81,6 +81,18 @@
       "description": "auto·200k·1m 중 하나. auto 는 ANTHROPIC_MODEL 과 설정 파일의 model 에 [1m] 이 있으면 1M, 없으면 200K 로 본다(토큰이 200K 를 넘으면 1M). 세션 중 /model 로 1M 모델을 골랐다면 1m 으로 적는다. auto 는 그 변경을 몰라 200K 기준으로 일찍 알린다.",
       "default": "auto"
     },
+    "auto_continue": {
+      "type": "boolean",
+      "title": "컨텍스트 자동 이어 가기",
+      "description": "켜면 컨텍스트 가드가 기준을 넘었을 때 Claude 가 조건(지금 일을 검증까지 끝냄, 사용자 결정을 기다리지 않음, 백그라운드 작업·예약 없음)을 채우면 비우기를 요청하고, sos-continue mod(/sos:mods install continue)가 턴이 끝난 뒤 /clear 를 한 번 실행한다. 새 대화는 저장된 열린 작업으로 이어 간다. 데스크톱 앱에서만 비우고, 터미널·원격 접속·mod 가 없을 때는 지금처럼 /clear 를 부탁한다. 저장·이어 하기 훅(resume_hooks)이 꺼져 있으면 비우지 않는다. 기본 꺼짐.",
+      "default": false
+    },
+    "resume_hooks": {
+      "type": "boolean",
+      "title": "열린 작업 저장·이어 하기 훅",
+      "description": "세션이 끝날 때 마지막 답의 열린 작업을 HANDOFF.md 에 기기 표식과 함께 세션별로 저장하고, /clear 뒤 새 대화를 깨워 이 기기의 목록으로 이어 가게 한다(앱이 비운 세션은 첫 글에 목록을 붙인다). 사용자 settings.json 에 같은 일을 하는 개인 훅(handoff-open-tasks.sh 등)이 있으면 그 훅에 맡기고 물러난다. 기본 켜짐, 끄려면 false.",
+      "default": true
+    },
     "grill_mode": {
       "type": "string",
       "title": "캐묻기 질문 받는 방식",

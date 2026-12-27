@@ -5,7 +5,9 @@ The sos output style (output-styles/beginner-friendly.md) asks two things of a r
 references/measure.md:
 - a reply that asks approval for a small change carries three lines, 가설:·측정:·기준:
 - a completion report puts 채택 or 기각 with the before and after numbers on the first line of 반영 후 결과
-When either is missing, the model is told before its next reply. The previous reply is not rewritten and
+- a feature's completion report (it names MEASURE.md, done.sh or DONE n/m) shows the 「완료 기준요건」 table with
+  its result column (a header row naming 기준요건 and 결과), or the `CRITERIA n/m` line of measure-check.py criteria
+When one is missing, the model is told before its next reply. The previous reply is not rewritten and
 nothing is blocked. Fenced code and the open-tasks list are left out: a line that only sits there does not count.
 A grill round (numbered questions, each with 추천:) asks approval of nothing yet and is not checked.
 Short replies count too: below MIN_REPLY_CHARS an approval reply needs the ask itself (진행할까), so a short
@@ -44,6 +46,16 @@ CHECK_LINE = "직접 확인:"
 # The next part of a report: a markdown heading, a bold-only line, or a numbered bold item (5. **개선안**).
 NEXT_PART = re.compile(r"^\s*(?:#{1,6}\s|\*\*[^*\n]+\*\*\s*$|\d+[.)]\s+\*\*)")
 VERDICT = re.compile(r"채택|기각")
+FEATURE_REPORT = re.compile(r"MEASURE\.md|done\.sh|\bDONE \d+/\d+")
+CRITERIA_LINE = re.compile(r"^\s*CRITERIA \d+/\d+", re.M)
+TABLE_HEADER = re.compile(r"^\s*\|.*기준요건.*\|", re.M)
+
+
+def has_criteria_table(text: str) -> bool:
+    """A criteria table with results: a header row naming 기준요건 and 결과, or the CRITERIA line."""
+    if CRITERIA_LINE.search(text):
+        return True
+    return any("결과" in m.group(0) for m in TABLE_HEADER.finditer(text))
 
 
 def plain_text(text: str) -> str:
@@ -110,6 +122,12 @@ def measure_findings(text: str) -> list[dict[str, str]]:
             "전후 수치를 쓴다(예: 채택 — FAIL 전 3 → 후 0)"
         )
         found.append({"rule": "measureVerdict", "why": why})
+    if REPORT.search(text) and FEATURE_REPORT.search(text) and not has_criteria_table(text):
+        why = (
+            "기능의 완료 보고인데 「완료 기준요건」 표가 없다. 「반영 후 결과」에 "
+            "`measure-check.py criteria <MEASURE.md> --run` 이 낸 표(기준요건마다 결과 칸)를 그대로 붙인다"
+        )
+        found.append({"rule": "criteriaTable", "why": why})
     return found
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List, install, turn on and turn off the sos mods (sos-board, sos-marks) through the claude plugin CLI.
+"""List, install, turn on and turn off the sos mods (sos-board, sos-marks, sos-continue) through the claude plugin CLI.
 
 Usage: sos_mods.py [list] | install <mod> | on <mod> | off <mod>
 Exit codes: 0 done, 1 a claude command failed, 2 a wrong argument.
@@ -37,6 +37,12 @@ MODS = (
         "sos-marks",
         "답의 글자 색칠",
         "/reload-plugins 를 친 다음 /clear 를 해. 표시 규칙은 대화마다 한 번 읽혀",
+    ),
+    Mod(
+        "continue",
+        "sos-continue",
+        "컨텍스트 자동 이어 가기 (설정 auto_continue)",
+        "/reload-plugins 를 치거나 새 창을 열어. sos 설정 auto_continue 도 켜야 비운다",
     ),
 )
 ACTIONS = {

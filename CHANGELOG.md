@@ -7,6 +7,22 @@
 
 ## 다음 릴리스
 
+- **#133** `39fc1e8` 기능: 컨텍스트 자동 이어 가기 (저장·이어 하기 훅·sos-continue mod·되짚기 장치)
+  - 설정 `auto_continue`(기본 끔)·`resume_hooks`(기본 켬). 개인 저장·깨우기·첫 글·복구 훅을 sos 로 옮김(기기 표식, 보여 준 목록만 바꾸기). 새 mod `sos-continue` 가 가드 뒤 정확한 요청 명령을 받아 턴이 끝나면 `/clear` 를 한 번 실행. 되짚기 장치: 다른 세션 메시지는 잠금을 바꾸지 않고, 선택지 하나 고른 답은 승인(거절 선택지는 잠금). 맥 실제 확인 전이라 기본 끔
+- **#132** `2ac4d70` 기능: 완료 기준요건 출력 (measure-check criteria·관문·출력 스타일)
+  - `MEASURE.md` 「완료 기준요건」 절(기준요건·확인 명령·통과 기준)과 `measure-check.py criteria [--run]`: 명령을 셸 없이 저장소 루트에서 돌려 PASS·FAIL·MANUAL 표와 `CRITERIA 통과/전체` 를 낸다. spec 승인 묶음·ship PR 본문·스텔스 관문·완료 보고 알림이 이 표를 쓴다. 절이 없는 옛 문서는 알림만
+- **#131** `d1aa9a0` 기능: 백엔드 증거 T5 — ship 연결 (본문 절·머지 관문·스킬 문서)
+  - `sos_effects_pr.py`(새)·`sos_evidence_pr.py`: PR 본문 증거 영역에 `## 백엔드 증거` 절(효과 차이 표·의존 그림·트레이스 그림). 스텔스 머지 관문에 `effects`, `run` 이 남긴 기록 표시가 맞는 결과만 받는다. ship·cycle 스킬과 `references/backend-evidence.md`
+- **#130** `01f1173` 기능: 백엔드 증거 T4 — 예시 템플릿 (Python·TypeScript·Kotlin)
+  - `standards/common/testing-templates/effects/`(새): 효과 기록 스크립트 약속 README 와 Python(FastAPI)·TypeScript·Kotlin 예시. Testcontainers 로 DB·Kafka, WireMock 기록으로 바깥 호출, 버전은 `effects.sh` 한 곳에 renovate 주석과 함께
+- **#129** `33db468` 기능: 백엔드 증거 T3 — 트레이스 그림 (sos_effects_trace)
+  - `sos_effects_trace.py`(새): 시나리오가 `SOS_EFFECTS_SPANS` 에 쓴 OpenTelemetry 스팬으로 서비스 간 호출 Mermaid 시퀀스 그림을 AC 마다 효과 결과 `trace` 에 싣는다. 스팬 이름은 열쇠·인증 낱말부터 끝까지 가린다(D10). 없으면 「N/A: OpenTelemetry 없음」
+- **#128** `419557c` 기능: 백엔드 증거 T2 — 의존 그래프 (sos_effects_deps)
+  - `sos_effects_deps.py`·`sos_effects_deps_js.py`(새): 바꾸기 전·후 커밋에서 저장소 안 import(Python·TS/JS·Kotlin/Java)를 뽑아 새 의존만 강조한 Mermaid 그림을 효과 결과 `deps` 에 싣는다. 정적 근사라 놓치는 경우는 D9
+- **#126** `b02d8b6` 기능: 백엔드 증거 T1 — 효과 기록 (sos_effects.py run)
+  - `plugins/sos/scripts/sos_effects.py`·`sos_effects_diff.py`(새): 프로젝트의 `effects.sh` 를 바꾸기 전·후 커밋 사본에서 돌려 AC 시나리오마다 응답·DB 행·이벤트·바깥 HTTP 차이를 결과(검사 이름 `effects`)로 남긴다. 시각·ID 고정, 가림 뒤에만 디스크에 쓴다. 아직 ship 이 부르지 않는다(T5)
+- **#125** `b78de72` 기능: 사람이 친 /clear 앞뒤를 기록하는 시험용 mod
+  - `plugins/sos-clear-probe/`: 맥 앱에서 `/clear` 앞뒤 사건 시각을 기록하고, 설정 `arm_keepalive` 를 켜면 `/clear` 때 `[clear-keepalive]` 예약을 걸고 지운다. 시험 순서는 `docs/plans/2026-12-27_clear-이어하기-맥-시험.md`. 맥 시험 뒤 자동 비우기 요청 1~15번 스펙을 쓰고, 구현이 머지되면 이 mod 를 지운다
 - **#123** `55c4310` 기능: 완료 측정 설계 sos 본체 (가설·기준선·판정·재측정)
   - `MEASURE.md` 와 `measure-check.py design|result|table`, 스텔스 시작·머지 관문의 측정 검사, ship 2단계의 결과 검사와 PR 표 「측정」 줄, 답 검사 훅(설정 `measure_check`, 기본 켬), 출력 스타일의 세 줄과 새 열쇠말. 패널 칸은 다음 PR
 - **#121** `c9b803d` 수정: 없는 폴더로 cd 한 뒤 잠긴 시험을 고치던 틈
