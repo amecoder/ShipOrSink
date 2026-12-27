@@ -211,8 +211,9 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> 
     # wait for the process, not for the end of its output: a child left in
     # the background (or in a session of its own) may hold the pipes open
     bufs: list[bytearray] = [bytearray(), bytearray()]
+    stop = threading.Event()
     readers = [
-        threading.Thread(target=_drain, args=(pipe, buf), daemon=True)
+        threading.Thread(target=_drain, args=(pipe, buf, stop), daemon=True)
         for pipe, buf in ((proc.stdout, bufs[0]), (proc.stderr, bufs[1]))
     ]
     for t in readers:
@@ -227,17 +228,23 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> 
         proc.wait()
     for t in readers:
         t.join(DRAIN_GRACE)
+    # a reader still blocked on a pipe some stray process holds keeps nothing more
+    stop.set()
     out, err = (bytes(b).decode("utf-8", errors="replace") for b in bufs)
     return Proc(proc.returncode, out, err, timed_out)
 
 
 DRAIN_GRACE = 2.0  # seconds to read what is left after the process ended
+MAX_OUTPUT = 32 * 1024 * 1024  # bytes kept per stream; more is not one effects JSON
 
 
-def _drain(pipe: Any, buf: bytearray) -> None:
+def _drain(pipe: Any, buf: bytearray, stop: threading.Event) -> None:
     try:
         for chunk in iter(lambda: pipe.read1(65536), b""):
-            buf.extend(chunk)
+            if stop.is_set():
+                return
+            if len(buf) < MAX_OUTPUT:
+                buf.extend(chunk[: MAX_OUTPUT - len(buf)])
     except (OSError, ValueError):
         pass
 

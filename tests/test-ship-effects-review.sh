@@ -151,6 +151,7 @@ r2_1_background_child() {  # a child left in the background keeps the pipe: stil
   chk "done within 10 s" test $(( $(date +%s) - s )) -lt 10
 }
 r2_2_own_session_child() {  # a child in a session of its own holds the pipe past the limit
+  chk "setsid is here (the case needs it)" command -v setsid
   fx_init; touch_api
   own_recorder "setsid sleep 20 & echo \"$empty_json\"; exit 0"; fx_commit
   local s; s=$(date +%s); SOS_EFFECTS_TIMEOUT=4 fx_run run main
@@ -161,11 +162,28 @@ r2_4_masked_db_reordered() {
   is "db_rows masked whole, rows read in another order: no diff" "[]" \
     "$(prepared_rows '{"db_rows": {"t": [{"n": "a"}, {"n": "b"}]}}' '{"db_rows": {"t": [{"n": "b"}, {"n": "a"}]}}' '["db_rows"]')"
 }
+r3_1_stray_writer_kept_out() {  # a stray writer after the end does not grow memory
+  local pidf out
+  pidf="$(mktemp "${TMPDIR:-/tmp}/sos-fx-pid.XXXXXX")"; FX_TMPS+=("$pidf")
+  out="$(py "
+import os, resource, time, sos_effects
+from pathlib import Path
+cmd = 'setsid bash -c \"echo \$\$ > $pidf; exec yes\" & until [ -s $pidf ]; do sleep 0.05; done; echo done'
+p = sos_effects.capture(['bash', '-c', cmd], Path('.'), dict(os.environ), 10)
+a = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+time.sleep(2)
+b = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print('grew' if b - a > 100 * 1024 else 'flat', len(p.stdout) <= sos_effects.MAX_OUTPUT)
+" 2>&1)"
+  [ -s "$pidf" ] && kill "$(cat "$pidf")" 2>/dev/null
+  chk "the stray writer was up (else the case measures nothing)" test -s "$pidf"
+  is "memory flat after capture, output capped" "flat True" "$out"
+}
 
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2|s1)_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2|r3|s1)_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
