@@ -586,7 +586,7 @@ def judge_prompt(data: dict[str, Any]) -> None:
     ticket = None
     custom = custom_words()
     try:
-        ticket = accept(prompt, "gate", data)
+        ticket = accept(prompt, data)
         if ticket:
             verdict = ("unlocked", "ticket")
         elif keeps:

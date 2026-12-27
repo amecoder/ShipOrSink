@@ -4,7 +4,7 @@
 The user approves a task document once, on the machine that hands out work. That machine signs a ticket
 holding the document's hash, the repository, the allowed machines, an expiry and what it is for; it works once.
 A prompt that carries a good ticket is then as good as the user's approval for that one document, so the
-restate gate unlocks the turn (restate_gate.py) and a paused stealth run may go on (stealth_loop.py).
+restate gate unlocks the turn (restate_gate.py). A ticket never resumes a stealth run: only a person does.
 
 Off unless the plugin option `orch_public_key` holds the signer's ssh public key. The option is read from
 the environment alone, like the stealth options: a run can write settings.json, and must not be able to
@@ -45,8 +45,9 @@ OPENING = (
 )
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
 PEER = re.compile(rf"\s*{OPENING}.*</cross-session-message>\s*", re.S)
+# git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
-    r"(?:https://(?:[^/@?#\s]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([\w.-]+/[\w.-]+?)(?:\.git)?/?"
+    r"(?:https://(?:[^/@?#\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?"
 )
 
 
@@ -70,16 +71,6 @@ def not_the_user(prompt: str) -> bool:
     """True for anything that claims to be a ticket or another session's message, well formed or not: no word
     in it may count as the user's approval. Looser than from_session, which gives something."""
     return "[orch-ticket" in prompt or prompt.lstrip().startswith("<cross-session-message")
-
-
-def latest_root(session: str) -> str:
-    """The approval behind the task this session started last; empty when it started none."""
-    try:
-        used = json.loads(Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", "used.json").read_text(encoding="utf-8"))
-        starts = [e for e in used.values() if e["kind"] == "start" and e["session"] == session]
-        return str(max(starts, key=lambda e: e["at"])["root"]) if starts else ""
-    except (OSError, ValueError, LookupError, TypeError, AttributeError):
-        return ""
 
 
 def signed(body: bytes, signature: bytes, key: str) -> bool:
@@ -132,9 +123,8 @@ def mid_turn(transcript: str) -> bool:
     return False
 
 
-def spend(user: str, ticket: dict[str, Any], session: str, prompt_id: str) -> bool:
-    """Use the ticket up. The gate and stealth see the same prompt, each in its own process, so both may
-    take it, but only from one and the same prompt: a ticket one of them missed cannot come back later.
+def spend(ticket: dict[str, Any], session: str) -> bool:
+    """Use the ticket up; False when it was used before.
     A follow-up (say, revive) counts only in the session its task was started in."""
     import fcntl  # not on Windows: accept() then refuses, and nothing changes for a user without the option
 
@@ -143,6 +133,8 @@ def spend(user: str, ticket: dict[str, Any], session: str, prompt_id: str) -> bo
     with open(ledger.with_suffix(".lock"), "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         used = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {}
+        if ticket["nonce"] in used:
+            return False
         root = ticket["parent"] or ticket["nonce"]  # the approval this ticket goes back to
         if ticket["kind"] in FOLLOW_UPS:
             starts = [e for e in used.values() if e["kind"] == "start" and e["session"] == session]
@@ -150,20 +142,8 @@ def spend(user: str, ticket: dict[str, Any], session: str, prompt_id: str) -> bo
                 starts = sorted(starts, key=lambda e: e["at"])[-1:]  # what the session works on now
             if root not in [e["root"] for e in starts]:
                 return False
-        fresh = {
-            "kind": ticket["kind"],
-            "session": session,
-            "prompt": prompt_id,
-            "at": time.time(),
-            "by": [],
-            "root": root,
-        }
-        entry = used.get(ticket["nonce"], fresh)
-        same = (entry["session"], entry["prompt"]) == (session, prompt_id) and (prompt_id or not entry["by"])
-        if user in entry["by"] or not same:
-            return False
+        entry = {"kind": ticket["kind"], "session": session, "at": time.time(), "root": root}
         tmp = ledger.with_suffix(".tmp")
-        entry = {**entry, "by": [*entry["by"], user]}
         tmp.write_text(json.dumps({**used, ticket["nonce"]: entry}), encoding="utf-8")
         os.replace(tmp, ledger)
     return True
@@ -185,7 +165,7 @@ def notice(kind: str) -> str:
     )
 
 
-def accept(prompt: str, user: str, data: dict[str, Any]) -> str | None:
+def accept(prompt: str, data: dict[str, Any]) -> str | None:
     """`data` is the hook's input. The ticket's kind (start, say, revive, event) when the prompt carries a good one, else None."""
     session, cwd = str(data.get("session_id") or ""), str(data.get("cwd") or "")
     key = public_key()
@@ -209,7 +189,7 @@ def accept(prompt: str, user: str, data: dict[str, Any]) -> str | None:
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
         if not fits or document != ticket["doc"] or time.time() >= ticket["exp"]:
             return None
-        return str(ticket["kind"]) if spend(user, ticket, session, str(data.get("prompt_id") or "")) else None
+        return str(ticket["kind"]) if spend(ticket, session) else None
     except (
         ImportError,
         OSError,

@@ -19,8 +19,9 @@ from __future__ import annotations
 #            move it, and the old session's Stop hook then lets go. Any other
 #            words in such a session only offer the choice, once per session.
 #            With the plugin option orch_public_key set, a message from another
-#            session does not pause a run, and a signed revive ticket
-#            (orch_ticket.py) counts as the resume words.
+#            session that comes in the middle of a turn does not pause the run.
+#            To an idle session it is a new prompt and pauses: the gate leaves
+#            tools open while a run goes on, so the message would get them.
 # Fail-open: any error lets the turn stop and is logged to stderr.
 
 import hashlib
@@ -32,12 +33,11 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-from orch_ticket import accept, from_session, latest_root, public_key  # noqa: E402
+from orch_ticket import from_session, mid_turn, public_key  # noqa: E402
 from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NOTIFICATION = "<task-notification>"
 RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})
-REVIVE = "이어서 진행"  # what a signed revive ticket stands for
 RESUME_CMD = re.compile(r"/sos:cycle\s+--stealth(?:\s+--resume)?")
 STALL_LIMIT = 3
 OFFERED_MAX = 20
@@ -129,8 +129,6 @@ def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
     if not owns(cwd, state, sid):
         return None
     state["session_id"] = sid
-    if public_key() and "orch_root" not in state:
-        state["orch_root"] = latest_root(sid)  # the handed-over task this run belongs to, if any
     top = git(cwd, "rev-parse", "--show-toplevel")
     if top:
         state["worktree"] = str(Path(top).resolve())
@@ -157,15 +155,10 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
-    sid, kind = str(data.get("session_id") or ""), None
-    if public_key():
-        kind = accept(prompt, "stealth", data)
-        if kind == "revive":
-            prompt = REVIVE
-        elif kind or from_session(prompt):
-            return None  # work handed over, or another session's words: neither pauses a run
+    if public_key() and from_session(prompt) and mid_turn(str(data.get("transcript_path") or "")):
+        return None
     with locked(cwd):
-        note = prompt_locked(cwd, prompt, sid, own_only=kind == "revive")
+        note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))
     if note is None:
         return None
     return {
@@ -176,8 +169,7 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def prompt_locked(cwd: Path, prompt: str, sid: str, own_only: bool = False) -> str | None:
-    """own_only: a signed revive goes on with the run this very session drove, never with another one."""
+def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
     found = load(cwd)
     if found is None:
         return None
@@ -185,8 +177,6 @@ def prompt_locked(cwd: Path, prompt: str, sid: str, own_only: bool = False) -> s
     if state.get("status") != "running":
         return None
     owner = owns(cwd, state, sid)
-    if own_only and not (state.get("session_id") == sid and state.get("orch_root") == latest_root(sid) != ""):
-        return None
     # A person's resume words in a new session where the run lives take the run
     # over, paused or not (a closed terminal leaves it running and bound to a
     # dead session); a session elsewhere cannot take it.

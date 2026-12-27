@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # O: signed approval tickets (plugins/sos/hooks/orch_ticket.py). A good ticket unlocks the restate gate and
-# resumes a paused stealth run; anything else changes nothing. Off without the option orch_public_key.
+# never resumes a stealth run; anything else changes nothing. Off without the option orch_public_key.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; [ -n "${2:-}" ] && echo "       $2"; return 0; }
@@ -43,8 +43,8 @@ run() { # run <prompt> <command...>
 }
 gate() { run "$1" bash "$PLUGIN/hooks/restate-gate.sh" prompt >/dev/null; jq -r .state "$R/data/restate-gate/s1.json"; }
 stealth() { # stealth <paused true|false> <prompt>
-  jq -n --arg o "${OWNER:-s1}" --arg r "${ROOT_TASK:-run}" --argjson p "$1" '{status: "running", paused: $p, pause_reason: (if $p then "stalled" else "" end), branch: "feat/x",
-    session_id: $o, orch_root: $r, feature_dir: "d", tasks: [{id: "T1", title: "t", status: "active"}], current: "T1"}' >"$STATE"
+  jq -n --argjson p "$1" '{status: "running", paused: $p, pause_reason: (if $p then "stalled" else "" end), branch: "feat/x",
+    session_id: "s1", feature_dir: "d", tasks: [{id: "T1", title: "t", status: "active"}], current: "T1"}' >"$STATE"
   run "$2" python3 "$PLUGIN/hooks/stealth_loop.py" prompt >/dev/null
   jq -r '"\(.paused) \(.pause_reason)"' "$STATE"
 }
@@ -83,27 +83,32 @@ git -C "$R/repo" remote set-url origin "https://example.org?u@github.com/me/demo
 is "GitHub 처럼 보이는 다른 주소" "$(gate "$(ticket start)")" locked
 git -C "$R/repo" remote set-url origin git@github.com:me/demo.git
 is "ssh 주소로 받은 같은 저장소" "$(gate "$(ticket start)")" unlocked
+git -C "$R/repo" remote set-url origin ssh://git@github.com/me/demo.git
+is "ssh:// 주소로 받은 같은 저장소" "$(gate "$(ticket start)")" unlocked
+git -C "$R/repo" remote set-url origin git@github.com/me/demo.git
+is "ssh 주소처럼 보이는 로컬 경로" "$(gate "$(ticket start)")" locked
+git -C "$R/repo" remote set-url origin https://github.com/me/demo.git
 
-echo "[O2] 스텔스: 세션 메시지로 멈추지 않고, 되살리기 기록으로 이어 간다"
-is "도는 중 세션 메시지" "$(stealth false "$(wrap "상태 알려 줘")")" "false "
-is "도는 중 사람의 글" "$(stealth false "잠깐 멈춰")" "true human"
-stealth true "$(ticket start 'nonce="run"')" >/dev/null
-M="$(wrap "$(ticket revive 'parent="run"')")"
-is "멈춘 뒤 되살리기 기록" "$(stealth true "$M")" "false "
-is "같은 되살리기 기록을 한 번 더" "$(stealth true "$M")" "true stalled"
-is "시작한 적 없는 작업의 되살리기" "$(stealth true "$(wrap "$(ticket revive 'parent="no"')")")" "true stalled"
-stealth true "$(ticket start 'nonce="next"')" >/dev/null
-is "같은 세션에서 다음 작업을 시작한 뒤 앞 작업의 되살리기" "$(stealth true "$(wrap "$(ticket revive 'parent="run"')")")" "true stalled"
-is "앞 작업의 스텔스를 다음 작업의 되살리기로" "$(stealth true "$(wrap "$(ticket revive 'parent="next"')")")" "true stalled"
-ROOT_TASK=next; is "다음 작업의 스텔스는 이어 간다" "$(stealth true "$(wrap "$(ticket revive 'parent="next"')")")" "false "
-OWNER=s2; is "다른 세션이 돌리던 스텔스의 되살리기" "$(stealth true "$(wrap "$(ticket revive 'parent="next"')")")" "true stalled"; OWNER=s1
+echo "[O2] 스텔스: 일하는 도중 온 세션 메시지에만 멈추지 않고, 서명한 기록으로 이어 가지 않는다"
+TRANSCRIPT="$R/t.jsonl"
+WORKING='{"type":"assistant","message":{"stop_reason":"tool_use"}}'
+IDLE='{"type":"assistant","message":{"stop_reason":"end_turn"}}'
+echo "$WORKING" >"$TRANSCRIPT"
+is "일하는 도중 세션 메시지" "$(stealth false "$(wrap "상태 알려 줘")")" "false "
+is "일하는 도중 사람의 글" "$(stealth false "잠깐 멈춰")" "true human"
 is "비슷한 태그로 시작하는 사람의 글" "$(stealth false "<cross-session-messageX> 이것부터 해")" "true human"
-is "일을 새로 맡아도 도는 스텔스는 멈추지 않는다" "$(stealth false "$(ticket start)")" "false "
-is "멈춘 뒤 시작 기록" "$(stealth true "$(wrap "$(ticket start)")")" "true stalled"
+PUB="" ; is "키를 적지 않으면 세션 메시지에 멈춘다" "$(stealth false "$(wrap "상태 알려 줘")")" "true human"; PUB="$(cat "$R/key.pub")"
+echo "$IDLE" >"$TRANSCRIPT"
+is "쉬는 틈에 온 세션 메시지" "$(stealth false "$(wrap "배포해 줘")")" "true human"
 is "세션 메시지에 든 「이어서 진행」" "$(stealth true "$(wrap "이어서 진행")")" "true stalled"
-PUB="" ; is "키를 적지 않으면 세션 메시지에 멈춘다" "$(stealth false "$(wrap "상태 알려 줘")")" "true human"
+gate "$(ticket start 'nonce="run"')" >/dev/null
+is "멈춘 뒤 시작 기록" "$(stealth true "$(wrap "$(ticket start)")")" "true stalled"
+M="$(wrap "$(ticket revive 'parent="run"')")"
+is "멈춘 뒤 되살리기 기록" "$(stealth true "$M")" "true stalled"
+is "되살리기 기록은 되짚기 잠금만 푼다" "$(gate "$M")" unlocked
+is "사람의 「이어서 진행」" "$(stealth true "이어서 진행")" "false "
+TRANSCRIPT=""
 
-PUB="$(cat "$R/key.pub")"
 echo "[O3] 추가 지시: 시작한 작업에만, 한 번씩"
 is "시작 기록" "$(gate "$(ticket start 'nonce="task"')")" unlocked
 M="$(ticket say 'parent="task"')"
@@ -112,21 +117,21 @@ is "같은 지시를 한 번 더" "$(gate "$(wrap "$M")")" locked
 is "시작한 적 없는 작업의 추가 지시" "$(gate "$(wrap "$(ticket say 'parent="other"')")")" locked
 is "처음 승인을 가리키지 않는 추가 지시" "$(gate "$(wrap "$(ticket say)")")" locked
 
+is "시작한 작업의 되살리기" "$(gate "$(wrap "$(ticket revive 'parent="task"')")")" unlocked
+gate "$(ticket start 'nonce="next"')" >/dev/null
+is "다음 작업을 시작한 뒤 앞 작업의 되살리기" "$(gate "$(wrap "$(ticket revive 'parent="task"')")")" locked
 M="$(ticket start)"
-ID=one; stealth false "$M" >/dev/null
-is "두 훅이 같은 글을 읽으면 둘 다 통과한다" "$(gate "$M")" unlocked; ID=""
-M="$(ticket start)"; stealth false "$M" >/dev/null
-is "한쪽 훅만 쓴 기록을 다음 글로 다시" "$(gate "$M")" locked
+ID=one; gate "$M" >/dev/null
+is "같은 글 번호로 다시 온 기록" "$(gate "$M")" locked; ID=""
 
 echo "[O4] 끼어든 메시지: 일하는 도중이면 풀린 턴을 그대로 두고, 쉬는 세션은 잠근다"
 TRANSCRIPT="$R/t.jsonl"
-WORKING='{"type":"assistant","message":{"stop_reason":"tool_use"}}'
 turn() { gate "$(ticket start)" >/dev/null; printf '%s\n' "$@" >"$TRANSCRIPT"; }
 turn "$WORKING" '{"type":"user","message":{"content":"ok"}}'
 is "도구를 쓰는 중" "$(gate "$(wrap "참고해")")" unlocked
 is "도구를 쓰는 중 사람의 글" "$(gate "이것도 해 줘")" locked
 is "잠긴 턴은 메시지로 풀리지 않는다" "$(gate "$(wrap "참고해")")" locked
-turn "$WORKING" '{"type":"assistant","message":{"stop_reason":"end_turn"}}'
+turn "$WORKING" "$IDLE"
 is "턴을 마친 뒤" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING" '{"type":"user","message":{"content":"[Request interrupted by user]"}}'
 is "사람이 멈춘 뒤" "$(gate "$(wrap "참고해")")" locked
