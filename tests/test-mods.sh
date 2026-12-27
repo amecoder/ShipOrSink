@@ -9,6 +9,7 @@
 . "$(dirname "$0")/_lib.sh"
 BOARD="$ROOT/plugins/sos-board"
 MARKS="$ROOT/plugins/sos-marks"
+PROBE="$ROOT/plugins/sos-clear-probe"
 # claude plugin test reads the real config; the mods' tests stub every engine call, so the developer's own is fine.
 unset CLAUDE_CONFIG_DIR
 
@@ -23,7 +24,7 @@ expect "sos-board and sos-marks share a version" "$v_board" "$v_marks"
 expect "sos-marks VERSION matches its plugin.json" "$v_marks" "$v_module"
 
 echo "== marketplace"
-for m in sos-board sos-marks; do
+for m in sos-board sos-marks sos-clear-probe; do
   src="$(jq -r --arg m "$m" '.plugins[] | select(.name == $m) | .source' "$ROOT/.claude-plugin/marketplace.json")"
   expect "marketplace lists $m" "./plugins/$m" "$src"
 done
@@ -31,9 +32,9 @@ done
 echo "== nothing private, no model calls"
 # Names that must not be public cannot be written here either: a developer lists them in SOS_PRIVATE_WORDS (a regex).
 private="자기야|/Users/|@(gmail|naver)\.com${SOS_PRIVATE_WORDS:+|$SOS_PRIVATE_WORDS}"
-hits="$(grep -rnE -e "$private" "$BOARD" "$MARKS" --include='*.ts' --include='*.tsx' --include='*.json' --include='*.md' | grep -v '/\.claude-plugin/types/' || true)"
+hits="$(grep -rnE -e "$private" "$BOARD" "$MARKS" "$PROBE" --include='*.ts' --include='*.tsx' --include='*.json' --include='*.md' | grep -v '/\.claude-plugin/types/' || true)"
 if [ -z "$hits" ]; then ok "no personal words in the mods"; else bad "personal words in the mods: $hits"; fi
-calls="$(grep -rnE '\$\.(model|agent)\b' "$BOARD/hooks" "$MARKS/hooks" || true)"
+calls="$(grep -rnE '\$\.(model|agent)\b' "$BOARD/hooks" "$MARKS/hooks" "$PROBE/hooks" || true)"
 if [ -z "$calls" ]; then ok "no model or agent calls"; else bad "model or agent calls: $calls"; fi
 
 if ! command -v claude >/dev/null 2>&1; then
@@ -43,14 +44,14 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 
 echo "== validate"
-for d in "$BOARD" "$MARKS"; do
+for d in "$BOARD" "$MARKS" "$PROBE"; do
   out="$(claude plugin validate "$d" 2>&1)"; rc=$?
   expect "claude plugin validate $(basename "$d")" 0 "$rc"
   [ "$rc" -eq 0 ] || echo "$out" | tail -5
 done
 
 echo "== each mod's tests"
-for d in "$BOARD" "$MARKS"; do
+for d in "$BOARD" "$MARKS" "$PROBE"; do
   out="$(claude plugin test "$d" 2>&1)"; rc=$?
   expect "claude plugin test $(basename "$d") ($(echo "$out" | grep -E '^ *[0-9]+ pass$' | tr -d ' '))" 0 "$rc"
   [ "$rc" -eq 0 ] || echo "$out" | grep -E '^\(fail\)|Expected|Received' | head -10

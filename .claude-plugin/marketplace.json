@@ -19,6 +19,11 @@
       "name": "sos-marks",
       "source": "./plugins/sos-marks",
       "description": "글자 색칠 mod. /sos:mods install marks 로 설치한다"
+    },
+    {
+      "name": "sos-clear-probe",
+      "source": "./plugins/sos-clear-probe",
+      "description": "시험용 mod. 사람이 친 /clear 앞뒤 사건을 기록한다. 맥 앱 시험이 끝나면 지운다"
     }
   ]
 }
