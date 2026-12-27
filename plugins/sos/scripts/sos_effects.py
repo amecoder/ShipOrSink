@@ -18,6 +18,9 @@ from __future__ import annotations
 # the current task run (sos_stealth_scope.required_acs). Every run gets
 # SOS_EFFECTS_SIDE (base|head), SOS_EFFECTS_SPANS (a file it may write spans
 # to) and SOS_EFFECTS_REPO (the real repository root, for caches).
+# The result also carries "deps" (sos_effects_deps): the import edges between
+# in-repo modules that HEAD adds to the merge-base, drawn as a Mermaid
+# flowchart — kept for every status after both copies are exported, SKIP too.
 # Raw output is never written: sos_effects_diff masks and fixes it first.
 # The result is <sos>/results/<HEAD>/effects@<base>.json (sos_results). The
 # last stdout line is `EFFECTS <STATUS> <one-line summary>`:
@@ -58,6 +61,7 @@ from sos_effects_diff import (  # noqa: E402  # pyright: ignore[reportMissingImp
     diff_rows,
     prepare,
 )
+from sos_effects_deps import compare  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     BROWSER_EXT,
     NATIVE,
@@ -460,6 +464,7 @@ def effects(ctx: Ctx, s: Settings) -> Outcome:
     try:
         export(ctx.root, ctx.head, tmp / "head")
         export(ctx.root, ctx.base, tmp / "base")
+        deps = compare(tmp / "base", tmp / "head", is_test)
         deadline = time.monotonic() + timeout_budget()
         recs = [
             Recorder(side, tmp / side, s.script, ctx.root, tmp, deadline)
@@ -472,8 +477,13 @@ def effects(ctx: Ctx, s: Settings) -> Outcome:
         "scope": sorted(scope) if scope is not None else None,
         "script": s.script,
         "acs": [],
+        "deps": deps,
     }
-    return Outcome(got.status, got.summary, got.details, {**extra, **(got.extra or {})})
+    summary, details = got.summary, got.details
+    if got.status == "PASS":
+        summary = f"{summary}, 새 의존 {len(deps['new'])}"
+        details = (summary,)
+    return Outcome(got.status, summary, details, {**extra, **(got.extra or {})})
 
 
 def finish(ctx: Ctx | None, out: Outcome) -> int:
