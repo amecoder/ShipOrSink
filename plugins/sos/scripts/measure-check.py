@@ -34,7 +34,8 @@ CRITERIA_NOTICE = (
     "이 절이 생기기 전의 문서라 실패로 보지 않는다"
 )
 HEADING = re.compile(r"^##\s+(.+?)\s*$")
-COMMENT = re.compile(r"<!--.*?-->", re.S)
+# an inline code span comes first, so a comment written inside code is kept (it is part of a command)
+CODE_OR_COMMENT = re.compile(r"(`[^`\n]*`)|<!--.*?-->", re.S)
 PLACEHOLDER = re.compile(r"^\s*(?:[-*]\s*)?(?:<[^<>\n]*>\s*)+$")
 INLINE_CODE = re.compile(r"`[^`\n]+`")
 DIGIT = re.compile(r"\d")
@@ -53,7 +54,7 @@ def sections(text: str) -> dict[str, str]:
     """Body of each `## ` section, frontmatter, comments and the `# ` title left out.
 
     Comments go first, multi-line ones too: a heading inside `<!-- -->` is no section."""
-    lines = COMMENT.sub("", text).splitlines()
+    lines = strip_comments(text).splitlines()
     if lines and lines[0].strip() == "---":
         end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
         lines = lines[end + 1 :]
@@ -69,9 +70,14 @@ def sections(text: str) -> dict[str, str]:
     return {k: "\n".join(v) for k, v in out.items()}
 
 
+def strip_comments(text: str) -> str:
+    """`<!-- -->` comments removed, except inside inline code."""
+    return CODE_OR_COMMENT.sub(lambda m: m.group(1) or "", text)
+
+
 def filled(body: str) -> list[str]:
     """Lines that say something: no blank lines, comments or `<…>` placeholders."""
-    kept = COMMENT.sub("", body).splitlines()
+    kept = strip_comments(body).splitlines()
     return [x for x in kept if x.strip() and not PLACEHOLDER.match(x)]
 
 
@@ -187,19 +193,21 @@ class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:  # usage errors exit 2 with one Korean line
         print(
             f"쓰는 법: measure-check.py criteria <MEASURE.md> [--run] [--timeout S] [--total S] "
-            f"[--acs AC-01,AC-02] ({message})",
+            f"[--acs AC-01,AC-02] [--root 폴더] ({message})",
             file=sys.stderr,
         )
         sys.exit(2)
 
 
 def criteria_main(argv: list[str]) -> int:
-    ap = Parser(prog="measure-check.py criteria", add_help=False)
+    # no abbreviations: `--r` must not mean --run (it would run commands unasked)
+    ap = Parser(prog="measure-check.py criteria", add_help=False, allow_abbrev=False)
     ap.add_argument("path")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--timeout", type=seconds, default=600.0)
     ap.add_argument("--total", type=seconds, default=None)
     ap.add_argument("--acs", type=ac_list, default=None)
+    ap.add_argument("--root", type=Path, default=None)
     a = ap.parse_args(argv)
     head = f"[sos 기준요건 검사] {a.path}"
     text = read(a.path)
@@ -227,14 +235,18 @@ def criteria_main(argv: list[str]) -> int:
 
 
 def criteria_run(a: argparse.Namespace, rows: list[crit.Row]) -> int:
-    root = crit.git_root(Path(a.path).resolve())
+    root = a.root.resolve() if a.root else crit.git_root(Path(a.path).resolve())
+    if root is not None and not root.is_dir():
+        print(f"[sos 기준요건 검사] --root {a.root} 가 폴더가 아니야", file=sys.stderr)
+        return 2
     if root is None:
         print(
             f"[sos 기준요건 검사] {a.path} 는 git 저장소 밖이야 — 저장소의 문서만 돌린다",
             file=sys.stderr,
         )
         return 2
-    count = sum(1 for r in rows if r.argv and not crit.later(r, a.acs))
+    every = crit.table_acs(rows)
+    count = sum(1 for r in rows if r.argv and not crit.later(r, a.acs, every))
     print(
         f"[sos 기준요건] {a.path} 의 명령 {count}개를 저장소 루트 {root} 에서 셸 없이 돌린다",
         file=sys.stderr,

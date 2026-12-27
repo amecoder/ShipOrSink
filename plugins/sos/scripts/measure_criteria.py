@@ -19,12 +19,13 @@ import signal
 import subprocess
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 REQUIRED = ("#", "기준요건", "확인 명령", "통과 기준")
 RESULT_COL = "결과"
-ROW_ID = re.compile(r"^K(\d+)(?:\s*\(\s*(AC-\d\d(?:\s*,\s*AC-\d\d)*)\s*\))?$")
+ROW_ID = re.compile(r"^K(\d+)(?:\s*\(\s*(전체|AC-\d\d(?:\s*,\s*AC-\d\d)*)\s*\))?$")
+WHOLE = "전체"  # a feature-wide row: counts only when every AC named in the table is in scope
 AC_ID = re.compile(r"AC-\d\d")
 CODE = re.compile(r"^`([^`]+)`$")
 EXIT_RULE = re.compile(r"^exit\s+(\d+)$")
@@ -66,6 +67,7 @@ class Row:
     argv: tuple[str, ...] = ()
     rule: Rule | None = None
     problem: str | None = None
+    whole: bool = False
 
 
 @dataclass
@@ -86,14 +88,8 @@ def split_cells(line: str) -> list[str]:
 
 
 def table_lines(body: str) -> list[str]:
-    """The first run of `|` lines in the section."""
-    out: list[str] = []
-    for line in body.splitlines():
-        if line.strip().startswith("|"):
-            out.append(line)
-        elif out:
-            break
-    return out
+    """Every `|` line of the section: a blank line or a note between rows drops no row."""
+    return [line for line in body.splitlines() if line.strip().startswith("|")]
 
 
 def columns(header: list[str]) -> dict[str, int]:
@@ -143,10 +139,20 @@ def parse_row(raw: list[str], index: dict[str, int]) -> Row:
     if not m:
         return Row(
             cells,
-            problem=f"번호 「{cells[0]}」 는 K1, K2 … 꼴이 아니야(AC 는 `K3 (AC-05)`)",
+            problem=f"번호 「{cells[0]}」 는 K1, K2 … 꼴이 아니야(AC 는 `K3 (AC-05)`, 기능 전체는 `K9 (전체)`)",
         )
     rid = f"K{m.group(1)}"
     acs = tuple(AC_ID.findall(m.group(2) or ""))
+    return replace(parse_body(cells, raw, rid, acs), whole=m.group(2) == WHOLE)
+
+
+def parse_body(
+    cells: tuple[str, str, str, str, str],
+    raw: list[str],
+    rid: str,
+    acs: tuple[str, ...],
+) -> Row:
+    """The row's rule and command, once its number is read."""
     if len(raw) < len(REQUIRED):
         return Row(cells, rid, acs, problem="칸 수가 머리 줄보다 적어")
     rule, why = parse_rule(cells[3])
@@ -166,7 +172,7 @@ def parse_rule(cell: str) -> tuple[Rule | None, str]:
         return Rule(manual=True), ""
     exits: list[int] = []
     texts: list[str] = []
-    for part in (p.strip() for p in text.split("·")):
+    for part in split_rule(text):
         e, o = EXIT_RULE.match(part), OUT_RULE.match(part)
         if e and int(e.group(1)) <= 255:
             exits.append(int(e.group(1)))
@@ -179,6 +185,19 @@ def parse_rule(cell: str) -> tuple[Rule | None, str]:
     if len(exits) > 1:
         return None, "`exit N` 은 한 번만 쓴다"
     return Rule(exit=exits[0] if exits else None, texts=tuple(texts)), ""
+
+
+def split_rule(text: str) -> list[str]:
+    """Conditions joined by 「·」; a 「·」 inside 「…」 belongs to the searched text."""
+    parts, cur, depth = [], "", 0
+    for ch in text:
+        depth += (ch == "「") - (ch == "」" and depth > 0)
+        if ch == "·" and depth == 0:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    return [*parts, cur.strip()]
 
 
 def parse_command(cell: str) -> tuple[tuple[str, ...], str]:
@@ -236,18 +255,30 @@ def shell_syntax(cmd: str) -> str | None:
 
 
 def git_root(path: Path) -> Path | None:
+    """The work tree holding `path`. A file inside a .git folder (quick mode's $DONE_DIR) belongs to the
+    repository whose work tree the current folder is in, which is where quick mode runs. Anything else
+    outside a work tree has no root: its commands are not run."""
+    top = git_out(path.parent, "--show-toplevel")
+    if top:
+        return Path(top)
+    if git_out(path.parent, "--is-inside-git-dir") == "true":
+        top = git_out(Path.cwd(), "--show-toplevel")
+        return Path(top) if top else None
+    return None
+
+
+def git_out(folder: Path, flag: str) -> str:
     try:
         proc = subprocess.run(
-            ["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"],
+            ["git", "-C", str(folder), "rev-parse", flag],
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
-    top = proc.stdout.strip()
-    return Path(top) if proc.returncode == 0 and top else None
+        return ""
+    return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
 class Scan:
@@ -329,8 +360,16 @@ def read_until(
                 continue
             chunk = os.read(fd, CHUNK)
             if not chunk:
-                return rc if rc is not None else exit_code(proc.wait())
+                return rc if rc is not None else wait_exit(proc, deadline)
             scan.feed(chunk)
+
+
+def wait_exit(proc: subprocess.Popen[bytes], deadline: float) -> int | None:
+    """Output closed, the command may still run: wait for it only until the deadline (None: timed out)."""
+    try:
+        return exit_code(proc.wait(timeout=max(0.0, deadline - time.monotonic())))
+    except subprocess.TimeoutExpired:
+        return None
 
 
 def exit_code(returncode: int) -> int:
@@ -404,9 +443,24 @@ def render(rows: list[Row], results: list[str]) -> str:
     return "\n".join(out)
 
 
-def later(row: Row, acs: set[str] | None) -> bool:
-    """The row belongs to a later task: it names ACs and none of them is in `acs`."""
-    return acs is not None and bool(row.acs) and not set(row.acs) & acs
+def table_acs(rows: list[Row]) -> set[str]:
+    return {a for r in rows for a in r.acs}
+
+
+def later(row: Row, acs: set[str] | None, every: set[str]) -> bool:
+    """The row belongs to a later task. With `acs` (the ACs in scope): a row naming ACs none of which is in
+    scope; a (전체) row while some AC named in the table (`every`) is still out of scope."""
+    if acs is None:
+        return False
+    if row.whole:
+        return not every <= acs
+    return bool(row.acs) and not set(row.acs) & acs
+
+
+def later_note(row: Row) -> str:
+    if row.whole:
+        return "뒤 작업 — 기능 전체 줄이라 표의 AC 가 모두 범위에 들 때 잰다"
+    return f"뒤 작업 — {', '.join(row.acs)} 를 맡은 작업이 아직이다"
 
 
 def run_all(
@@ -420,13 +474,14 @@ def run_all(
     results: list[str] = []
     passed = judged = manual = 0
     end = None if total is None else time.monotonic() + total
+    every = table_acs(rows)
     for row in rows:
+        if later(row, acs, every):
+            results.append(later_note(row))
+            continue
         if row.rule is not None and row.rule.manual and not row.problem:
             manual += 1
             results.append("MANUAL — " + (row.cells[4] or "사람이 적는다"))
-            continue
-        if later(row, acs):
-            results.append(f"뒤 작업 — {', '.join(row.acs)} 를 맡은 작업이 아직이다")
             continue
         judged += 1
         if row.problem:

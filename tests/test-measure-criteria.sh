@@ -11,7 +11,7 @@ TMPS=()
 trap 'rm -rf "${TMPS[@]}"' EXIT
 HEAD_ROW='| # | 기준요건 | 확인 명령 | 통과 기준 |'
 SEP='|---|---|---|---|'
-BASE_SHA=fc21908   # main before this feature: the old measure-check.py for TC-007-4
+OLD_MC="$ROOT/tests/fixtures/measure/measure-check-fc21908.py"   # measure-check.py before this feature (fc21908)
 
 # crepo: a fresh git repo with docs/features/x/; sets R (repo) and D (its MEASURE.md path)
 crepo() {
@@ -346,10 +346,8 @@ tc_007_3() {
   chk "no table: names the section" contains "$ERR" "완료 기준요건"
 }
 tc_007_4() {
-  local old m c a b n=0
-  old="$(mktemp "${TMPDIR:-/tmp}/sos-oldmc.XXXXXX")"; TMPS+=("$old")
-  git -C "$ROOT" show "$BASE_SHA:plugins/sos/scripts/measure-check.py" >"$old" 2>/dev/null
-  chk "old script from $BASE_SHA" test -s "$old"
+  local old="$OLD_MC" m c a b n=0
+  chk "old script fixture" test -s "$old"
   for m in "$ROOT"/docs/features/*/MEASURE.md; do
     for c in design result; do
       python3 "$old" "$c" "$m" >/dev/null 2>&1; a=$?

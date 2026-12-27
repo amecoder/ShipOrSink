@@ -40,6 +40,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -125,24 +126,61 @@ def measure_problems(fd: Path, mode: str) -> list[str]:
 
 
 def criteria_gate_problems(
-    root: Path, fd: Path, required: set[str] | None, spent: float
+    root: Path, fd: Path, required: set[str] | None, spent: float, clean: bool
 ) -> tuple[list[str], float]:
-    """(why `measure-check.py criteria --run` does not pass, seconds spent so far including it)."""
+    """(why `measure-check.py criteria --run` does not pass, seconds spent so far including it).
+
+    Runs only on a clean tree and on the committed MEASURE.md (`git show HEAD:<path>`): a command added
+    without a commit must never run here."""
+    if not clean:
+        return ["완료 기준요건 명령은 돌리지 않았어 — 작업 트리가 깨끗할 때 커밋한 MEASURE.md 로만 돌린다."], spent
     started = time.monotonic()
-    budget = max(30, int(BASH_BUDGET - spent))
-    argv = [sys.executable, str(HERE / "measure-check.py"), "criteria", str(fd / "MEASURE.md"),
-            "--run", "--total", str(budget)]
-    if required:
-        argv += ["--acs", ",".join(sorted(required))]
-    rc, out = run(argv, root, budget + 30, tail=None)
+    rel = (fd / "MEASURE.md").resolve().relative_to(root.resolve()).as_posix()
+    rc, text = run(["git", "show", f"HEAD:{rel}"], root, 30, merge_err=False, tail=None)
+    if rc != 0:
+        return [f"커밋한 MEASURE.md({rel})를 읽지 못해 완료 기준요건을 돌리지 않았어."], spent
+    with tempfile.TemporaryDirectory(prefix="sos-criteria-") as tmp:
+        doc = Path(tmp) / "MEASURE.md"
+        doc.write_text(text, encoding="utf-8")
+        budget = max(30, int(BASH_BUDGET - spent))
+        argv = [sys.executable, str(HERE / "measure-check.py"), "criteria", str(doc), "--run",
+                "--root", str(root), "--total", str(budget)]
+        argv += ["--acs", ",".join(sorted(required))] if required else []
+        rc, out = run(argv, root, budget + 30, tail=None)
     spent += time.monotonic() - started
-    if rc == 0:
-        return [], spent
+    return ([] if rc == 0 else [criteria_why(rc, out)]), spent
+
+
+def criteria_why(rc: int, out: str) -> str:
     lines = out.splitlines()
     failed = [ln.split("|")[1].strip() for ln in lines if ln.startswith("| K") and "| FAIL" in ln]
     total = next((ln for ln in reversed(lines) if ln.startswith("CRITERIA ")), "")
-    why = (f"{total}, 실패한 줄: {', '.join(failed)}" if total else (lines[-1:] or [f"exit {rc}"])[0])
-    return [f"MEASURE.md 완료 기준요건 검사(measure-check.py criteria --run) 실패: {why}"], spent
+    why = f"{total}, 실패한 줄: {', '.join(failed)}" if total else (lines[-1:] or [f"exit {rc}"])[0]
+    return f"MEASURE.md 완료 기준요건 검사(measure-check.py criteria --run) 실패: {why}"
+
+
+def tree_problems(root: Path, git: Any) -> list[str]:
+    status = git(root, "status", "--porcelain")
+    if status is None:
+        return ["`git status` 를 읽지 못했어."]
+    if status != "":
+        return ["작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."]
+    return []
+
+
+def done_problems(
+    root: Path, fd: Path, required: set[str] | None, spent: float
+) -> tuple[list[str], float]:
+    """(why done.sh does not pass for this task, seconds spent so far including it)."""
+    done = fd / "done.sh"
+    if not copies_match(fd):
+        return ["done.sh 가 승인·동결 사본과 달라. 실행하지 않았어."], spent
+    started = time.monotonic()
+    rc, out = run(["bash", str(done)], root, done_limit(spent), tail=None)
+    spent += time.monotonic() - started
+    checks = done_acs(done.read_text(encoding="utf-8", errors="replace"))[0]
+    code, why_done, _ = judge(rc, out, required, checks)
+    return ([" ".join(why_done) + f" 끝부분:\n{out[-800:]}"] if code else []), spent
 
 
 def check_problems(
@@ -335,31 +373,14 @@ def gate(
     The head is "" when anything failed. With wait the CI step runs last and
     only when everything else passed, then the PR head is read again.
     """
-    problems: list[str] = []
-    spent = 0.0
     head = git(root, "rev-parse", "HEAD") or ""
-    status = git(root, "status", "--porcelain")
-    if status is None:
-        problems.append("`git status` 를 읽지 못했어.")
-    elif status != "":
-        problems.append(
-            "작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."
-        )
+    problems = tree_problems(root, git)
+    clean = not problems
     found, spent = check_problems(root, head, git, pr)
+    problems += found + measure_problems(fd, "result")
+    found, spent = done_problems(root, fd, required, spent)
     problems += found
-    problems += measure_problems(fd, "result")
-    done = fd / "done.sh"
-    if not copies_match(fd):
-        problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
-    else:
-        started = time.monotonic()
-        rc, out = run(["bash", str(done)], root, done_limit(spent), tail=None)
-        spent += time.monotonic() - started
-        checks = done_acs(done.read_text(encoding="utf-8", errors="replace"))[0]
-        code, why_done, _ = judge(rc, out, required, checks)
-        if code:
-            problems.append(" ".join(why_done) + f" 끝부분:\n{out[-800:]}")
-    found, spent = criteria_gate_problems(root, fd, required, spent)
+    found, spent = criteria_gate_problems(root, fd, required, spent, clean)
     problems += found
     no_ci = False
     if not wait:

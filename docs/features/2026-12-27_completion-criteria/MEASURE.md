@@ -52,7 +52,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K10 (AC-10) | 참고 문서·스킬·출력 스타일 | `bash tests/test-measure-criteria-wiring.sh TC-010` | exit 0 | |
 | K11 (AC-11) | 기존 시험이 그대로 통과 | `bash tests/test-measure-criteria-wiring.sh TC-011` | exit 0 | |
 | K12 (AC-12) | 이 문서가 result·criteria 를 통과 | `bash tests/test-measure-criteria-wiring.sh TC-012` | exit 0 | |
-| K13 | 완료 검사 전부 통과 | `bash docs/features/2026-12-27_completion-criteria/done.sh` | exit 0 · 출력에 「DONE 12/12」 | |
+| K13 (전체) | 완료 검사 전부 통과 | `bash docs/features/2026-12-27_completion-criteria/done.sh` | exit 0 · 출력에 「DONE 12/12」 | |
 | K14 | 새 시험과 done.sh 가 shellcheck 를 통과 | `shellcheck tests/test-measure-criteria.sh tests/test-measure-criteria-wiring.sh docs/features/2026-12-27_completion-criteria/done.sh` | exit 0 | |
 | K15 | 바꾼 Python 이 ruff 를 통과 | `ruff check plugins/sos/scripts/measure_criteria.py plugins/sos/scripts/measure-check.py plugins/sos/scripts/sos_stealth_merge.py plugins/sos/scripts/sos_stealth.py plugins/sos/hooks/measure_check.py` | exit 0 | |
 | K16 | 독립 리뷰(codex) [필수] 0건 | — | 수동 | |

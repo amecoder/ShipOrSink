@@ -17,7 +17,10 @@ QUICK="$PLUGIN/references/quick-mode.md"
 STYLE="$PLUGIN/output-styles/beginner-friendly.md"
 OWN="$ROOT/docs/features/2026-12-27_completion-criteria/MEASURE.md"
 F=docs/features/2026-12-08_demo
-TMPS=()
+# every temp dir (repos, transcripts) goes under one folder: helpers run in $( ) subshells, so a list kept
+# in the parent would miss them
+TMPS=("$(mktemp -d "${TMPDIR:-/tmp}/sos-cwall.XXXXXX")") || exit 99
+export TMPDIR="${TMPS[0]}"
 trap 'rm -rf "${TMPS[@]}"' EXIT
 tmpd() { local d; d="$(mktemp -d "${TMPDIR:-/tmp}/sos-cw.XXXXXX")"; TMPS+=("$d"); echo "$d"; }
 stub() { printf '#!/bin/sh\n%s\n' "$3" >"$1/$2"; chmod +x "$1/$2"; }
