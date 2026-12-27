@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#128** `419557c` 기능: 백엔드 증거 T2 — 의존 그래프 (sos_effects_deps)
+  - `sos_effects_deps.py`·`sos_effects_deps_js.py`(새): 바꾸기 전·후 커밋에서 저장소 안 import(Python·TS/JS·Kotlin/Java)를 뽑아 새 의존만 강조한 Mermaid 그림을 효과 결과 `deps` 에 싣는다. 정적 근사라 놓치는 경우는 D9
 - **#126** `b02d8b6` 기능: 백엔드 증거 T1 — 효과 기록 (sos_effects.py run)
   - `plugins/sos/scripts/sos_effects.py`·`sos_effects_diff.py`(새): 프로젝트의 `effects.sh` 를 바꾸기 전·후 커밋 사본에서 돌려 AC 시나리오마다 응답·DB 행·이벤트·바깥 HTTP 차이를 결과(검사 이름 `effects`)로 남긴다. 시각·ID 고정, 가림 뒤에만 디스크에 쓴다. 아직 ship 이 부르지 않는다(T5)
 - **#125** `b78de72` 기능: 사람이 친 /clear 앞뒤를 기록하는 시험용 mod
