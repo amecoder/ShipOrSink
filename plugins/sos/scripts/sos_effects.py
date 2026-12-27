@@ -189,13 +189,21 @@ def export(root: Path, rev: str, dest: Path) -> None:
         raise OSError(f"커밋 {rev[:12]} 사본을 풀지 못했어: {e}") from e
 
 
-def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> Proc:
+@dataclass(frozen=True)
+class Captured(Proc):
+    # stdout went past MAX_OUTPUT: what is kept is only its start
+    overflow: bool = False
+
+
+def capture(
+    argv: list[str], cwd: Path, env: dict[str, str], timeout: float
+) -> Captured:
     """Run argv in its own process group with output kept in memory only.
 
     Raw recorder output may hold secrets before masking, so it never goes
     through a file; the whole group goes when it ends or times out."""
     if timeout <= 0:
-        return Proc(124, "", "", timed_out=True)
+        return Captured(124, "", "", timed_out=True)
     try:
         proc = subprocess.Popen(
             argv,
@@ -207,7 +215,7 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> 
             start_new_session=True,
         )
     except OSError as e:
-        return Proc(127, "", str(e))
+        return Captured(127, "", str(e))
     # wait for the process, not for the end of its output: a child left in
     # the background (or in a session of its own) may hold the pipes open
     bufs: list[bytearray] = [bytearray(), bytearray()]
@@ -230,8 +238,9 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> 
         t.join(DRAIN_GRACE)
     # a reader still blocked on a pipe some stray process holds keeps nothing more
     stop.set()
-    out, err = (bytes(b).decode("utf-8", errors="replace") for b in bufs)
-    return Proc(proc.returncode, out, err, timed_out)
+    overflow = len(bufs[0]) > MAX_OUTPUT
+    out, err = (bytes(b[:MAX_OUTPUT]).decode("utf-8", errors="replace") for b in bufs)
+    return Captured(proc.returncode, out, err, timed_out, overflow)
 
 
 DRAIN_GRACE = 2.0  # seconds to read what is left after the process ended
@@ -243,8 +252,8 @@ def _drain(pipe: Any, buf: bytearray, stop: threading.Event) -> None:
         for chunk in iter(lambda: pipe.read1(65536), b""):
             if stop.is_set():
                 return
-            if len(buf) < MAX_OUTPUT:
-                buf.extend(chunk[: MAX_OUTPUT - len(buf)])
+            if len(buf) <= MAX_OUTPUT:  # one byte past the cap marks the overflow
+                buf.extend(chunk[: MAX_OUTPUT + 1 - len(buf)])
     except (OSError, ValueError):
         pass
 
@@ -279,7 +288,7 @@ class Recorder:
     def present(self) -> bool:
         return (self.copy / self.script).is_file()
 
-    def call(self, args: list[str], spans: Path | None = None) -> Proc:
+    def call(self, args: list[str], spans: Path | None = None) -> Captured:
         # GIT_DIR, GIT_WORK_TREE and the like would point git in the copy back at the real repository
         kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env = {
@@ -300,7 +309,7 @@ class Recorder:
     def listed(self) -> list[str] | None:
         """Scenario names, or None when --list fails."""
         proc = self.call(["--list"])
-        if proc.timed_out or proc.rc != 0:
+        if proc.timed_out or proc.rc != 0 or proc.overflow:
             return None
         return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
 
@@ -337,6 +346,8 @@ def run_head(rec: Recorder, name: str, n: int, s: Settings) -> Prepared | Outcom
     proc = rec.call([name], spans)
     if proc.timed_out:
         return fail(f"시간 한도 {timeout_budget():g}초를 넘겼어({name})")
+    if proc.overflow:
+        return fail(f"시나리오 「{name}」의 출력이 {MAX_OUTPUT >> 20} MiB 를 넘었어")
     if proc.rc != 0:
         # stderr is raw (not masked): it is left out of the result
         return fail(
@@ -364,7 +375,8 @@ def run_base(
         return BASE_NONE, None
     proc = rec.call([name], rec.tmp / "spans-base.json")
     try:
-        data = loads(proc.stdout) if proc.rc == 0 and not proc.timed_out else None
+        ok = proc.rc == 0 and not proc.timed_out and not proc.overflow
+        data = loads(proc.stdout) if ok else None
     except ValueError:
         data = None
     if data is None or check_shape(data):

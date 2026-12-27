@@ -179,11 +179,27 @@ print('grew' if b - a > 100 * 1024 else 'flat', len(p.stdout) <= sos_effects.MAX
   chk "the stray writer was up (else the case measures nothing)" test -s "$pidf"
   is "memory flat after capture, output capped" "flat True" "$out"
 }
+# --- review of the fix (r4_<n> = [필수] n of the review of 70b65a7) --------
+
+pad_cap='head -c 33554433 /dev/zero | tr "\0" " "'  # one byte past the 32 MiB cap
+r4_1_list_past_cap() {  # a --list longer than the cap is a failed list, not a shorter one
+  fx_init; touch_api
+  printf '#!/usr/bin/env bash\nif [ "$1" = --list ]; then echo "AC-01 x"; %s; echo "AC-02 y"; exit 0; fi\necho "%s"\n' \
+    "$pad_cap" "$empty_json" > "$R/effects.sh"; fx_commit
+  fx_run run main
+  is "FAIL" FAIL "$(rq 'r["status"]')"
+}
+r4_2_scenario_past_cap() {  # a scenario output longer than the cap is not read as its first part
+  fx_init; touch_api
+  own_recorder "echo \"$empty_json\"; $pad_cap; echo '{}'"; fx_commit
+  fx_run run main
+  is "FAIL" FAIL "$(rq 'r["status"]')"
+}
 
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2|r3|s1)_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2|r3|r4|s1)_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
