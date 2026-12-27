@@ -119,6 +119,7 @@
 - **PR #131 머지 (squash `d1aa9a0`, 2026-12-27)**: T5 연결(AC-12~14·16). codex 리뷰 2번, [필수] 2·1건 모두 고침. AC-15 실제 확인 통과 — 비공개 시험 저장소 `amecoder/sos-effects-trial-20261227` PR #1, `verify` exit 0, 차이 7줄, 재기록 같음, Mermaid 그림. 시험 저장소는 자기야가 지운다. 머지 전 전체 검사 bats 467·셸 49개 통과. `done.sh` 15/15(AC-15 수동 확인 끝). **백엔드 증거 기능 끝** — 다음은 sos 기능 「완료 기준요건 출력」, 「컨텍스트 자동 이어 가기」, 릴리스 0.17.0
 - **PR #132 머지 (squash `2ac4d70`, 2026-12-27)**: sos 기능 「완료 기준요건 출력」(사용자 요청 2026-12-27 밤). 기능 폴더 `docs/features/2026-12-27_completion-criteria/`, `done.sh` 12/12, `criteria --run` 15/15(수동 1). codex 리뷰 2번, [필수] 7·3건 모두 고침, 2차 수정은 다시 받지 않음(속도 위해 리뷰 두 번까지로 줄임 — 사용자 승인). 머지 전 전체 검사 bats 467·셸 52개 통과
 - **PR #133 머지 (squash `39fc1e8`, 2026-12-27)**: sos 기능 「컨텍스트 자동 이어 가기」(claude-setting-sync 요청 1~14번). 기능 폴더 `docs/features/2026-12-27_auto-continue/`, `done.sh` 17/17, `criteria --run` 22/22(수동 1). codex 리뷰 2번, [필수] 8·2건 모두 고침. 머지 전 전체 검사 bats 467·셸 57개 통과. **맥에서 확인할 것**: 실제 비우기와 `[clear-resume]` 이어 가기·앱 로그 `Stopping session` 없음, 실제 `CronList` 출력 모양, `$.settings.read()` 의 플러그인 설정, 원격 접속 글의 `bridge`, keepalive 없이 세션 유지. 확인 뒤 claude-setting-sync 의 개인 훅 다섯 개를 지운다
+- **PR #124 머지 (squash `e4c8842`, 2026-12-27)**: 완료 측정 설계 Task 2(패널). 다른 세션이 만든 PR 을 최신 main 에 합쳐 전체 검사(bats 467·셸 58개) 뒤 머지. codex 리뷰는 RED 커밋 지적 1건이 기능 커밋에서 이미 고쳐져 있었다
 
 ## 완료 측정 설계 (2026-12-27)
 
