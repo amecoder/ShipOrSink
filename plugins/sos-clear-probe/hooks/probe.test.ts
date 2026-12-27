@@ -222,5 +222,12 @@ test('an id that only shows in another job is not ours: the job is gone and the 
   const list = { text: '', result: [{ id: '1a2b3c4d', prompt: KEEPALIVE }] }
   expect(ours(list, '1a2b3c4d')).toBe(true)
   expect(ours({ text: '', result: [{ id: 'ffff0000', prompt: '빌드 1a2b3c4d 다시 보기' }] }, '1a2b3c4d')).toBe(false)
-  expect(ours({ text: `ffff0000 빌드 1a2b3c4d 다시 보기\n9999aaaa ${KEEPALIVE}`, result: '' }, '1a2b3c4d')).toBe(false)
+  expect(ours({ text: `ffff0000 — 0 9 * * * (recurring): 빌드 1a2b3c4d 다시 보기\n9999aaaa — 1 2 3 4 * (one-shot): ${KEEPALIVE}`, result: '' }, '1a2b3c4d')).toBe(false)
+})
+
+test('an entry that names the id with no prompt shown may still be ours: the id is kept', () => {
+  expect(ours({ text: '', result: [{ id: '1a2b3c4d' }] }, '1a2b3c4d')).toBe(true)
+  expect(ours({ text: '1a2b3c4d one-shot', result: '' }, '1a2b3c4d')).toBe(true)
+  expect(ours({ text: `1812532b — 37 11 24 1 * (one-shot) [session-only], next run Jan 24 11:37am: ${KEEPALIVE}`, result: '' }, '1812532b')).toBe(true)
+  expect(ours({ text: 'No scheduled jobs.', result: '' }, '1a2b3c4d')).toBe(false)
 })
