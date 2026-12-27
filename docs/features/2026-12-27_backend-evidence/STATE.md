@@ -10,20 +10,20 @@ date: 2026-12-27
 
 ```yaml
 mode: tdd
-stage: build  # T1
+stage: build  # T2
 done:
   script: docs/features/2026-12-27_backend-evidence/done.sh
   frozen: docs/features/2026-12-27_backend-evidence/done.sh.frozen
-  tests_frozen_at: c405f8f  # T1 RED
-lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/
+  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」
+lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh
 ```
 
 ## 작업
 
 | 작업 | AC | 단계 | PR |
 |---|---|---|---|
-| T1 효과 기록 | AC-01~08 | 대기 | |
-| T2 의존 그래프 | AC-09 | 대기 | |
+| T1 효과 기록 | AC-01~08 | 머지 | #126 |
+| T2 의존 그래프 | AC-09 | build | |
 | T3 트레이스 그림 | AC-10 | 대기 | |
 | T4 예시 템플릿 | AC-11 | 대기 | |
 | T5 연결 | AC-12~16 (AC-15 수동) | 대기 | |
@@ -39,3 +39,6 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/
 - 2026-12-27 T1 재리뷰: [필수] 4건. 3건을 고치고(출력 읽기, 칸 전체 가림의 행 순서) 1건은 받아들인 한계(D8)로 적었다. 회귀 시험 r2 3건 더함(고치기 전 코드에서 5건 실패)
 - 2026-12-27 T1 수정분 리뷰 반영: 끝난 뒤에도 남은 프로세스가 출력을 계속 쓰면 읽던 쪽이 끝없이 쌓던 것을 고쳤다(끝나면 더 받지 않고, 한 갈래 32 MiB 까지만). 회귀 시험 r3_1 을 더했다. 처음 쓴 r3_1 은 `capture` 가 그룹을 끄는 것이 `setsid` 보다 먼저 와서 쓰는 프로세스가 뜨지 않아 아무것도 재지 않았다. 뜰 때까지 기다리고 떴는지도 보게 고쳤다. 고치기 전 코드에서는 메모리 상한 2 GB 아래 `MemoryError` 로 실패한다. 상한 없이 돌리면 머신 메모리를 다 쓰니(실제로 앱이 꺼졌다) 옛 코드로 잴 때는 `ulimit -v` 를 건다. 결과 회귀 33/33, 잠긴 시험 97/97, `done.sh` AC-01~08 PASS(DONE 9/15, 나머지는 T2~T5)
 - 2026-12-27 70b65a7 리뷰(codex): [필수] 2건, [제안] 1건. 둘 다 상한을 넘은 출력의 앞부분만으로 판정하던 것이라(`--list` 뒤쪽 시나리오가 빠짐, 뒤에 붙은 두 번째 JSON 이 버려짐) 넘친 것을 표시해 실패로 본다. 회귀 시험 r4 2건 더함(고치기 전 코드에서 2건 실패). [제안]은 `r3_1` 의 pid 파일에 바깥 셸 pid 가 적혀 정리가 실제 `yes` 를 끄지 못한다는 것이다. 이번 범위 밖이라 고치지 않았다(`yes` 는 읽는 쪽이 닫히면 SIGPIPE 로 끝난다). 결과 회귀 35/35, 잠긴 시험 97/97, AC-01~08 PASS
+- 2026-12-27 T2 리뷰(codex): `sos_effects_deps.py` 에 [필수] 5건. ① TS/JS 주석과 문자열 안의 `import`·`require` 가 화살표가 됨 ② Java/Kotlin import 뒤에 주석이 붙으면 그 import 를 놓침 ③ 저장소의 `com.vendor` 와 앞이 같은 바깥 패키지 `com.vendor.lib.X` 를 저장소 안 의존으로 봄 ④ `require('./')`(폴더의 index)를 놓침 ⑤ ast 로 읽기에 너무 깊은 파이썬 파일에서 RecursionError 가 나 `run` 이 멈추고 SKIP 도 남지 않음. 다섯 다 고쳤다 — 주석을 걷고 문자열 속은 가린 뒤 읽는다. JVM 은 패키지가 정확히 같고 그 안에 가져온 이름(타입·함수·속성·파일)이 있을 때만 잇는다. 폴더 index 를 푼다. 읽지 못한 파일은 건너뛰어 `deps.unread` 에 적는다. 잠긴 시험은 건드리지 않고 회귀 시험을 새 파일 `tests/test-ship-effects-deps-review.sh` 에 두었다(5건, 고치기 전 코드에서 5건 실패). 결과 회귀 5/5 통과(확인 9개 PASS=9 FAIL=0), 잠긴 시험 25/25, T1 시험 97/97, T1 회귀 35/35, `done.sh` DONE 10/15(AC-01~09·AC-16 PASS)
+- 2026-12-27 T2 2차 리뷰(codex, fda766d..6cf12fe): [필수] 5건, [제안] 1건. 걷어 내고 정규식으로 찾는 방식이 계속 새서 TS/JS 는 작은 토크나이저로 바꿨다(새 파일 `sos_effects_deps_js.py`: 코드·따옴표 둘·템플릿과 그 안 `${…}` 코드의 재귀 읽기·주석 둘·앞 토큰으로 가르는 정규식 리터럴). ① `{...require('./util')}` 를 놓침 ② 템플릿 `${require('./util')}` 를 놓침 ③ `/'/` 정규식 안 따옴표가 진짜 `require` 를 삼킴 ④ Kotlin `enum class Color` 의 이름을 `class` 로 읽음 ⑤ `fun <T> List<T>.firstOrNullCustom()` 의 이름을 `List` 로 읽음 — Kotlin·Java 는 `{…}` 본문과 `(…)` 매개변수를 뺀 맨 위 선언에서 타입 이름(`enum class`·`annotation class` 도)과 `fun`·`val`·`var` 이름(형 매개변수·확장 받는 쪽을 넘어 `(`·`:`·`=` 앞 마지막 낱말)을 모은다. [제안] ⑥ `r1_5` 가 `deps.unread` 에 `app/big.py` 가 있는지도 본다. 회귀 시험 `r2_1`~`r2_5` 5건 더함(고치기 전 코드에서 5건 실패, ⑥ 은 고치기 전 코드에서도 통과 — 동작은 1차에서 이미 맞았고 확인만 더했다). 결과 회귀 10/10(확인 PASS=15 FAIL=0), 잠긴 시험 25/25, T1 시험 97/97, T1 회귀 35/35, `done.sh` DONE 10/15
+- 2026-12-27 T2 3차 리뷰(codex, 6cf12fe..6f91177): [필수] 4건. ① 파일 맨 앞 BOM 때문에 첫 `import './util'` 을 놓침 — 모든 언어에서 BOM 을 뗀다(`utf-8-sig`) ② `i++ / require(…)` 의 `/` 를 정규식으로 읽음 — `++`·`--` 를 토큰으로 두고 그 뒤 `/` 는 나누기 ③ TSX `<div></div>` 뒤 `require` 를 놓침 — `.ts`·`.mts`·`.cts` 가 아닌 파일에서 식이 시작하는 자리의 `<이름`·`<>` 를 JSX 요소로 읽는다. 태그(따옴표·`{…}` 속성), 자식 글(`'` 포함), 안긴 요소를 닫힐 때까지 건너뛰고 `{…}` 만 코드로 읽는다. 이것으로 2차의 JSX `'` 한계도 없어졌다 ④ Kotlin `val answer get() = 42` 의 이름을 `get` 으로 읽음 — `fun`·`val`·`var` 이름은 `<…>` 를 뺀 글에서 마지막 점 뒤 첫 낱말로 읽는다. 회귀 시험 `r3_1`~`r3_4` 4건 더함(고치기 전 코드에서 4건 실패). 결과 회귀 14/14(확인 PASS=19 FAIL=0), 잠긴 시험 25/25, T1 시험 97/97, T1 회귀 35/35, `done.sh` DONE 10/15. 남은 놓침은 DECISIONS.md D9 에 받아들인 한계로 적었다. 3차 수정은 멈춤 기준대로 다시 리뷰받지 않는다

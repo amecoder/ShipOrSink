@@ -47,5 +47,6 @@ approved_by: 사용자 (2026-12-27 대화 승인, D1 추천대로)
 
 - T1(2026-12-27, `05b69b2`): `bash docs/features/2026-12-27_backend-evidence/done.sh` → `DONE 9/15` (AC-01~08·AC-16 PASS, T2~T5 의 AC-09~14 는 시험 파일이 없어 FAIL — 아직 재지 않음). `bash tests/test-ship-effects.sh` → PASS=97 FAIL=0. 검사 이름 수 4 → 5
 - 이 저장소에 돌린 `sos_effects.py run origin/main` → `EFFECTS SKIP 건너뜀: effects.sh 없음` (D1 의 경우)
+- T2(2026-12-27, `97fe660`): `bash docs/features/2026-12-27_backend-evidence/done.sh` → `DONE 10/15` (AC-01~09·AC-16 PASS, T3~T5 의 AC-10~14 는 시험 파일이 없어 FAIL — 아직 재지 않음). `bash tests/test-ship-effects-deps.sh` → PASS=25 FAIL=0 (RED `b925e78` 에서 PASS=10 FAIL=15). T1 시험 `test-ship-effects.sh` PASS=97 FAIL=0, 회귀 `test-ship-effects-review.sh` PASS=35 FAIL=0 그대로. 이 저장소에 돌린 `sos_effects.py run origin/main` → SKIP 결과에도 `deps` 가 있다(`new` 0, 「새로 생긴 의존 없음」 — 이 브랜치의 새 import 는 `sys.path` 로 잇는 `plugins/sos/scripts/` 안이라 루트·`src/` 기준 풀이에 잡히지 않는다)
 
 판정: 채택 (T1 범위. 기능 전체 판정은 T5 뒤 AC-15 까지 재고 다시 적는다)
