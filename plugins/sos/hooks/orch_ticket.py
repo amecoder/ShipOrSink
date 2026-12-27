@@ -17,6 +17,7 @@ import base64
 import binascii
 import hashlib
 import json
+import math
 import os
 import re
 import socket
@@ -102,9 +103,14 @@ def repo_of(cwd: str) -> str:
     return found[1] if found else ""
 
 
+def message_of(row: dict[str, Any]) -> dict[str, Any]:
+    message = row.get("message")
+    return message if isinstance(message, dict) else {}
+
+
 def interrupted(row: dict[str, Any]) -> bool:
     """Whether this user entry says the user stopped the turn; the same words in a tool's output do not count."""
-    content = (row.get("message") or {}).get("content")
+    content = message_of(row).get("content")
     parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
     return any(
         isinstance(p, dict) and p.get("type") == "text" and str(p.get("text")).startswith(INTERRUPTED) for p in parts
@@ -132,7 +138,7 @@ def mid_turn(transcript: str) -> bool:
         if row.get("type") == "user" and interrupted(row):
             return False
         if row.get("type") == "assistant":
-            return (row.get("message") or {}).get("stop_reason") == "tool_use"
+            return message_of(row).get("stop_reason") == "tool_use"
     return False
 
 
@@ -203,7 +209,7 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
         # is tied to the session its task was started in
         fits = fits and (ticket["kind"] in FOLLOW_UPS or len(ticket["hosts"]) == 1)
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
-        if not fits or document != ticket["doc"] or not time.time() < ticket["exp"]:  # NaN too
+        if not fits or document != ticket["doc"] or not time.time() < ticket["exp"] < math.inf:  # NaN too
             return None
         return str(ticket["kind"]) if spend(ticket, session) else None
     except (

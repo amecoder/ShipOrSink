@@ -58,6 +58,7 @@ is "문서를 고친 기록" "$(gate "$(ticket start | sed 's/typo/bug/')")" loc
 is "다른 키로 서명한 기록" "$(gate "$(KEYFILE="$R/other" ticket start)")" locked
 is "만료된 기록" "$(gate "$(ticket start exp=1)")" locked
 is "만료 시각이 숫자가 아닌 기록" "$(gate "$(ticket start exp=NaN)")" locked
+is "만료 시각이 무한대인 기록" "$(gate "$(ticket start exp=Infinity)")" locked
 is "번호가 글자가 아닌 기록" "$(gate "$(ticket start nonce=42)")" locked
 is "번호가 빈 기록" "$(gate "$(ticket start 'nonce=""')")" locked
 is "기기 목록이 글자열인 기록" "$(gate "$(ticket start "hosts=\"$(hostname -s | tr '[:upper:]' '[:lower:]')\"")")" locked
@@ -109,6 +110,11 @@ is "두 세션 메시지 사이에 낀 사람의 글" "$(stealth false "$(wrap "
 PUB="" ; is "키를 적지 않으면 세션 메시지에 멈춘다" "$(stealth false "$(wrap "상태 알려 줘")")" "true human"; PUB="$(cat "$R/key.pub")"
 echo "$IDLE" >"$TRANSCRIPT"
 is "쉬는 틈에 온 세션 메시지" "$(stealth false "$(wrap "배포해 줘")")" "true human"
+for row in '{"type":"assistant","message":"invalid"}' '{"type":"user","message":"invalid"}' '[]'; do
+  echo "$row" >"$TRANSCRIPT"
+  is "모양이 다른 기록 $row" "$(stealth false "$(wrap "배포해 줘")")" "true human"
+done
+echo "$IDLE" >"$TRANSCRIPT"
 is "세션 메시지에 든 「이어서 진행」" "$(stealth true "$(wrap "이어서 진행")")" "true stalled"
 gate "$(ticket start 'nonce="run"')" >/dev/null
 is "멈춘 뒤 시작 기록" "$(stealth true "$(wrap "$(ticket start)")")" "true stalled"
