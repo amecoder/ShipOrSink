@@ -38,7 +38,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | TC-004-1 | AC-04 | R | 맥 세션이 리눅스 표식 목록이 있는 파일로 시작하고 끝남(요청 11번 재현) | 깨우기 글에 리눅스 목록 없음, 끝난 뒤 리눅스 절 그대로 | `save::tc_004_1` |
 | TC-004-2 | AC-04 | E | 보여 준 기록에 다른 기기 절이 적혀 있음 | 저장 훅이 그 절을 남김 | `save::tc_004_2` |
 | TC-004-3 | AC-04 | N | 표식 없는 절 | 깨우기·첫 글·복구에 보이고, 기록에 있으면 바뀜 | `save::tc_004_3` |
-| TC-004-4 | AC-04 | N | 패널 `parseSaved` 가 `device=linux` 절을 읽음 | 이름표 `세션 … · 리눅스 · … 저장` | `auto::tc_004_4` (`tests/test-board-task-map.sh` 이웃 꼴) |
+| TC-004-4 | AC-04 | N | 패널 `parseSaved` 가 `device=linux` 절을 읽음 | 이름표 `세션 … · 리눅스 · … 저장` | `save::tc_004_4` (`plugins/sos-board/hooks/handoff-device.test.ts`) |
 | TC-005-1 | AC-05 | R | W1: 목록 있음 | exit 2, stdout 빔, stderr 에 HANDOFF·열린 작업 | `start::tc_005_1` |
 | TC-005-2 | AC-05 | R | W2·W9: 규칙 글 | 진행 중·예정·결정 대기·멈춘다·더하지 않는다·합쳐·「/clear 뒤에 시작」·(사용자), `자기야` 없음 | `start::tc_005_2` |
 | TC-005-3 | AC-05 | R | W3·W4·W5·W6 | HANDOFF 없음·표식 없음·없음·startup/resume/compact·깨진 입력 모두 조용 | `start::tc_005_3` |
@@ -83,4 +83,4 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | TC-014-7 | AC-14 | R | 「둘다 고치자」 | 풀림 | `auto::tc_014_7` |
 | TC-015-1 | AC-15 | N | 출력 스타일 | ①~④ 문장, O3 통과 | `auto::tc_015_1` |
 | TC-016-1 | AC-16 | N | 마켓플레이스·`sos_mods.py`·README·`test-mods.sh` | `sos-continue` 등록, `continue` 목록·설치, 시험 대상 | `auto::tc_016_1` |
-| TC-017-1 | AC-17 | R | 기존 시험 13개 | 모두 exit 0 | `auto::tc_017_1` |
+| TC-017-1 | AC-17 | R | 기존 시험 18개(되짚기·가드·mod 둘·패널 지도·출력 스타일·묶음 둘·스텔스 다섯·측정 다섯) | 모두 exit 0 | `auto::tc_017_1` |
