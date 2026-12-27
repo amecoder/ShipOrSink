@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#125** `b78de72` 기능: 사람이 친 /clear 앞뒤를 기록하는 시험용 mod
+  - `plugins/sos-clear-probe/`: 맥 앱에서 `/clear` 앞뒤 사건 시각을 기록하고, 설정 `arm_keepalive` 를 켜면 `/clear` 때 `[clear-keepalive]` 예약을 걸고 지운다. 시험 순서는 `docs/plans/2026-12-27_clear-이어하기-맥-시험.md`. 맥 시험 뒤 자동 비우기 요청 1~15번 스펙을 쓰고, 구현이 머지되면 이 mod 를 지운다
 - **#123** `55c4310` 기능: 완료 측정 설계 sos 본체 (가설·기준선·판정·재측정)
   - `MEASURE.md` 와 `measure-check.py design|result|table`, 스텔스 시작·머지 관문의 측정 검사, ship 2단계의 결과 검사와 PR 표 「측정」 줄, 답 검사 훅(설정 `measure_check`, 기본 켬), 출력 스타일의 세 줄과 새 열쇠말. 패널 칸은 다음 PR
 - **#121** `c9b803d` 수정: 없는 폴더로 cd 한 뒤 잠긴 시험을 고치던 틈
