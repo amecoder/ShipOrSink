@@ -66,9 +66,9 @@ approved_by: 사용자 (2026-12-27 대화 승인, D1 추천대로)
 | TC-010-9 | AC-10 | E | 이름에 `token=…`·시각·UUID, 속성에 `password` | 그림에 `token=<가림>`·`<시각>`·`<ID>`, 결과 폴더와 출력에 비밀 값 없음 | `trace::tc_010_9` | todo |
 | TC-010-10 | AC-10 | B | 부모 고리, 없는 부모, 같은 시작 시각(파일 순서), base64 ID, 줄마다 OTLP(JSONL), 중복 span_id | 고리는 화살표 둘로 끝나고, 없는 부모는 화살표 없음, 같은 시각은 파일 순서, base64·JSONL 은 화살표, 중복은 `깨짐` | `trace::tc_010_10` | todo |
 | TC-011-1 | AC-11 | N | 템플릿 폴더 | `python/`, `typescript/`, `kotlin/` 에 `effects.sh` 와 하네스, 폴더의 `README.md` 가 있다 | `tpl::tc_011_1` | todo |
-| TC-011-2 | AC-11 | N | 세 `effects.sh` | `bash -n` 통과, 본문에 `--list` 처리가 있다 | `tpl::tc_011_2` | todo |
-| TC-011-3 | AC-11 | N | Python 하네스 | `python3 -m py_compile` 통과, `testcontainers`·`__admin/requests`·시험용 데이터 주석이 있다 | `tpl::tc_011_3` | todo |
-| TC-011-4 | AC-11 | N | TypeScript·Kotlin 하네스 | `testcontainers`·`__admin/requests`·시험용 데이터 주석이 있다 | `tpl::tc_011_4` | todo |
+| TC-011-2 | AC-11 | N | 세 `effects.sh` | `bash -n` 통과, 본문에 `--list` 처리가 있다. 버전은 `# renovate:` 주석을 단 `*_VERSION` 줄에만 있고 `tests/pins.bats`·Renovate 가 그 파일을 읽는다. Python·TypeScript 는 컨테이너 없이 `--list` 가 AC ID 든 이름 둘 이상을 내고, 없는 시나리오·인자 없음은 stdout 없이 exit≠0 | `tpl::tc_011_2` | todo |
+| TC-011-3 | AC-11 | N | Python 하네스 | `python3 -m py_compile` 통과, `testcontainers`·`__admin/requests`·시험용 데이터 주석이 있다. 순수 함수를 미리 만든 자료로 돌리면: WireMock 기록이 오래된 것부터 `outbound_http` 가 되고 인증 헤더 값이 없다, 깨진 기록에도 예외가 없다, 효과 JSON 이 `check_shape`·`prepare` 를 통과한다, DB 값이 JSON 이 되고 이상한 표 이름은 거절한다, 스팬이 `sos_effects_trace` 가 읽는 꼴(`api->>payments`)로 쓰인다 | `tpl::tc_011_3` | todo |
+| TC-011-4 | AC-11 | N | TypeScript·Kotlin 하네스 | `testcontainers`·`__admin/requests`·시험용 데이터 주석·`KafkaContainer`·Postgres·`SOS_EFFECTS_SPANS` 가 있다. TypeScript 순수 함수(`outboundFromJournal`·`buildEffects`)를 node 로 돌린 효과 JSON 이 `check_shape` 를 통과하고 인증 헤더 값이 없다 | `tpl::tc_011_4` | todo |
 | TC-011-5 | AC-11 | N | `README.md` | `--list`, `SOS_EFFECTS_SIDE`, `SOS_EFFECTS_SPANS`, `SOS_EFFECTS_REPO`, 네 열쇠, 종료 코드를 적었다 | `tpl::tc_011_5` | todo |
 | TC-012-1 | AC-12 | N | 효과 `PASS`, 화면 `N/A`. `body` | 본문 파일의 영역에 `## 백엔드 증거` 정확히 하나, `## 화면 증거` 없음, AC 표와 `mermaid` 블록 | `wire::tc_012_1` | todo |
 | TC-012-2 | AC-12 | N | 효과 `PASS`, 화면 `PASS` | 영역 안 화면 절 뒤에 백엔드 절, 화면 `--attach` 인자는 그대로 | `wire::tc_012_2` | todo |
