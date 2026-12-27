@@ -5,6 +5,9 @@
 #      hand-written 「건너뜀: effects.sh 없음」 SKIP never passes
 # r1_3 a whitespace-only change of a value stays visible in the table
 # r1_4 a result whose status is not a word: readable refusal, no traceback
+# r2_1 a lone surrogate never crashes run, body or the gate
+# r2_2 escapes are unambiguous (U+E0001 vs U+E000 + "1", a literal backslash)
+# r2_3 the scripts//effects.sh case with a validly marked result
 # Usage: test-ship-effects-wiring-review.sh [prefix]   e.g. r1_2
 # The helpers repeat those of test-ship-effects-wiring.sh, which runs its own
 # cases when sourced.
@@ -133,10 +136,76 @@ r1_4_status_shape() {
   chk "gate: no traceback" no_traceback
 }
 
+# --- second review (codex) ---
+mark_result() {  # mark_result: give the stored result the recorder mark run would write (a forged but valid mark)
+  python3 - "$PLUGIN/scripts" "$(fx_result_path)" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from sos_effects_pr import recorder_mark
+p = sys.argv[2]; r = json.load(open(p, encoding="utf-8"))
+r["recorder"] = recorder_mark(r)
+json.dump(r, open(p, "w", encoding="utf-8"), ensure_ascii=True)
+PY
+}
+r2_1_lone_surrogate() {  # a lone surrogate: refused or drawn, never a traceback; run writes it
+  wire_init; touch_api; ev_commit; ev_run run main; fx_run run main
+  python3 - "$(fx_result_path)" <<'PY'
+import json, sys
+p = sys.argv[1]; r = json.load(open(p, encoding="utf-8"))
+r["acs"][0]["scenario"] = "AC-01 \ud800"
+json.dump(r, open(p, "w", encoding="utf-8"), ensure_ascii=True)
+PY
+  hand_pr 2>/dev/null; fx_gate
+  is "stale mark: gate exit 1" 1 "$RC"
+  chk "stale mark: no traceback" no_traceback
+  mark_result
+  summary_file; ev_run body main --summary-file "$FK/summary.md"
+  chk "valid mark: body ends cleanly (0 or 1)" test "$RC" -le 1
+  chk "valid mark: body no traceback" no_traceback
+  fx_gate
+  chk "valid mark: gate ends cleanly (0 or 1)" test "$RC" -le 1
+  chk "valid mark: gate no traceback" no_traceback
+  wire_init; touch_api
+  printf '{"list": ["AC-01 주문"], "scenarios": {"AC-01 주문": {"raw": "{\\"response\\": {\\"note\\": \\"\\\\ud800\\"}, \\"db_rows\\": {}, \\"events\\": [], \\"outbound_http\\": []}"}}}\n' > "$R/fx.json"
+  ev_commit; fx_run run main
+  chk "run: no traceback" no_traceback
+  is "run: exit 0 or 1, not a crash" yes "$([ "$RC" -le 1 ] && echo yes)"
+  chk "run: a finished result (not the start ERROR)" grep -qE '"status": "(PASS|FAIL)"' "$(fx_result_path)"
+}
+r2_2_unambiguous_escape() {  # U+E0001 and U+E000 then "1"; a real U+E000 key and a literal \ue000 key
+  wire_init . '{"response": {"v": "\ue0001"}, "db_rows": {}, "events": [], "outbound_http": []}'
+  printf '{"list": ["AC-01 주문"], "scenarios": {"AC-01 주문": {"out": {"response": {"v": "\\udb40\\udc01", "k\\ue000": 1, "k\\\\ue000": 2}, "db_rows": {}, "events": [], "outbound_http": []}}}}\n' > "$R/fx.json"
+  touch_api; ev_commit; ev_run run main; fx_run run main
+  summary_file; ev_run body main --summary-file "$FK/summary.md"
+  is "body exit 0" 0 "$RC"
+  local bf row before after k1 k2
+  bf="$(printf '%s\n' "$OUT" | sed -n 1p)"
+  row="$(grep -F '| response | v |' "$bf")"
+  before="$(printf '%s' "$row" | awk -F' [|] ' '{print $3}')"; after="$(printf '%s' "$row" | awk -F' [|] ' '{print $4}')"
+  chk "the v row is there" test -n "$row"
+  chk "U+E0001 and U+E000 1 differ ($before / $after)" test "$before" != "${after% |}"
+  k1="$(grep -c '^| response | k' "$bf")"
+  is "two k rows" 2 "$k1"
+  k2="$(grep '^| response | k' "$bf" | awk -F' [|] ' '{print $2}' | sort -u | wc -l)"
+  is "the two k paths draw differently" 2 "$k2"
+}
+r2_3_script_path_marked() {  # [제안] 3: the scripts//effects.sh case with a result that carries a valid mark
+  wire_init scripts
+  printf '{"effects": {"script": "scripts//effects.sh"}}\n' > "$R/.sos-evidence.json"
+  touch_api; ev_commit; ev_run run main
+  fx_run run main
+  chk "run records the script normalised" grep -qF '"script": "scripts/effects.sh"' "$(fx_result_path)"
+  # no run can write 「effects.sh 없음」 while the script is there: forge one, with the script as written, and a valid mark
+  patch_result 'r.update(status="SKIP", details=["건너뜀: effects.sh 없음"], acs=[], script="scripts//effects.sh")'
+  mark_result; hand_pr; fx_gate
+  is "gate refuses the marked SKIP (scripts//effects.sh is there)" 1 "$RC"
+  chk "names the recorder that is there" out_has "효과 기록 스크립트가 HEAD 에 있는데"
+}
+
 main() {
   local pat fn n=0
-  pat="${1:-r1_}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^r1_' | sort); do
+  pat="${1:-r}"
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^r[12]_' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
