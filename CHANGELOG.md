@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#132** `2ac4d70` 기능: 완료 기준요건 출력 (measure-check criteria·관문·출력 스타일)
+  - `MEASURE.md` 「완료 기준요건」 절(기준요건·확인 명령·통과 기준)과 `measure-check.py criteria [--run]`: 명령을 셸 없이 저장소 루트에서 돌려 PASS·FAIL·MANUAL 표와 `CRITERIA 통과/전체` 를 낸다. spec 승인 묶음·ship PR 본문·스텔스 관문·완료 보고 알림이 이 표를 쓴다. 절이 없는 옛 문서는 알림만
 - **#131** `d1aa9a0` 기능: 백엔드 증거 T5 — ship 연결 (본문 절·머지 관문·스킬 문서)
   - `sos_effects_pr.py`(새)·`sos_evidence_pr.py`: PR 본문 증거 영역에 `## 백엔드 증거` 절(효과 차이 표·의존 그림·트레이스 그림). 스텔스 머지 관문에 `effects`, `run` 이 남긴 기록 표시가 맞는 결과만 받는다. ship·cycle 스킬과 `references/backend-evidence.md`
 - **#130** `01f1173` 기능: 백엔드 증거 T4 — 예시 템플릿 (Python·TypeScript·Kotlin)
