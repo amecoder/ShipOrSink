@@ -30,6 +30,7 @@ import binascii
 import contextlib
 import datetime
 import json
+import math
 import os
 import re
 import stat
@@ -50,6 +51,11 @@ MAX_BYTES = 8 * 1024 * 1024  # a span file larger than this is not read
 MAX_SPANS = 20000
 MAX_ARROWS = 200  # arrows drawn; the rest is counted in "hidden"
 MAX_LABEL = 120  # characters of a name before it is cut
+# header names whose whole value is a credential, and auth schemes followed by one
+HEADER_KEYS = frozenset(
+    {"authorization", "proxy-authorization", "cookie", "set-cookie"}
+)
+SCHEMES = "bearer|basic|token|digest|negotiate"
 NONE_NOTE = "N/A: OpenTelemetry 없음"
 BROKEN = "스팬을 읽지 못했어"
 NO_NAME = "(이름 없음)"
@@ -64,6 +70,8 @@ RESERVED = frozenset(
 # kept as they are in message and label text; everything else is an entity code
 PLAIN = re.compile(r"[\w .,:/()\[\]?=&+*~$!'^@|\\-]")
 HEX = re.compile(r"[0-9a-fA-F]+")
+DIGITS = re.compile(r"[0-9]{1,30}")
+ISO_START = re.compile(r"[0-9T:.+Z -]{10,40}")
 
 
 class SpanError(ValueError):
@@ -91,10 +99,21 @@ def _read(path: Path) -> bytes | None:
         return None
     except OSError as e:
         raise SpanError("파일을 열지 못함") from e
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise SpanError("보통 파일이 아님")
-        data = f.read(MAX_BYTES + 1)
+        chunks, size = [], 0
+        while size <= MAX_BYTES:
+            chunk = os.read(fd, min(1 << 20, MAX_BYTES + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError as e:
+        raise SpanError("파일을 읽지 못함") from e
+    finally:
+        os.close(fd)
+    data = b"".join(chunks)
     if len(data) > MAX_BYTES:
         raise SpanError(f"{MAX_BYTES >> 20} MiB 넘음")
     return data
@@ -135,20 +154,28 @@ def parse(text: str) -> list[Any]:
 
 
 def _start(v: Any) -> int | float:
-    if isinstance(v, bool) or v is None:
-        raise SpanError("시작 시각이 숫자가 아님")
-    if isinstance(v, (int, float)):
-        return v
-    if isinstance(v, str):
-        if v.strip().isdigit():
-            return int(v.strip())
-        try:
-            t = datetime.datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
-        except ValueError as e:
-            raise SpanError("시작 시각이 숫자가 아님") from e
-        if t.tzinfo is None:
-            t = t.replace(tzinfo=datetime.timezone.utc)
-        return t.timestamp()
+    """A start as a finite number: JSON numbers, ASCII digit strings, ISO times."""
+    try:
+        if isinstance(v, bool) or v is None:
+            raise ValueError(v)
+        if isinstance(v, int):
+            return v
+        if isinstance(v, float):
+            if not math.isfinite(v):
+                raise ValueError(v)
+            return v
+        if isinstance(v, str):
+            s = v.strip()
+            if DIGITS.fullmatch(s):
+                return int(s)
+            if not ISO_START.fullmatch(s):
+                raise ValueError(v)
+            t = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=datetime.timezone.utc)
+            return t.timestamp()
+    except (ValueError, OverflowError, OSError) as e:
+        raise SpanError("시작 시각이 숫자가 아님") from e
     raise SpanError("시작 시각이 숫자가 아님")
 
 
@@ -275,11 +302,20 @@ def scrub(text: str, mask: frozenset[str], volatile: frozenset[str], key: str) -
         return MASKED
     if key in {v.lower() for v in volatile}:
         return VOLATILE
+    headers = "|".join(re.escape(k) for k in sorted(keys & HEADER_KEYS))
+    if headers:  # a header value runs to the end of the name
+        text = re.sub(
+            rf"(?is)(?<![\w-])({headers})(\s*[=:]\s*)\S.*", rf"\1\2{MASKED}", text
+        )
     names = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
     text = re.sub(
-        rf"(?i)(?<![\w-])({names})(\s*[=:]\s*)[^\s&;,]+", rf"\1\2{MASKED}", text
+        rf"(?i)(?<![\w-])({names})(\s*[=:]\s*)(?!{re.escape(MASKED)})[^\s&;,]+",
+        rf"\1\2{MASKED}",
+        text,
     )
-    text = re.sub(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", rf"\1 {MASKED}", text)
+    text = re.sub(
+        rf"(?i)\b({SCHEMES})\s+(?!{re.escape(MASKED)})\S+", rf"\1 {MASKED}", text
+    )
     return UUID_RE.sub("<ID>", ISO_RE.sub(TIME, text))
 
 
@@ -310,22 +346,41 @@ def participants(services: list[str]) -> tuple[list[str], dict[str, str]]:
     return lines, ids
 
 
+def labels(
+    services: list[str], mask: frozenset[str], volatile: frozenset[str]
+) -> dict[str, str]:
+    """A distinct label per service: masked ones get <가림-n>, clashes a (n)."""
+    out: dict[str, str] = {}
+    used: set[str] = set()
+    hidden = 0
+    for s in services:
+        lab = scrub(s, mask, volatile, "service")
+        if lab in (MASKED, VOLATILE):
+            hidden += 1
+            lab = f"{lab[:-1]}-{hidden}>"
+        base, k = lab, 2
+        while lab in used:
+            lab, k = f"{base} ({k})", k + 1
+        used.add(lab)
+        out[s] = lab
+    return out
+
+
 def diagram(
     spans: list[Span], mask: frozenset[str], volatile: frozenset[str]
 ) -> dict[str, Any]:
     """The ok trace object of checked spans."""
     ordered = sorted(spans, key=lambda s: (s.start, s.order))
-    service = {s.span_id: scrub(s.service, mask, volatile, "service") for s in spans}
-    services = list(dict.fromkeys(service[s.span_id] for s in ordered))
-    head, ids = participants(services)
+    service = {s.span_id: s.service for s in spans}
+    label = labels(list(dict.fromkeys(s.service for s in ordered)), mask, volatile)
+    head, ids = participants(list(label.values()))
     arrows = []
     for s in ordered:
         parent = service.get(s.parent_id or "")
-        child = service[s.span_id]
-        if parent is None or parent == child:
+        if parent is None or parent == s.service:
             continue
         name = escape(scrub(s.name, mask, volatile, "name"))
-        arrows.append(f"  {ids[parent]}->>{ids[child]}: {name}")
+        arrows.append(f"  {ids[label[parent]]}->>{ids[label[s.service]]}: {name}")
     out: dict[str, Any] = {
         "state": "ok",
         "mermaid": "\n".join(["sequenceDiagram", *head, *arrows[:MAX_ARROWS]]),
@@ -346,7 +401,9 @@ def trace_of(
         if data is None or not data.strip():
             return {"state": "없음", "mermaid": None, "note": NONE_NOTE}
         spans = spans_of(parse(data.decode("utf-8-sig", errors="strict")))
-    except (SpanError, UnicodeDecodeError, RecursionError, MemoryError) as e:
+    # anything else a malformed file can raise is contained here too: one span
+    # file never stops the run
+    except (ValueError, TypeError, OSError, RecursionError, MemoryError) as e:
         why = str(e) if isinstance(e, SpanError) else "읽을 수 없는 글"
         return {"state": "깨짐", "mermaid": None, "note": f"{BROKEN}({why})"}
     finally:
