@@ -53,7 +53,18 @@ from restate_state import (  # noqa: E402
     state_path,
     write_state,
 )
-from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
+from restate_app import from_app  # noqa: E402  # sys.path above
+from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
+from restate_continue import request_reads  # noqa: E402  # sys.path above
+from restate_tables import (  # noqa: E402  # sys.path above
+    FIND_ACTIONS,
+    GH_READ,
+    PLAIN_COMMANDS,
+    READ_TOOL_PREFIXES,
+    READ_TOOLS,
+    SYSTEM_BIN,
+    VERSION_COMMANDS,
+)
 from restate_shell import (  # noqa: E402
     arith_test_safe,
     awk_reads,
@@ -75,19 +86,6 @@ from restate_shell import (  # noqa: E402
 )
 
 TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
-
-# Prompts the app sends, not the user: a background task finished, a linked session ended its turn, CI news.
-# The two newer tags count only as a whole "<tag>…</tag>" prompt, so a user line that opens with one is judged.
-NOTIFICATION = "<task-notification>"
-APP_EVENT = re.compile(
-    r"\s*<(side-sessions-event|ci-monitor-event)>(?:(?!<(?:side-sessions-event|ci-monitor-event)>).)*</\1>\s*",
-    re.S,
-)
-
-
-def from_app(prompt: str) -> bool:
-    """True when the app, not the user, wrote this prompt."""
-    return prompt.lstrip().startswith(NOTIFICATION) or bool(APP_EVENT.fullmatch(prompt))
 
 SKIP = "확인 생략"
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
@@ -192,79 +190,6 @@ BUILTIN_WORDS = (
     "·go ahead·sounds good·looks good·do it·let's go·let's do it·as recommended"
 )
 
-READ_TOOLS = frozenset(
-    {
-        "Read",
-        "Grep",
-        "Glob",
-        "LSP",
-        "ToolSearch",
-        "WebSearch",
-        "WebFetch",
-        "Skill",
-        "Agent",
-        "ListAgents",
-        "CronList",  # lists scheduled prompts; CronCreate and CronDelete stay locked
-        # the desktop app's task list and next-step box: they only draw on screen. Exact names,
-        # not the mcp__ccd_turn__ prefix, so a tool added there later is not opened unseen
-        "mcp__ccd_turn__update_plan",
-        "mcp__ccd_turn__wrap_up",
-    }
-)
-READ_TOOL_PREFIXES = ("mcp__context7__",)
-PLAIN_COMMANDS = frozenset(
-    {
-        "cat",
-        "head",
-        "tail",
-        "grep",
-        "ls",
-        "wc",
-        "jq",
-        "diff",
-        "cmp",
-        "stat",
-        "cd",
-        "pwd",
-        "echo",
-        "true",
-        "cut",
-        "tr",
-        "od",
-        "test",
-        "[",
-        "readlink",
-        "realpath",
-        "basename",
-        "dirname",
-        "which",
-        "pgrep",
-        "ps",
-    }
-)
-# An absolute path into these folders names the same program as its bare name ("/usr/bin/grep").
-SYSTEM_BIN = re.compile(r"/(?:usr/)?bin/([\w.+-]+)")
-# Known tools that only print their version for a lone --version (-V for python).
-VERSION_COMMANDS = frozenset(
-    {
-        "python3",
-        "python",
-        "node",
-        "npm",
-        "git",
-        "gh",
-        "uv",
-        "bats",
-        "rg",
-        "fd",
-        "jq",
-        "yq",
-        "ruff",
-        "shellcheck",
-        "bash",
-        "claude",
-    }
-)
 # A leading NAME=value. Before a command it reaches that program's environment, so only names that
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
@@ -306,32 +231,6 @@ LOOP_WORDS = frozenset({"for", "do", "done"})
 LOOP_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # sos scripts that only read: claude-promote.py status | unowned [--strict]
 PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
-GH_READ = (
-    ("pr", "view"),
-    ("pr", "list"),
-    ("pr", "checks"),
-    ("pr", "diff"),
-    ("repo", "view"),
-    ("release", "view"),
-    ("release", "list"),
-    ("issue", "view"),
-    ("issue", "list"),
-    ("run", "view"),
-    ("run", "list"),
-)
-FIND_ACTIONS = frozenset(
-    {
-        "-exec",
-        "-execdir",
-        "-ok",
-        "-okdir",
-        "-delete",
-        "-fprint",
-        "-fprint0",
-        "-fprintf",
-        "-fls",
-    }
-)
 TEST_FILE = re.compile(r"(^|/)tests/test-[\w.-]+\.(sh|py)$")
 
 LOCKED_NOTICE = (
@@ -523,9 +422,13 @@ def decide(
     # "둘다 고치자?" asks, "둘 다 보류하자" refuses
     if kind == "none" and not custom and "?" not in prompt and not NEGATION.search(prompt):
         # "둘다 고치자" after a decision block offering "… 고치기": a choice of the offered options
+        # or "리눅스" picking the one option "리눅스가 맡기" after a reply that restated the scope
         reply = last_reply(transcript)
-        tokens = tokens_of(prompt.lower())
-        if asks_approval(reply) and picks_offered(tokens, offered_options(reply), FILLERS):
+        options = offered_options(reply)
+        if asks_approval(reply) and (
+            picks_offered(tokens_of(prompt.lower()), options, FILLERS)
+            or picks_one(prompt, options, restated(marker_zone(reply)))
+        ):
             return "unlocked", "approved"
     if kind != "all":
         return "locked", "mixed" if kind == "mixed" else "new-prompt"
@@ -718,6 +621,8 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
                 and reads_only(inner, moved, plugin_env)
             )
         )
+    if request_reads(cmd, args, plugin_env):
+        return True  # the auto-continue request: prints a line, writes nothing (restate_continue)
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
         return (
             not plugin_env
