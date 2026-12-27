@@ -155,7 +155,7 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
-    if public_key() and from_session(prompt) and mid_turn(str(data.get("transcript_path") or "")):
+    if public_key() and from_session(prompt) and mid_turn(data):
         return None
     with locked(cwd):
         note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))

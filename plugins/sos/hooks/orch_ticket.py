@@ -29,13 +29,14 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import textwrap
 import time
 from pathlib import Path
 from typing import Any
 
-TAIL_BYTES = 4 * 1024 * 1024  # one tool result can be large
+TAIL_BYTES = 1024 * 1024
 INTERRUPTED = "[Request interrupted by user"
 FOLLOW_UPS = ("say", "revive")
 KINDS = ("start", "event", *FOLLOW_UPS)
@@ -124,29 +125,59 @@ def interrupted(row: dict[str, Any]) -> bool:
     )
 
 
-def mid_turn(transcript: str) -> bool:
-    """Whether the session is in the middle of a turn: its last reply called a tool, and nobody stopped it
-    since. A transcript that cannot be read, or a line of it, counts as idle."""
-    try:
-        with open(transcript, "rb") as fh:
-            fh.seek(max(0, os.path.getsize(transcript) - TAIL_BYTES))
-            lines = fh.read().split(b"\n")  # not splitlines: text in a JSON line may hold U+2028
-    except OSError:
-        return False
+def opened_path(session: str) -> Path:
+    name = hashlib.sha256(session.encode("utf-8")).hexdigest()
+    return Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", "opened", name)
+
+
+def opened(data: dict[str, Any]) -> None:
+    """SessionStart (resume): note how long the transcript is. A tool call before that point belongs to a
+    process that is gone, so it does not mean the session is at work."""
+    if not public_key():
+        return
+    path = opened_path(str(data["session_id"]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(os.path.getsize(data["transcript_path"])), encoding="utf-8")
+
+
+def calls_tool(lines: list[bytes]) -> bool | None:
+    """mid_turn for these lines of the transcript; None when they hold no reply."""
     for line in reversed(lines):
         if not line.strip():
             continue
         try:
             row = json.loads(line)
         except ValueError:
-            return False  # half written, or cut at the head of the tail: what it says is unknown
+            return False  # half written: what it says is unknown
         if not isinstance(row, dict) or row.get("isSidechain"):
             continue
         if row.get("type") == "user" and interrupted(row):
             return False
         if row.get("type") == "assistant":
             return message_of(row).get("stop_reason") == "tool_use"
-    return False
+    return None
+
+
+def mid_turn(data: dict[str, Any]) -> bool:
+    """Whether the session is in the middle of a turn: its last reply called a tool, nobody stopped it since,
+    and the session was not opened again since. A transcript that cannot be read, or a line of it, counts
+    as idle."""
+    try:
+        note = opened_path(str(data.get("session_id") or ""))
+        start = int(note.read_text(encoding="utf-8")) if note.exists() else 0
+        with open(str(data.get("transcript_path") or ""), "rb") as fh:
+            size, tail = os.fstat(fh.fileno()).st_size, TAIL_BYTES
+            while True:
+                fh.seek(max(start, size - tail))
+                lines = fh.read().split(b"\n")  # not splitlines: text in a JSON line may hold U+2028
+                if size - tail <= start:
+                    return bool(calls_tool(lines))
+                found = calls_tool(lines[1:])  # the first line may be cut
+                if found is not None:
+                    return found
+                tail *= 8  # one tool result filled the tail
+    except (OSError, ValueError, LookupError):
+        return False
 
 
 def spend(ticket: dict[str, Any], session: str) -> bool:
@@ -230,3 +261,10 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
         subprocess.SubprocessError,
     ):
         return None
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["opened"]:
+    try:
+        opened(json.loads(sys.stdin.read()))
+    except (OSError, ValueError, LookupError, TypeError) as exc:
+        print(f"[sos orch] opened: {type(exc).__name__}: {exc}", file=sys.stderr)

@@ -160,8 +160,18 @@ turn "$WORKING" "$(printf '{"type":"assistant","message":{"stop_reason":"end_tur
 is "마친 답에 줄바꿈 글자 U+2028 이 있을 때" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING" '{"type":"assistant","message":{"stop_rea'
 is "마지막 줄을 읽을 수 없을 때" "$(gate "$(wrap "참고해")")" locked
-turn "$WORKING"; python3 -c 'import json; print(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x" * 900000}]}}))' >>"$TRANSCRIPT"
+turn "$WORKING"; python3 -c 'import json; print(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x" * 5000000}]}}))' >>"$TRANSCRIPT"
 is "큰 도구 결과 뒤에도 일하는 도중으로 본다" "$(gate "$(wrap "참고해")")" unlocked
+reopen() { run "" python3 "$PLUGIN/hooks/orch_ticket.py" opened; }
+turn "$WORKING"; reopen
+is "도구를 쓰다 꺼진 대화를 다시 연 뒤" "$(gate "$(wrap "참고해")")" locked
+is "다시 연 세션의 스텔스" "$(stealth false "$(wrap "배포해 줘")")" "true human"
+gate "$(ticket start)" >/dev/null; echo "$WORKING" >>"$TRANSCRIPT"
+is "다시 연 뒤 도구를 쓰는 중" "$(gate "$(wrap "참고해")")" unlocked
+PUB=""; rm -rf "$R/data/orch/opened"; reopen
+[ -e "$R/data/orch/opened" ] && bad "키를 적지 않으면 아무것도 적지 않는다" || ok "키를 적지 않으면 아무것도 적지 않는다"
+PUB="$(cat "$R/key.pub")"
+is "훅 등록" "$(jq -r '.hooks.SessionStart[] | select(.matcher == "resume") | .hooks[].command' "$PLUGIN/hooks/hooks.json" | grep -c 'orch_ticket.py" opened')" 1
 # ssh-keygen runs while the prompt is judged: the state it sees is what a tool call of that moment would see
 mkdir "$R/bin"
 printf '#!/bin/sh\ncp "%s" "%s"\nexec "%s" "$@"\n' "$R/data/restate-gate/s1.json" "$R/seen" "$(command -v ssh-keygen)" >"$R/bin/ssh-keygen"
@@ -178,7 +188,9 @@ PUB="$(cat "$R/key.pub")"; TRANSCRIPT=""
 mkdir "$R/nofcntl"; echo 'raise ImportError("no fcntl")' >"$R/nofcntl/fcntl.py"
 nofcntl() { run "$1" env PYTHONPATH="$R/nofcntl" bash "$PLUGIN/hooks/restate-gate.sh" prompt; }
 is "fcntl 이 없는 곳에서도 사람의 글은 막지 않는다" "$(nofcntl "이것도 해 줘" | jq -r '.decision // "none"')" none
-nofcntl "$(ticket start)" >/dev/null
+TRANSCRIPT="$R/t.jsonl"; turn "$WORKING"; nofcntl "$(wrap "참고해")" >/dev/null
+is "fcntl 이 없으면 세션 메시지에 잠근다" "$(jq -r .state "$R/data/restate-gate/s1.json")" locked
+gate "$(ticket start)" >/dev/null; nofcntl "$(ticket start)" >/dev/null
 is "fcntl 이 없으면 기록은 받지 않는다" "$(jq -r .state "$R/data/restate-gate/s1.json")" locked
 
 echo "PASS=$PASS FAIL=$FAIL"

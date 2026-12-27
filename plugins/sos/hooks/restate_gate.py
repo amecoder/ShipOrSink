@@ -551,7 +551,7 @@ def run_prompt(data: dict[str, Any]) -> None:
         return
     try:
         import fcntl
-    except ImportError:  # Windows: no lock, and accept() refuses every ticket
+    except ImportError:  # Windows: accept() refuses every ticket, and without a lock no state is kept
         judge_prompt(data)
         return
 
@@ -559,11 +559,12 @@ def run_prompt(data: dict[str, Any]) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        judge_prompt(data)
+        judge_prompt(data, alone=True)
 
 
-def judge_prompt(data: dict[str, Any]) -> None:
-    """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
+def judge_prompt(data: dict[str, Any], alone: bool = False) -> None:
+    """`alone`: no other prompt of the session is judged at the same time.
+    Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
     leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
     prompt = str(data.get("prompt") or "")
     if from_app(prompt) or not os.environ.get(
@@ -574,10 +575,11 @@ def judge_prompt(data: dict[str, Any]) -> None:
     # another session's message in the middle of an approved turn: not the user's words, so it neither
     # approves nor takes the approval back. To an idle session it is a new prompt and locks.
     keeps = (
-        bool(public_key())
+        alone
+        and bool(public_key())
         and from_session(prompt)
         and is_unlocked(path)
-        and mid_turn(str(data.get("transcript_path") or ""))
+        and mid_turn(data)
     )
     try:
         if not keeps:  # a tool of the approved turn may run right now, and must not meet a lock
