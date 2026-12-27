@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Backend evidence: regression tests of the review findings on the T3 branch
-# (sos_effects_trace.py). r1_<n> is the test of [필수] n of the first review
-# (2026-12-27).
+# (sos_effects_trace.py). r1_<n> is the test of [필수] n of the first review,
+# r2_<n> of the second one (2026-12-27; r2_3 is its added generic secret rule,
+# r2_4 its [제안]).
 # Usage: test-ship-effects-trace-review.sh [prefix]   e.g. r1_3 runs only that case.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -93,10 +94,60 @@ r1_4_masked_services_stay_apart() {  # with service masked, two services are sti
   chk "no service name in the picture" bash -c '! grep -qE "participant (api|db)\b" <<<"$1"' _ "$(trq AC-10 't.get("mermaid") or ""')"
 }
 
+# chain NAME...: a repo whose one scenario has the root span api and one child
+# span per NAME, each in its own service c<i>, in this order
+chain() {
+  local py="[{'service': 'api', 'name': 'r', 'span_id': '0', 'parent_id': None, 'start': 0}" i=0 n
+  for n in "$@"; do
+    i=$((i + 1))
+    py="$py, {'service': 'c$i', 'name': $(python3 -c 'import sys; print(repr(sys.argv[1]))' "$n"), 'span_id': '$i', 'parent_id': '$((i - 1))', 'start': $i}"
+  done
+  spans_repo "{'AC-10 x': $py]}"; fx_commit
+  fx_run run main
+}
+lacks_all() { local x; for x in "$@"; do chk "no $x in results" results_lack "$x"; done; }
+arrows_have() { chk "picture shows $2" bash -c 'grep -qF -- "$2" <<<"$1"' _ "$(arrows "$1")" "$2"; }
+
+r2_1_scheme_to_segment_end() {  # after an auth scheme word everything up to , ; | or the end is masked
+  chain 'Token Bearer leak-a1' 'ApiKey: leak-a2 more' 'BEARER   leak-a3 tail | after' \
+    'basic leak-a4, ok' 'Digest username="u" leak-a5' 'Negotiate leak-a6' 'apikey=leak-a7'
+  state_is AC-10 ok
+  lacks_all leak-a1 leak-a2 leak-a3 leak-a4 leak-a5 leak-a6 leak-a7 tail more
+  arrows_have AC-10 "| after"
+  arrows_have AC-10 ", ok"
+}
+r2_2_markers_not_trusted() {  # a masked key loses its whole value whatever it starts with
+  chain 'password=<가림>leak-b1' 'token=<가림> leak-b2' 'secret: <가림-1>leak-b3' 'x_password=leak-b4' \
+    'Authorization:<가림>leak-b5' 'API_KEY = leak-b6; ok'
+  state_is AC-10 ok
+  lacks_all leak-b1 leak-b2 leak-b3 leak-b4 leak-b5 leak-b6
+  arrows_have AC-10 "; ok"
+}
+r2_3_generic_secret_tokens() {  # long letter+digit tokens are masked; words and route paths stay
+  chain 'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl' \
+    'key 0123456789abcdef0123456789abcdef' 'b64 QWxhZGRpbjpvcGVu+/c2VzYW1lMTIzNA==' \
+    'GET /reset/a1b2c3d4e5f6a7b8c9d0e1f2' 'ProcessPaymentRequestHandlerForOrders' 'GET /api/v1/orders/{id}/items'
+  state_is AC-10 ok
+  lacks_all eyJhbGciOiJIUzI1NiJ9 0123456789abcdef0123 QWxhZGRpbjpvcGVu a1b2c3d4e5f6a7b8c9d0
+  arrows_have AC-10 "ProcessPaymentRequestHandlerForOrders"
+  arrows_have AC-10 "GET /api/v1/orders/{id}/items"
+  arrows_have AC-10 "GET /reset/<가림>"
+}
+r2_4_iso_forms() {  # every form datetime.fromisoformat reads is a start; non-ASCII digits are not
+  spans_repo "{'AC-01 week': [{'service': 'a', 'name': 'n', 'span_id': '1', 'parent_id': None, 'start': '2026-W52-7T10:00:00Z'}],
+    'AC-02 basic': [{'service': 'a', 'name': 'n', 'span_id': '1', 'parent_id': None, 'start': '20261227T100000Z'}],
+    'AC-03 arabic': [{'service': 'a', 'name': 'n', 'span_id': '1', 'parent_id': None, 'start': '٢٠٢٦-12-27'}]}"
+  fx_commit
+  fx_run run main
+  state_is AC-01 ok
+  state_is AC-02 ok
+  state_is AC-03 깨짐
+}
+
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^r1_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2)_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
