@@ -20,6 +20,9 @@ from __future__ import annotations
 # - the screen evidence (sos_evidence.py gate): N/A when no screen changed,
 #   else a PASS result whose files are intact and whose PR region matches; it
 #   compares and never takes the evidence again (done.sh runs the tests),
+# - the backend evidence (sos_effects.py gate): N/A when no backend file
+#   changed, else a PASS result (or 「건너뜀: effects.sh 없음」 when HEAD has no
+#   recorder) whose section in the PR body matches; it never records again,
 # - the feature's MEASURE.md passes `measure-check.py result`: the re-measured
 #   value and a 판정 line are written (measure_problems; start checks design).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
@@ -47,7 +50,9 @@ from sos_results import (  # pyright: ignore[reportMissingImports]  # a sibling 
 from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
 
 HERE = Path(__file__).resolve().parent
-GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence")
+GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence", "effects")
+# checks that read the PR body and judge by their own exit code: (script, what the reason names)
+PR_GATES = {"evidence": ("sos_evidence.py", "증거"), "effects": ("sos_effects.py", "백엔드 증거")}
 CHECK_TIMEOUT = 60  # each; they read git history (lint-rules: an exported tree) and finish in seconds
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
@@ -115,12 +120,12 @@ def measure_problems(fd: Path, mode: str) -> list[str]:
 def check_problems(
     root: Path, head: str, git: Any, pr: int | None = None
 ) -> tuple[list[str], float]:
-    """(why the comment, lint-rule, overlap and evidence checks do not pass at `head`, seconds spent).
+    """(why the comment, lint-rule, overlap, evidence and effects checks do not pass at `head`, seconds spent).
 
     The gate runs each check itself so its result is for this HEAD and the
-    default base, then reads the results they recorded. The evidence check
-    reads PR `pr` and judges by its own exit code: its PASS comes from the
-    run before the PR, so that result is not removed first."""
+    default base, then reads the results they recorded. The evidence and
+    effects checks read PR `pr` and judge by their own exit code: their PASS
+    comes from the run before the PR, so that result is not removed first."""
     started = time.monotonic()
     base_ref = default_base(root)
     base = git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}") if base_ref else None
@@ -134,8 +139,8 @@ def check_problems(
     }
     problems: list[str] = []
     for check in GATE_CHECKS:
-        if check == "evidence":
-            problems += evidence_problems(root, head, base, pr)
+        if check in PR_GATES:
+            problems += pr_gate_problems(check, root, head, base, pr)
             continue
         # an earlier result must not stand in for this run when this run breaks
         result_path(store, check, head, base).unlink(missing_ok=True)
@@ -150,16 +155,17 @@ def check_problems(
     return problems, time.monotonic() - started
 
 
-def evidence_problems(root: Path, head: str, base: str, pr: int | None) -> list[str]:
-    argv = [sys.executable, str(HERE / "sos_evidence.py"), "--cwd", str(root), "gate", base, "--head", head]
-    # without a PR number the gate still passes a change that touches no screen
+def pr_gate_problems(check: str, root: Path, head: str, base: str, pr: int | None) -> list[str]:
+    script, what = PR_GATES[check]
+    argv = [sys.executable, str(HERE / script), "--cwd", str(root), "gate", base, "--head", head]
+    # without a PR number the gate still passes a change its check does not read
     rc, out = run([*argv, *(["--pr", str(pr)] if pr is not None else [])], root, CHECK_TIMEOUT)
     if rc == 0:
         return []
     lines = [ln for ln in out.strip().splitlines() if ln.strip()]
     if rc == 1:
-        return lines or ["evidence: 증거 관문이 이유 없이 막았어."]
-    return [f"evidence 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."]
+        return lines or [f"{check}: {what} 관문이 이유 없이 막았어."]
+    return [f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."]
 
 
 def done_timeout() -> int:

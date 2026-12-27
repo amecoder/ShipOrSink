@@ -20,6 +20,11 @@ from __future__ import annotations
 # another commit of the same PR. update swaps the region whole, leaves every
 # byte outside it as it was, and pins again after its upload.
 #
+# A backend section (sos_effects_pr, `## 백엔드 증거`) follows the screen one
+# inside the same region: body, update and verify take it as `backend`, the
+# sos_effects_pr module, passed in by sos_evidence.py. The screen parse stops
+# at its heading; a region with only that section has no screen section.
+#
 # Accepted limit: a URL swapped for another asset before that first verify is
 # pinned as it is. ship runs verify right after `gh pr create`, so the window is
 # one command; closing it would need sos to run the upload itself.
@@ -41,6 +46,8 @@ from sos_results import read_result, write_result  # noqa: E402  # pyright: igno
 
 START = "<!-- sos:evidence:start -->"
 END = "<!-- sos:evidence:end -->"
+SCREEN_HEADING = "## 화면 증거"
+BACKEND_HEADING = "## 백엔드 증거"
 AS_IS_HEADING = "### 바꾸기 전 (as-is)"
 NO_EVIDENCE = "이 커밋의 증거 없음"
 NEW_SCREEN = "새 화면"
@@ -107,32 +114,37 @@ def expected_files(result: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-def _no_evidence(result: dict[str, Any]) -> str:
+def _no_evidence(result: dict[str, Any]) -> list[str]:
     details = [str(d) for d in result.get("details") or []]
     why = "; ".join(details) or str(result.get("status"))
     head12 = str(result["head"])[:12]
-    return "\n".join(
-        [
-            START,
-            "## 화면 증거",
-            "",
-            f"찍은 커밋 `{head12}` · {NO_EVIDENCE}",
-            "",
-            f"이유: {why}",
-            END,
-        ]
-    )
+    return [
+        SCREEN_HEADING,
+        "",
+        f"찍은 커밋 `{head12}` · {NO_EVIDENCE}",
+        "",
+        f"이유: {why}",
+    ]
 
 
-def render_region(result: dict[str, Any]) -> str:
-    """The whole region, markers included, for one evidence result."""
+def render_region(
+    result: dict[str, Any], backend: str | None = None, screen: bool = True
+) -> str:
+    """The whole region, markers included: the screen section (unless screen is
+    False) and then the backend section when there is one."""
+    lines = _screen_lines(result) if screen else []
+    if backend is not None:
+        lines += ["", backend] if lines else [backend]
+    return "\n".join([START, *lines, END])
+
+
+def _screen_lines(result: dict[str, Any]) -> list[str]:
     if result.get("status") != "PASS":
         return _no_evidence(result)
     details = [str(d) for d in result.get("details") or []]
     files = expected_files(result)
     lines = [
-        START,
-        "## 화면 증거",
+        SCREEN_HEADING,
         "",
         f"찍은 커밋 `{str(result['head'])[:12]}` · {details[0] if details else ''}".rstrip(
             " ·"
@@ -159,7 +171,7 @@ def render_region(result: dict[str, Any]) -> str:
             gap = [""] if f["kind"] == "video" else []
             lines += [*gap, *ref(f["kind"], label, f["path"], f["sha"]), *gap]
         lines += [f"- {note}" for note in a.get("notes") or []]
-    return "\n".join([*lines, END])
+    return lines
 
 
 def replace_region(body: str, region: str) -> str:
@@ -219,6 +231,13 @@ def parse_region(body: str) -> dict[str, Any] | None:
             "broken": f"증거 영역 표식이 시작 {starts}개, 끝 {ends}개야. 영역은 정확히 하나여야 해."
         }
     text = body[s:e]
+    lines = text.split("\n")
+    cut = [i for i, ln in enumerate(lines) if ln.rstrip("\r") == BACKEND_HEADING]
+    if cut:
+        lines = lines[: cut[0]]
+        if not any(ln.rstrip("\r") == SCREEN_HEADING for ln in lines):
+            return None
+        text = "\n".join(lines)
     sha = SHA_RE.search(text)
     parsed: dict[str, Any] = {
         "sha": sha.group(1) if sha else None,
@@ -429,11 +448,23 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
+def _backend_section(backend: Any, store: Path, head: str, base: str) -> str | None:
+    """The backend section for this commit, None without one; ValueError when it must not be drawn."""
+    return None if backend is None else backend.section_for(store, head, base)
+
+
+def cmd_body(
+    store: Path, head: str, base: str, summary_file: Path, backend: Any = None
+) -> int:
     """Write the new PR body; print its path, then `--attach` and a file per line."""
     data = _result(store, head, base)
     if isinstance(data, str):
         print(data)
+        return 1
+    try:
+        section = _backend_section(backend, store, head, base)
+    except ValueError as e:
+        print(e)
         return 1
     try:
         summary = summary_file.read_text(encoding="utf-8")
@@ -444,9 +475,10 @@ def cmd_body(store: Path, head: str, base: str, summary_file: Path) -> int:
     if data["status"] == "PASS" and not data.get("acs"):
         print("증거 결과가 PASS 인데 파일이 없어. sos_evidence.py run 으로 다시 찍어.")
         return 1
-    if data["status"] == "PASS":
+    screen = data["status"] == "PASS"
+    if screen or section is not None:
         try:
-            body = replace_region(summary, render_region(data))
+            body = replace_region(summary, render_region(data, section, screen))
         except ValueError as e:
             print(f"요약 파일의 {e}")
             return 1
@@ -498,7 +530,9 @@ def pin_problems(
     return []
 
 
-def cmd_verify(root: Path, store: Path, head: str, base: str, pr: int) -> int:
+def cmd_verify(
+    root: Path, store: Path, head: str, base: str, pr: int, backend: Any = None
+) -> int:
     data = _result(store, head, base)
     if isinstance(data, str):
         print(data)
@@ -510,6 +544,8 @@ def cmd_verify(root: Path, store: Path, head: str, base: str, pr: int) -> int:
     body, pr_head = state
     parsed = parse_region(body)
     problems = compare(data, parsed, pr_head)
+    if backend is not None:
+        problems += backend.section_problems(store, head, base, body)
     if not problems and data["status"] == "PASS":
         problems = pin_problems(store, head, base, pr, uploaded(parsed))
     for p in problems:
@@ -521,11 +557,18 @@ def cmd_verify(root: Path, store: Path, head: str, base: str, pr: int) -> int:
     return 0
 
 
-def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
+def cmd_update(
+    root: Path, store: Path, head: str, base: str, pr: int, backend: Any = None
+) -> int:
     """Swap the region of PR `pr` for this commit's evidence, then verify."""
     data = _result(store, head, base)
     if isinstance(data, str):
         print(data)
+        return 1
+    try:
+        section = _backend_section(backend, store, head, base)
+    except ValueError as e:
+        print(f"{e} 본문은 고치지 않았어.")
         return 1
     state = pr_state(root, pr)
     if isinstance(state, str):
@@ -538,11 +581,18 @@ def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
             "이 커밋을 푸시했는지, 그 커밋에서 다시 찍었는지 봐. 본문은 고치지 않았어."
         )
         return 1
-    if data["status"] == "N/A" and START not in body and END not in body:
+    if (
+        data["status"] == "N/A"
+        and section is None
+        and START not in body
+        and END not in body
+    ):
         print("화면을 바꾸지 않은 커밋이고 본문에 증거 영역도 없어. 고칠 것이 없어.")
-        return cmd_verify(root, store, head, base, pr)
+        return cmd_verify(root, store, head, base, pr, backend)
+    # without a screen change the region holds the backend section alone
+    screen = not (data["status"] == "N/A" and section is not None)
     try:
-        new = replace_region(body, render_region(data))
+        new = replace_region(body, render_region(data, section, screen))
     except ValueError as e:
         print(f"PR #{pr} 본문의 {e} 손으로 고친 뒤 다시 돌려.")
         return 1
@@ -558,7 +608,7 @@ def cmd_update(root: Path, store: Path, head: str, base: str, pr: int) -> int:
         _pin_path(store, head, base, pr).unlink(missing_ok=True)
     if rc != 0:
         print(f"gh pr edit {pr} 가 실패했어: {out}")
-    checked = cmd_verify(root, store, head, base, pr)
+    checked = cmd_verify(root, store, head, base, pr, backend)
     return 2 if rc != 0 else checked
 
 
