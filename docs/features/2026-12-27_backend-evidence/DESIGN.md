@@ -127,7 +127,7 @@ sos_effects.py [--cwd DIR] gate <base> --head SHA [--pr N]
 
 ### 백엔드 증거 절 (`sos_effects_pr`)
 
-~~~
+````
 ## 백엔드 증거
 
 기록한 커밋 `<HEAD 12>` · AC 2개, 차이 7줄, 새 의존 1
@@ -151,7 +151,7 @@ flowchart LR …
 ```mermaid
 sequenceDiagram …
 ```
-~~~
+````
 
 - 순수 함수: `render_section(result) -> str | None`(`N/A` 면 `None`), `section_of(region_text) -> str | None`, `section_problems(result, body) -> list[str]`
 - 화면 쪽 `parse_region` 은 영역 글을 `\n## 백엔드 증거` 앞에서 자르고, 잘린 글에 `## 화면 증거` 가 없으면 화면 증거 절이 없는 것(`None`)으로 본다. 화면 결과 `N/A` 와 맞는다
