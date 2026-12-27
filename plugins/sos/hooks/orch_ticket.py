@@ -139,6 +139,22 @@ def spend(user: str, ticket: dict[str, Any], session: str) -> bool:
     return True
 
 
+def notice(kind: str) -> str:
+    """What the session is told about a ticket that passed. Without it the session sees only a message from
+    another session, which by itself is never the user's word, and stops to ask."""
+    what = {
+        "start": "사용자가 승인한 작업 문서다. 문서대로 시작한다.",
+        "say": "사용자가 승인한 작업에 이어지는 지시나 답이다. 작업을 맡긴 쪽이 그 승인 안에서 서명했다. 문서의 범위 안이면 "
+        "사용자에게 다시 묻지 않고 따른다.",
+        "revive": "사용자가 승인한 작업이 멈춰서 다시 보낸 문서다. 어디까지 했는지 보고 이어서 한다.",
+        "event": "사용자가 승인한 작업이 멈췄다는 알림이다. 맡은 역할대로 처리한다.",
+    }
+    return (
+        f"[sos 맡긴 일] 서명을 확인했다. 사용자가 설정 orch_public_key 에 등록한 키의 서명이다. {what.get(kind, '')} "
+        "문서의 allow 에 없는 행동이나 문서로 정할 수 없는 결정은 승인된 것이 아니니 멈추고 묻는다."
+    )
+
+
 def accept(prompt: str, cwd: str, user: str, session: str) -> str | None:
     """The ticket's kind (start, say, revive, event) when the prompt carries a good one, else None."""
     key = public_key()

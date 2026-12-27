@@ -56,7 +56,7 @@ from restate_state import (  # noqa: E402
     state_path,
     write_state,
 )
-from orch_ticket import accept, from_session, mid_turn, public_key  # noqa: E402  # sys.path above
+from orch_ticket import accept, from_session, mid_turn, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
@@ -583,9 +583,11 @@ def judge_prompt(data: dict[str, Any]) -> None:
         emit({"decision": "block", "reason": reason})
         return
     JUDGING["prompt_locked"] = True
+    ticket = None
     custom = custom_words()
     try:
-        if accept(prompt, str(data.get("cwd") or ""), "gate", session_of(data)):
+        ticket = accept(prompt, str(data.get("cwd") or ""), "gate", session_of(data))
+        if ticket:
             verdict = ("unlocked", "ticket")
         elif keeps:
             verdict = ("unlocked", "peer-message")
@@ -598,6 +600,9 @@ def judge_prompt(data: dict[str, Any]) -> None:
         return
     state, reason = verdict
     write_state(path, state, reason)
+    if reason == "ticket" and ticket:
+        out = {"hookEventName": "UserPromptSubmit", "additionalContext": ticket_notice(ticket)}
+        emit({"hookSpecificOutput": out})
     if state == "locked":
         words = "·".join(" ".join(w) for w in custom) if custom else BUILTIN_WORDS
         notice = LOCKED_NOTICE.format(why=WHY[reason], words=words)
