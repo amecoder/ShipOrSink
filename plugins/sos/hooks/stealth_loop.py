@@ -32,7 +32,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-from orch_ticket import accept, from_session, public_key  # noqa: E402
+from orch_ticket import accept, from_session, latest_root, public_key  # noqa: E402
 from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NOTIFICATION = "<task-notification>"
@@ -129,6 +129,8 @@ def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
     if not owns(cwd, state, sid):
         return None
     state["session_id"] = sid
+    if public_key() and "orch_root" not in state:
+        state["orch_root"] = latest_root(sid)  # the handed-over task this run belongs to, if any
     top = git(cwd, "rev-parse", "--show-toplevel")
     if top:
         state["worktree"] = str(Path(top).resolve())
@@ -183,7 +185,7 @@ def prompt_locked(cwd: Path, prompt: str, sid: str, own_only: bool = False) -> s
     if state.get("status") != "running":
         return None
     owner = owns(cwd, state, sid)
-    if own_only and state.get("session_id") != sid:
+    if own_only and not (state.get("session_id") == sid and state.get("orch_root") == latest_root(sid) != ""):
         return None
     # A person's resume words in a new session where the run lives take the run
     # over, paused or not (a closed terminal leaves it running and bound to a

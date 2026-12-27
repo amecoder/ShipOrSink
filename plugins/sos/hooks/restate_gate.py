@@ -56,7 +56,7 @@ from restate_state import (  # noqa: E402
     state_path,
     write_state,
 )
-from orch_ticket import accept, from_session, mid_turn, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
+from orch_ticket import accept, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
@@ -591,7 +591,7 @@ def judge_prompt(data: dict[str, Any]) -> None:
             verdict = ("unlocked", "ticket")
         elif keeps:
             verdict = ("unlocked", "peer-message")
-        elif public_key() and from_session(prompt):
+        elif public_key() and not_the_user(prompt):
             verdict = ("locked", "new-prompt")  # approval words and 확인 생략 are the user's to say
         else:
             verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
