@@ -18,12 +18,14 @@ mkdir -p "$P" "$DATA" "$CONF" "$H"
 DEVICE=testbox
 SHOWN="$DATA/resume/shown.tsv"
 LOG="$DATA/resume/resume.log"
+# The interpreter itself, not a version-manager shim: a shim (asdf) fails with exit 126 under the test's own HOME.
+PY="$(python3 -c 'import sys; print(sys.executable)')"
 
 # hook_env <python hook> [args...]: run a hook with the isolated environment; stdin is the hook input
 hook_env() {
   env -u CLAUDE_PROJECT_DIR -u CLAUDE_PLUGIN_OPTION_RESUME_HOOKS HOME="$H" CLAUDE_CONFIG_DIR="$CONF" \
     CLAUDE_PLUGIN_DATA="$DATA" SOS_DEVICE="${DEV:-$DEVICE}" CLAUDE_CODE_ENTRYPOINT="${ENTRY:-claude-desktop}" \
-    ${RESUME_OPT:+CLAUDE_PLUGIN_OPTION_RESUME_HOOKS="$RESUME_OPT"} python3 "$@"
+    ${RESUME_OPT:+CLAUDE_PLUGIN_OPTION_RESUME_HOOKS="$RESUME_OPT"} "$PY" "$@"
 }
 
 # add_assistant <transcript> <text> [isSidechain]: one assistant record
@@ -81,7 +83,7 @@ section() {
 handoff_with() {
   {
     printf '# HANDOFF\n\n<!-- open-tasks:start -->\n## 직전 세션 열린 작업 — 세션이 끝날 때 자동 저장 (세션별 · 새로 저장한 목록이 위)\n\n'
-    printf '%s' "$@"
+    printf '%s\n\n' "$@"   # $(section …) loses its trailing blank lines: put them back between sections
     printf '<!-- open-tasks:end -->\n\n## Current State\n> 상태 본문\n'
   } >"$P/HANDOFF.md"
 }

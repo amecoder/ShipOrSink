@@ -37,4 +37,4 @@ branch: feat/auto-continue
 
 ## 잠금을 푼 기록
 
-(없음)
+- 2026-12-27 GREEN 1(훅 옮기기) 중: 시험 도구 결함 셋을 고쳤다. 기대 값과 케이스 수는 그대로다. ① `tests/_resume_lib.sh` 가 시험용 HOME 으로 `python3` 을 불러, 버전 관리 껍데기(asdf)가 exit 126 으로 실패했다 — 시작할 때 실제 인터프리터 경로(`sys.executable`)를 `PY` 에 받아 쓴다. `tests/test-auto-continue.sh` 의 가드·스크립트 실행도 같은 이유로 HOME 을 바꾸지 않거나 `PY` 를 쓴다. ② `handoff_with` 가 `$(section …)` 끝의 빈 줄이 사라진 채 절을 이어 붙여, 다음 절 표식 줄이 앞 절 마지막 줄에 붙었다 — 절 사이에 빈 줄 둘을 다시 넣는다. ③ `tests/test-resume-start.sh` TC-005-5 가 앞 케이스에서 남은 보여 준 기록을 읽었다 — 그 케이스 시작에서 기록을 지운다

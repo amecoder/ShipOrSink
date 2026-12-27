@@ -6,7 +6,9 @@ import { parseTasks, plain, sameTask } from './board'
 
 const START = '<!-- open-tasks:start -->'
 const END = '<!-- open-tasks:end -->'
-const SESSION = /^<!--\s*open-tasks:session\s+id=([^\s>]+)(?:\s+saved=(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}))?[^>]*-->$/
+const SESSION = /^<!--\s*open-tasks:session\s+id=([^\s>]+)(?:\s+saved=(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}))?[^>]*?(?:\s+device=([A-Za-z0-9_-]{1,32}))?\s*-->$/
+// The save hook's device marks, as the panel names them; another word shows as written.
+const DEVICES: Record<string, string> = { mac: '맥', linux: '리눅스', windows: '윈도우' }
 const HEADING = /^#{1,6}\s/
 // 「끝난 일 (이 세션) N」, N optional, and the `- ` names indented under it (plugins/sos-board/HANDOFF-FORMAT.md).
 const DONE_HEAD = /^\s*끝난 일\s*\(이 세션\)(?:\s+(\d+))?\s*$/
@@ -27,9 +29,10 @@ function splitDone(lines: string[]): { rest: string[]; done?: Done } {
 }
 
 const labelOf = (m: RegExpMatchArray) => {
-  const [, id = '', , month, date, hour, minute] = m
+  const [, id = '', , month, date, hour, minute, device] = m
   const at = month === undefined ? '' : ` · ${month}-${date} ${hour}:${minute} 저장`
-  return `세션 ${id.slice(0, 8)}${at}`
+  const on = device === undefined ? '' : ` · ${DEVICES[device] ?? device}`
+  return `세션 ${id.slice(0, 8)}${on}${at}`
 }
 
 // One list per session, newest first as the file keeps them; [] without both markers. A section with neither an open

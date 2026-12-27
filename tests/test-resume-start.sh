@@ -55,7 +55,7 @@ tc_005_4() {  # W8, W10
 tc_005_5() {  # W11
   local long="" i bytes
   for i in $(seq 1 400); do long="${long}  ${i}. 아주 긴 목록 항목 ${i} 번째 할 일 설명 (예정)"$'\n'; done
-  one_list "열린 작업 (이 세션)"$'\n'"$long"
+  one_list "열린 작업 (이 세션)"$'\n'"$long"; rm -f "$SHOWN"
   run_wake clear
   is "exit 2" 2 "$RC"
   chk "cut notice" contains "$ERR" '잘렸'

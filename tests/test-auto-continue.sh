@@ -57,7 +57,7 @@ PY
 guard_out() {
   usage_transcript "$RT/g.jsonl" 150000
   local in; in=$(jq -nc --arg t "$RT/g.jsonl" --arg c "$P" '{hook_event_name:"UserPromptSubmit",session_id:"g1",cwd:$c,transcript_path:$t}')
-  env -u ANTHROPIC_MODEL HOME="$H" CLAUDE_CONFIG_DIR="$CONF" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_DATA="$DATA" TMPDIR="$RT" \
+  env -u ANTHROPIC_MODEL CLAUDE_CONFIG_DIR="$CONF" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_DATA="$DATA" TMPDIR="$RT" \
     CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT=40 CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k \
     CLAUDE_PLUGIN_OPTION_AUTO_CONTINUE="$1" CLAUDE_PLUGIN_OPTION_RESUME_HOOKS="${2:-true}" \
     bash "$GUARD" <<<"$in" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null
@@ -93,7 +93,7 @@ req() {
     CLAUDE_CODE_ENTRYPOINT="${ENTRY:-claude-desktop}" CLAUDE_CODE_SESSION_ID="${SID-sess-req-1}" \
     CLAUDE_PLUGIN_OPTION_AUTO_CONTINUE="${AUTO-true}" CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT="${PCT-40}" \
     CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k ${RESUME_OPT:+CLAUDE_PLUGIN_OPTION_RESUME_HOOKS="$RESUME_OPT"} \
-    python3 "$SCRIPT" "${@-request}" 2>"$e"); RC=$?
+    "$PY" "$SCRIPT" "${@-request}" 2>"$e"); RC=$?
   ERR=$(cat "$e"); rm -f "$e"
 }
 req_transcript() { mkdir -p "$CONF/projects/-x"; usage_transcript "$CONF/projects/-x/sess-req-1.jsonl" "$1"; }
