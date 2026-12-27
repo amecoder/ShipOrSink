@@ -380,6 +380,8 @@ def gate(
     problems += found + measure_problems(fd, "result")
     found, spent = done_problems(root, fd, required, spent)
     problems += found
+    # done.sh may have changed the tree: look again right before the criteria commands run
+    clean = clean and not tree_problems(root, git)
     found, spent = criteria_gate_problems(root, fd, required, spent, clean)
     problems += found
     no_ci = False

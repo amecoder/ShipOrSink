@@ -29,7 +29,8 @@ WHOLE = "전체"  # a feature-wide row: counts only when every AC named in the t
 AC_ID = re.compile(r"AC-\d\d")
 CODE = re.compile(r"^`([^`]+)`$")
 EXIT_RULE = re.compile(r"^exit\s+(\d+)$")
-OUT_RULE = re.compile(r"^출력에\s*「([^」]*)」$")
+# the searched text runs from the first 「 to the last 」 of the condition: it may hold 「 and 」 itself
+OUT_RULE = re.compile(r"^출력에\s*「(.+)」$")
 SEP_CELL = re.compile(r"^:?-+:?$")
 NO_COMMAND = ("", "—", "-")
 MANUAL = "수동"
@@ -87,9 +88,33 @@ def split_cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", body)]
 
 
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
 def table_lines(body: str) -> list[str]:
-    """Every `|` line of the section: a blank line or a note between rows drops no row."""
-    return [line for line in body.splitlines() if line.strip().startswith("|")]
+    """Every `|` line of the section outside fenced code: a blank line or a note between rows drops no row,
+    and an example table inside ``` or ~~~ is no row. (HTML comments are gone before: measure-check.py
+    strips them outside inline code.)"""
+    out: list[str] = []
+    fence = ""
+    for line in body.splitlines():
+        m = FENCE.match(line)
+        if fence:
+            # only a fence of the same character, at least as long, with nothing after it closes the block
+            if (
+                m
+                and m.group(1)[0] == fence[0]
+                and len(m.group(1)) >= len(fence)
+                and not line.strip()[len(m.group(1)) :]
+            ):
+                fence = ""
+            continue
+        if m:
+            fence = m.group(1)
+            continue
+        if line.strip().startswith("|"):
+            out.append(line)
+    return out
 
 
 def columns(header: list[str]) -> dict[str, int]:
@@ -188,16 +213,15 @@ def parse_rule(cell: str) -> tuple[Rule | None, str]:
 
 
 def split_rule(text: str) -> list[str]:
-    """Conditions joined by 「·」; a 「·」 inside 「…」 belongs to the searched text."""
-    parts, cur, depth = [], "", 0
-    for ch in text:
-        depth += (ch == "「") - (ch == "」" and depth > 0)
-        if ch == "·" and depth == 0:
-            parts.append(cur.strip())
-            cur = ""
+    """Conditions joined by 「·」. A piece that opened a 「 but does not end with 」 yet takes the next pieces
+    back, so a 「·」 inside the searched text (「가·나」) or a text that starts with 「 (「「오류」) stays whole."""
+    parts: list[str] = []
+    for piece in text.split("·"):
+        if parts and "「" in parts[-1] and not parts[-1].rstrip().endswith("」"):
+            parts[-1] += "·" + piece
         else:
-            cur += ch
-    return [*parts, cur.strip()]
+            parts.append(piece)
+    return [p.strip() for p in parts]
 
 
 def parse_command(cell: str) -> tuple[tuple[str, ...], str]:
@@ -444,7 +468,8 @@ def render(rows: list[Row], results: list[str]) -> str:
 
 
 def table_acs(rows: list[Row]) -> set[str]:
-    return {a for r in rows for a in r.acs}
+    """ACs of the machine rows: what a (전체) row waits for. A manual row's AC never holds it back."""
+    return {a for r in rows if not (r.rule and r.rule.manual) for a in r.acs}
 
 
 def later(row: Row, acs: set[str] | None, every: set[str]) -> bool:

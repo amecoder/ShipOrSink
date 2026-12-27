@@ -38,3 +38,4 @@ branch: feat/completion-criteria
 ## 잠금을 푼 기록
 
 - 2026-12-27 리뷰 1차(codex): 잠긴 두 시험 파일에 시험 결함 둘이 있었다. ① `test-measure-criteria.sh` TC-007-4 가 `git show fc21908:…` 로 옛 스크립트를 꺼내 얕은 clone 에서 돌 수 없었다 — 같은 내용을 `tests/fixtures/measure/measure-check-fc21908.py` 에 두고 그 경로를 읽게 두 줄만 바꿨다. ② `test-measure-criteria-wiring.sh` 가 `$( )` 안의 도우미에서 만든 임시 저장소·대화 기록을 지우지 못했다 — 맨 위에서 임시 폴더 하나를 만들어 `TMPDIR` 로 내보내고 끝날 때 지우게 했다. 두 곳 모두 기대 값과 케이스 수는 그대로이고, 다시 잠갔다. 회귀 케이스는 새 파일 `tests/test-measure-criteria-review.sh` 에 두었다(r1_1~r1_12, 고치기 전 PASS=6 FAIL=28)
+- 2026-12-27 리뷰 2차(codex, `ee9088f..ca6e830`, **마지막 리뷰 — 이 수정분은 다시 리뷰받지 않는다**, 코디네이터 결정): [필수] 3건, [제안] 1건. 넷 다 고쳤다(DECISIONS D23~D26). 잠긴 시험 파일은 건드리지 않았고, 회귀 케이스 r2_1~r2_4 를 리뷰 회귀 파일에 더했다(고치기 전 PASS=0 FAIL=11)
