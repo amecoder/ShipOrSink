@@ -1,0 +1,46 @@
+---
+type: measure
+project: ShipOrSink
+date: 2026-12-27
+status: approved
+approved_by: 사용자 (2026-12-27 대화 승인, D1 추천대로)
+---
+
+# ship 의 백엔드 증거 — 측정 문서
+
+계획 문서 「가설과 검증 (빈칸 3-2, PR 5)」를 이 기능의 AC 번호에 잇는다. 설계 네 칸은 구현 전에, 결과는 ship 전에 채운다.
+
+## 가설
+
+백엔드 파일을 바꾼 PR 을 ship 하면, 프로젝트의 `effects.sh <시나리오>` 를 변경 전(merge-base)과 후(HEAD) 커밋에서 돌린 효과 차이가 AC 시나리오마다 표로 PR 본문에 붙고, 붙일 수 없으면 이유가 남는다. 지금은 백엔드만 바꾼 PR 의 증거가 `N/A` 이고 본문에 백엔드 증거가 하나도 없다.
+
+## 기준선
+
+구현 전 `feat/backend-evidence` 머리(`1065c17`)에서 쟀다.
+
+- 검사 이름 수: `python3 -c "import sys;sys.path.insert(0,'plugins/sos/scripts');import sos_results as r;print(len(r.CHECK_NAMES))"` → 4 (`effects` 없음)
+- 백엔드 증거 스크립트: `test -f plugins/sos/scripts/sos_effects.py; echo $?` → 1 (없음)
+- ship 스킬의 백엔드 증거 줄: `grep -c '백엔드 증거' plugins/sos/skills/ship/SKILL.md` → 0
+- 화면 증거 기존 시험: `bash tests/test-ship-evidence.sh`, `-pr`, `-wiring`, `-mask` → 넷 다 exit 0 (26초, 20초, 6초, 6초)
+- 완료 검사: `bash docs/features/2026-12-27_backend-evidence/done.sh` → `DONE 1/15`, exit 1 (AC-16 만 PASS, 나머지 14개는 시험 파일이 없어 FAIL)
+
+## 판정 기준
+
+- 채택: `bash docs/features/2026-12-27_backend-evidence/done.sh` 가 `DONE 15/15` 로 exit 0 이고, AC-15 실제 확인에서 `verify` exit 0, 표에 실제 차이, 같은 커밋 재기록 차이 0, Mermaid 그림이 보임
+- 기각(반증 조건): 판정 ①~⑦ 에 이은 AC(① AC-04·05·15, ② AC-03·06, ③ AC-01, ④ AC-10, ⑤ AC-09, ⑥ AC-08·13, ⑦ AC-07) 가운데 하나라도 FAIL 이거나, 가린 표본 문자열이 결과 폴더나 PR 본문에 하나라도 나오거나, 화면 증거 기존 시험이 하나라도 실패하면(AC-16) 기각
+
+## 측정 방법
+
+전후 같은 명령과 같은 입력이다. `done.sh` 의 같은 AC 줄이 아래 명령을 부른다.
+
+- AC-01~AC-08: `bash tests/test-ship-effects.sh TC-0NN`
+- AC-09: `bash tests/test-ship-effects-deps.sh TC-009`
+- AC-10: `bash tests/test-ship-effects-trace.sh TC-010`
+- AC-11: `bash tests/test-ship-effects-templates.sh TC-011`
+- AC-12~AC-14: `bash tests/test-ship-effects-wiring.sh TC-0NN`
+- AC-16: `bash tests/test-ship-evidence.sh`, `-pr`, `-wiring`, `-mask`
+- AC-15: 일회용 비공개 저장소의 실제 PR 에서 `sos_effects.py run` 두 번, `sos_evidence.py verify`, GitHub 화면 확인(수동)
+
+## 결과
+
+<!-- ship 전에 같은 명령으로 다시 잰 값을 적는다 -->
