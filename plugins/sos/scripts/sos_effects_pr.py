@@ -19,10 +19,24 @@ from __future__ import annotations
 # Every value is escaped so that it stays text: table cells cannot close the
 # row, start a fence, open an HTML tag or comment, mention someone or link; the
 # Mermaid text cannot close its fence or carry a region marker. A result that
-# does not have the shape run writes is refused, never half drawn.
+# does not have the shape run writes is refused, never half drawn. Whitespace
+# stays visible in values (runs of spaces as &nbsp;, invisible characters as
+# \uXXXX, a cut value with the sha256 of the whole), so two different values
+# never draw the same cell.
+#
+# A PASS or SKIP counts only when `sos_effects.py run` wrote it: run stores
+# "recorder": {"by": "sos_effects.py run", "digest": <sha256 of the result
+# without "at" and "recorder">}, and a PASS holds at least one AC. A result
+# written with `sos_results.py record`, or edited after the run, has no
+# matching digest. Accepted limit: the digest takes no secret, so someone who
+# writes the whole file by hand and computes it is not told apart; it stops
+# the record command and edits, not a forger (as the screen evidence's file
+# hashes).
 
+import hashlib
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
@@ -36,6 +50,9 @@ from sos_evidence_pr import (  # pyright: ignore[reportMissingImports]  # a sibl
 from sos_results import read_result, write_result  # pyright: ignore[reportMissingImports]
 
 CHECK = "effects"
+RECORDER = "sos_effects.py run"
+STATUSES = frozenset({"PASS", "FAIL", "SKIP", "ERROR", "N/A"})
+SHAPE = "효과 결과 형식이 맞지 않아"
 NO_SCRIPT = "건너뜀: effects.sh 없음"
 MAX_ROWS = 30
 CELL_MAX = 60
@@ -73,11 +90,58 @@ def esc(text: str) -> str:
     return " ".join(CONTROL_RE.sub(" ", text).split()).translate(ESCAPES)
 
 
-def cell(value: Any) -> str:
-    text = json.dumps(value, ensure_ascii=False)
+INVISIBLE = frozenset({"Zs", "Zl", "Zp", "Cc", "Cf", "Co", "Cs", "Cn"})
+SPACES_RE = re.compile(r"^ +| +$| {2,}")
+
+
+def _visible(ch: str) -> str:
+    if ch != " " and unicodedata.category(ch) in INVISIBLE:
+        return f"\\u{ord(ch):04x}"
+    return ch
+
+
+def shown(text: str) -> str:
+    """text as one cell that keeps every difference: no space collapsed, nothing invisible."""
+    text = "".join(_visible(ch) for ch in text)
     if len(text) > CELL_MAX:
-        text = text[: CELL_MAX - 1] + "…"
-    return esc(text)
+        whole = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+        text = f"{text[: CELL_MAX - 1]}… (sha256 {whole})"
+    text = text.translate(ESCAPES)
+    return SPACES_RE.sub(lambda m: "&nbsp;" * len(m.group(0)), text)
+
+
+def cell(value: Any) -> str:
+    return shown(json.dumps(value, ensure_ascii=False))
+
+
+def digest(result: dict[str, Any]) -> str:
+    """sha256 of the result without its time and its recorder mark."""
+    kept = {k: v for k, v in result.items() if k not in ("at", "recorder")}
+    text = json.dumps(kept, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def recorder_mark(result: dict[str, Any]) -> dict[str, str]:
+    """The "recorder" field run adds to the result it writes."""
+    return {"by": RECORDER, "digest": digest(result)}
+
+
+def shape_problem(result: dict[str, Any]) -> str | None:
+    """Why a PASS or SKIP result is not one that run wrote, or its shape is off; None when fine."""
+    status = result.get("status")
+    if not isinstance(status, str) or status not in STATUSES:
+        return f"{SHAPE}(status). sos_effects.py run 으로 다시 기록해."
+    if not isinstance(result.get("details", []), list):
+        return f"{SHAPE}(details). sos_effects.py run 으로 다시 기록해."
+    if status not in SHOWN:
+        return None
+    mark = result.get("recorder")
+    if not isinstance(mark, dict) or mark != recorder_mark(result):
+        return "이 효과 결과는 sos_effects.py run 이 쓴 것이 아니야(기록 표시가 없거나 맞지 않아). sos_effects.py run 으로 다시 기록해."
+    acs = result.get("acs")
+    if status == "PASS" and (not isinstance(acs, list) or not acs):
+        return "효과 결과가 PASS 인데 AC 가 없어. sos_effects.py run 으로 다시 기록해."
+    return None
 
 
 def _text(v: Any, what: str) -> str:
@@ -93,7 +157,7 @@ def _row(row: Any, base_state: str) -> str:
     path = row.get("path")
     if path is None:
         return f"| {section} | 차이 없음 | | |"
-    where = esc(_text(path, "자리"))
+    where = shown(_text(path, "자리"))
     if row.get("masked") is True:
         return f"| {section} | {where} | — | 가린 값이 바뀌었어 |"
     if base_state in BASE_NOTE:
@@ -196,6 +260,9 @@ def _draw(result: dict[str, Any]) -> str:
 
 def render_section(result: dict[str, Any]) -> str | None:
     """The section for a PASS or SKIP result; None for N/A. ResultError otherwise."""
+    why = shape_problem(result)
+    if why is not None:
+        raise ResultError(why)
     status = result.get("status")
     if status == "N/A":
         return None
@@ -271,6 +338,9 @@ def _status_problem(
 ) -> str | None:
     if data is None:
         return f"백엔드 파일을 바꿨는데 이 커밋({head[:12]})의 효과 결과가 없어. sos_effects.py run 으로 기록해."
+    why = shape_problem(data)
+    if why is not None:
+        return why
     status = data.get("status")
     details = (
         [str(d) for d in data.get("details") or []]

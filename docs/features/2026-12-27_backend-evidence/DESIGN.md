@@ -163,6 +163,7 @@ sequenceDiagram …
 ### 스텔스 관문
 
 - `GATE_CHECKS` 에 `effects` 를 더하고 `effects_problems(root, head, base, pr)` 가 `sos_effects.py gate` 를 부른다(화면의 `evidence_problems` 와 같은 꼴)
+- `run` 은 결과에 `recorder`(`by` 와, `at`·`recorder` 를 뺀 결과의 sha256 `digest`)를 쓴다. `PASS`·`SKIP` 은 이 표시가 맞아야 본문·관문에 쓰이고, `PASS` 는 AC 가 하나 이상이어야 한다. `status` 가 글이 아닌 결과는 「효과 결과 형식이 맞지 않아」(T5 리뷰). 설정 `effects.script` 는 `posixpath.normpath` 로 맞춘 뒤 본다
 - `gate`: 다시 갈라 백엔드 파일이 없으면 `N/A` 를 직접 쓰고 통과. 있으면 결과가 HEAD·기준이 같고 `PASS` 여야 한다. `SKIP` 은 이유가 「건너뜀: effects.sh 없음」이고 HEAD 트리에 스크립트가 정말 없을 때만 통과(D1). 그다음 PR 본문의 백엔드 절이 `render_section` 과 같아야 한다
 
 ## 작업 나누기

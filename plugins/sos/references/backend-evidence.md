@@ -52,7 +52,7 @@
 
 ## 상태
 
-`run` 의 마지막 줄은 `EFFECTS <상태> <설명>` 이고, 결과는 `<공용 git 폴더>/sos/results/<HEAD>/effects@<기준>.json` 에 남는다.
+`run` 의 마지막 줄은 `EFFECTS <상태> <설명>` 이고, 결과는 `<공용 git 폴더>/sos/results/<HEAD>/effects@<기준>.json` 에 남는다. `run` 은 결과에 기록 표시(`recorder`: 결과의 sha256)를 남긴다. 그래서 `sos_results.py record` 로 손으로 쓰거나 기록 뒤에 고친 `PASS`·`SKIP` 은 본문에도 관문에도 쓰이지 않고, AC 가 없는 `PASS` 도 막힌다.
 
 | 상태 | 뜻 | exit | PR 본문 | 스텔스 머지 관문 |
 |---|---|---|---|---|

@@ -50,6 +50,7 @@ import argparse
 import io
 import json
 import os
+import posixpath
 import shutil
 import signal
 import subprocess
@@ -72,7 +73,7 @@ from sos_effects_diff import (  # noqa: E402  # pyright: ignore[reportMissingImp
     prepare,
 )
 from sos_effects_deps import compare  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
-from sos_effects_pr import NO_SCRIPT, gate  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_effects_pr import NO_SCRIPT, gate, recorder_mark  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_effects_trace import trace_of  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     BROWSER_EXT,
@@ -149,8 +150,9 @@ def load_settings(root: Path) -> Settings:
             f"{SETTINGS_FILE} 의 effects 에 모르는 열쇠가 있어: {', '.join(unknown)}"
         )
     script = fx.get("script", DEFAULT_SCRIPT)
-    parts = PurePosixPath(script).parts if isinstance(script, str) else ()
-    if not parts or script.startswith("/") or ".." in parts:
+    script = posixpath.normpath(script) if isinstance(script, str) and script else ""
+    parts = PurePosixPath(script).parts
+    if not parts or script in (".", "/") or script.startswith("/") or ".." in parts:
         raise SettingsError(
             f"{SETTINGS_FILE} 의 effects.script 는 저장소 안의 상대 경로여야 해."
         )
@@ -505,9 +507,12 @@ def effects(ctx: Ctx, s: Settings) -> Outcome:
 def finish(ctx: Ctx | None, out: Outcome) -> int:
     if ctx is not None:
         details = list(out.details) if out.details else [out.summary]
-        write_result(
-            ctx.store, CHECK, ctx.head, ctx.base, out.status, details, out.extra
-        )
+        extra = dict(out.extra or {})
+        # what only run writes: the gate and the PR section want it (sos_effects_pr)
+        whole: dict[str, Any] = {"check": CHECK, "head": ctx.head, "base": ctx.base}
+        whole |= {"status": out.status, "details": details, **extra}
+        extra["recorder"] = recorder_mark(whole)
+        write_result(ctx.store, CHECK, ctx.head, ctx.base, out.status, details, extra)
     print(f"EFFECTS {out.status} {out.summary}")
     return EXIT[out.status]
 
@@ -554,7 +559,8 @@ def blob_at(root: Path, head: str, path: Any) -> bool:
     """Whether the tree of head holds a file at path (a relative path)."""
     if not isinstance(path, str) or not path or path.startswith("/"):
         return False
-    if ".." in PurePosixPath(path).parts:
+    path = posixpath.normpath(path)
+    if path == "." or ".." in PurePosixPath(path).parts:
         return False
     return git(root, "cat-file", "-t", f"{head}:{path}") == "blob"
 
