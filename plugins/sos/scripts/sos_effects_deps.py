@@ -11,16 +11,18 @@ from __future__ import annotations
 #               relative imports; a.b must be a/b.py or a/b/__init__.py under
 #               the copy root or src/
 #   TS / JS     `import … from`, `export … from`, `import '…'`, `import(…)`,
-#               `require(…)` with a ./ or ../ specifier, tried as written, with
-#               each extension and as a folder index (`./` too); comments and
-#               the insides of string literals are scrubbed first, so text that
-#               only looks like an import is none
+#               `require(…)` found by a tokenizer (sos_effects_deps_js), so
+#               comments, strings and regex literals are no imports; a ./ or
+#               ../ specifier is tried as written, with each extension and as a
+#               folder index (`./` too)
 #   Kotlin/Java the file's `package` is the node (comments scrubbed);
 #               `import x.y.Z` (or import static x.y.Z.m) is an edge to package
-#               x.y only when the copy declares x.y and Z in it (a type, a
-#               function or a property, or a file named Z); `import x.y.*` also
-#               when x.y itself is declared. A longer external package that
-#               starts like an in-repo one (com.vendor.lib) is no edge
+#               x.y only when the copy declares x.y and Z at the top of one of
+#               its files (any class, interface, object, enum, annotation,
+#               record or typealias; fun, val or var, generic or extension
+#               ones too; or a file named Z); `import x.y.*` also when x.y
+#               itself is declared. A longer external package that starts like
+#               an in-repo one (com.vendor.lib) is no edge
 # Test files (the skip predicate, sos_effects.is_test) are no nodes; neither are
 # self edges. A file that cannot be parsed (too deep for ast, say) gives no edges
 # and is listed under "unread"; it never stops the run.
@@ -33,9 +35,14 @@ import ast
 import os
 import posixpath
 import re
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+# scripts/ is put on sys.path just above, which neither Ruff nor Pyright follow
+from sos_effects_deps_js import specifiers  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 
 Edge = tuple[str, str]
 Skip = Callable[[str], bool]  # test files: sos_effects.is_test
@@ -50,25 +57,20 @@ MAX_DRAWN = 60  # past this many arrows only the new ones are drawn
 NO_NEW = "새로 생긴 의존 없음"
 HIGHLIGHT = "stroke:#d33,stroke-width:3px"
 
-# on scrubbed text, where every string literal reads '#<its number>'
-JS_SPEC = re.compile(
-    r"(?<![\w$.])(?:from|import)\s*'#(\d+)'"
-    r"|(?<![\w$.])(?:import|require)\s*\(\s*'#(\d+)'\s*\)"
-)
 JVM_PACKAGE = re.compile(r"package\s+([\w.]+)")
 JVM_IMPORT = re.compile(r"import\s+(?:static\s+)?([\w.]+?)(\.\*)?(?:\s+as\s+\w+)?")
-JVM_MEMBER = re.compile(
-    r"\b(?:class|interface|object|enum|record|typealias|fun|val|var)\s+"
-    r"(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)"
+# `enum class X`, `annotation class X`: the name is after the last keyword
+JVM_TYPE = re.compile(
+    r"\b(?:class|interface|object|typealias|enum|record)\s+(?!class\b|interface\b)(\w+)"
 )
-SCRUB_MARK = re.compile(r'//|/\*|"""|["\'`]')
+JVM_CALLABLE = re.compile(r"\b(?:fun|val|var)\s+")
+CALLABLE_STOP = frozenset("(:=;{\n")
+SCRUB_MARK = re.compile(r'//|/\*|"""|["\']')
 UNPARSABLE = (SyntaxError, ValueError, RecursionError, MemoryError)
 
 
-def scrub(text: str, template: bool = False) -> tuple[str, list[str]]:
-    """text without comments, each string literal as '#<n>'; and the literals.
-
-    template: backquotes open a string too (JS/TS template literals)."""
+def scrub(text: str) -> tuple[str, list[str]]:
+    """Kotlin/Java text without comments, each string as '#<n>'; and the strings."""
     out: list[str] = []
     lits: list[str] = []
     i, n = 0, len(text)
@@ -86,8 +88,6 @@ def scrub(text: str, template: bool = False) -> tuple[str, list[str]]:
             j = text.find("*/", i)
             out.append(" ")
             i = n if j < 0 else j + 2
-        elif k == "`" and not template:
-            out.append(k)
         else:
             j = _string_end(text, i, k)
             lits.append(text[i:j])
@@ -103,7 +103,7 @@ def _string_end(text: str, i: int, quote: str) -> int:
         j = text.find(quote, i)
         return n if j < 0 else j
     j = i
-    while j < n and text[j] != quote and (quote == "`" or text[j] != "\n"):
+    while j < n and text[j] != quote and text[j] != "\n":
         j += 2 if text[j] == "\\" else 1
     return min(j, n)
 
@@ -200,9 +200,7 @@ def _js_resolve(path: str, spec: str, files: frozenset[str]) -> str | None:
 
 def js_edges(path: str, text: str, files: frozenset[str]) -> set[Edge]:
     out = set()
-    code, lits = scrub(text, template=True)
-    for m in JS_SPEC.finditer(code):
-        spec = lits[int(m.group(1) or m.group(2))]
+    for spec in specifiers(text):
         if spec not in (".", "..") and not spec.startswith(("./", "../")):
             continue
         t = _js_resolve(path, spec, files)
@@ -214,9 +212,47 @@ def js_edges(path: str, text: str, files: frozenset[str]) -> set[Edge]:
 # --- Kotlin / Java ------------------------------------------------------------------
 
 
-def _statements(text: str) -> list[str]:
-    code, _ = scrub(text)
-    return [st.strip() for st in re.split(r"[;\n]", code) if st.strip()]
+def _top_level(code: str) -> str:
+    """code with every {…} body and (…) parameter list left out (the brackets
+    stay): what is declared at the top, not constructor parameters."""
+    out, braces, parens = [], 0, 0
+    for piece in re.split(r"([{}()])", code):
+        if piece == "{":
+            braces += 1
+        elif piece == "}":
+            braces = max(0, braces - 1)
+        elif braces:
+            continue
+        elif piece in "()" and piece:
+            parens = max(0, parens + (1 if piece == "(" else -1))
+            out.append(piece)
+        elif parens == 0:
+            out.append(piece)
+    return " ".join(out)
+
+
+def _callable_name(code: str, i: int) -> str | None:
+    """Name of the fun/val/var whose rest starts at i: the last word before
+    its ( : = at angle depth 0, past type parameters and an extension receiver."""
+    depth, j = 0, i
+    while j < len(code) and not (depth == 0 and code[j] in CALLABLE_STOP):
+        depth += {"<": 1, ">": -1}.get(code[j], 0)
+        j += 1
+    head = re.split(r"\s+by\s+", code[i:j])[0]
+    words = re.findall(r"\w+", head)
+    return words[-1] if words else None
+
+
+def jvm_members(path: str, code: str) -> set[str]:
+    """Names declared at the top of one scrubbed Kotlin/Java file."""
+    top = _top_level(code)
+    found = {posixpath.splitext(posixpath.basename(path))[0]}
+    found |= {m.group(1) for m in JVM_TYPE.finditer(top)}
+    for m in JVM_CALLABLE.finditer(top):
+        name = _callable_name(top, m.end())
+        if name:
+            found.add(name)
+    return found
 
 
 def jvm_edges(texts: dict[str, str]) -> set[Edge]:
@@ -224,14 +260,13 @@ def jvm_edges(texts: dict[str, str]) -> set[Edge]:
     imports: dict[str, list[tuple[list[str], bool]]] = {}
     members: dict[str, set[str]] = {}
     for path, text in texts.items():
-        sts = _statements(text)
+        code, _ = scrub(text)
+        sts = [st.strip() for st in re.split(r"[;\n]", code) if st.strip()]
         pkg = next((m.group(1) for st in sts if (m := JVM_PACKAGE.fullmatch(st))), None)
         if pkg is None:
             continue
         packages[path] = pkg
-        found = members.setdefault(pkg, set())
-        found.add(posixpath.splitext(posixpath.basename(path))[0])
-        found |= {m.group(1) for st in sts for m in JVM_MEMBER.finditer(st)}
+        members.setdefault(pkg, set()).update(jvm_members(path, code))
         imports[path] = [
             (m.group(1).split("."), bool(m.group(2)))
             for st in sts
