@@ -55,7 +55,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K13 (전체) | 완료 검사 전부 통과 | `bash docs/features/2026-12-27_completion-criteria/done.sh` | exit 0 · 출력에 「DONE 12/12」 | |
 | K14 | 새 시험과 done.sh 가 shellcheck 를 통과 | `shellcheck tests/test-measure-criteria.sh tests/test-measure-criteria-wiring.sh docs/features/2026-12-27_completion-criteria/done.sh` | exit 0 | |
 | K15 | 바꾼 Python 이 ruff 를 통과 | `ruff check plugins/sos/scripts/measure_criteria.py plugins/sos/scripts/measure-check.py plugins/sos/scripts/sos_stealth_merge.py plugins/sos/scripts/sos_stealth.py plugins/sos/hooks/measure_check.py` | exit 0 | |
-| K16 | 독립 리뷰(codex) [필수] 0건 | — | 수동 | |
+| K16 | 독립 리뷰(codex) [필수] 0건 | — | 수동 | codex 2번, [필수] 7·3건 모두 고침, 2차 수정은 다시 받지 않음 |
 
 ## 결과
 
@@ -77,5 +77,11 @@ GREEN 커밋 `72e0ff7` 위에서 같은 명령으로 다시 쟀다(2026-12-27).
 - `python3 scripts/test_changed.py` → 관련 셸 시험·bats·markdownlint 15개 모두 통과(rc 0)
 - 이 문서: `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_completion-criteria/MEASURE.md --run` → `CRITERIA 15/15 (수동 1)`, exit 0. K13 은 `(전체)` 로 바꿨고 `done.sh` 는 그 안에서 `DONE 12/12`
 - `sos_stealth_merge.gate` 60줄 → 43줄
+
+리뷰 2차 반영 뒤(`9f4dad3`, 샌드박스 밖, 마지막 리뷰라 이 수정분은 다시 리뷰받지 않음):
+
+- 회귀 시험: `bash tests/test-measure-criteria-review.sh` → PASS=45 FAIL=0 (r2 네 케이스는 고치기 전 `f8a4c4f` 에서 PASS=0 FAIL=11)
+- `python3 scripts/test_changed.py` → 「선택한 검사 모두 통과」 rc 0
+- 이 문서: `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_completion-criteria/MEASURE.md --run` → `CRITERIA 15/15 (수동 1)`, exit 0, K13 (전체) 안의 `done.sh` → `DONE 12/12`. K16 결과 칸은 사람이 적는 칸이라 리뷰 경과를 적었다
 
 판정: 채택 (done.sh 12/12, CRITERIA 15/15, 셸 줄 실행 0, 옛 문서 종료 코드 변화 0)
