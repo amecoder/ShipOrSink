@@ -54,17 +54,31 @@ export const arm = async ($: EngineInterface, why: string): Promise<void> => {
   }
 }
 
+// Whether CronList still names the job; a list that cannot be read counts as named (keep the id, try again later).
+const listed = async ($: EngineInterface, id: string): Promise<boolean> => {
+  try {
+    const r = await $.tool.call({ tool: 'CronList' })
+    return (r as { isError?: unknown })?.isError === true || text(r).includes(id)
+  } catch {
+    return true
+  }
+}
+
 export const drop = async ($: EngineInterface): Promise<void> => {
   const id = (await $.store.get(CRON)) as string | undefined
   if (!id) return
-  // the id is kept until the delete lands, so a refused delete neither forgets the job nor schedules a second one
+  // the id is kept until the delete lands, so a refused delete neither forgets the job nor schedules a second one;
+  // a job that is gone already (it fired, or the session lost it) is forgotten, or no later /clear could arm again
+  let error = ''
   try {
     const r = await $.tool.call({ tool: 'CronDelete', id })
-    if ((r as { isError?: unknown })?.isError === true) return note($, 'drop-refused', { id, error: text(r).slice(0, 200) })
-    await note($, 'drop', { id })
+    if ((r as { isError?: unknown })?.isError === true) error = text(r)
   } catch (err) {
-    return note($, 'drop-refused', { id, error: String((err as Error)?.message ?? err).slice(0, 200) })
+    error = String((err as Error)?.message ?? err)
   }
+  if (!error) await note($, 'drop', { id })
+  else if (await listed($, id)) return note($, 'drop-refused', { id, error: error.slice(0, 200) })
+  else await note($, 'drop-gone', { id, error: error.slice(0, 200) })
   await $.store.delete(CRON)
 }
 

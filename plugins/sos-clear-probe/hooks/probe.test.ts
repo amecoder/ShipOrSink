@@ -120,6 +120,7 @@ test('a refused delete keeps the id: the next /clear schedules no second job and
   on('tool.call', (_: any, e: any) => {
     calls.push(e)
     if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
+    if (e.tool === 'CronList') return { result: '1a2b3c4d one-shot', text: '1a2b3c4d one-shot' }
     if (refuse) throw new Error('막혔다')
     return { result: 'Deleted', text: 'Deleted' }
   })
@@ -138,3 +139,44 @@ test('a refused delete keeps the id: the next /clear schedules no second job and
 })
 
 // The kit cannot answer session.load (as sos-board's tests note), so the second way in is checked on the Mac (test 1).
+
+for (const way of ['throws', 'answers isError'] as const) {
+  test(`a delete that ${way} while the job is gone forgets it, so the next /clear arms again`, { options: { arm_keepalive: true } }, async ($: any, on: any) => {
+    const clock = world(on)
+    const calls: any[] = []
+    on('tool.call', (_: any, e: any) => {
+      calls.push(e)
+      if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
+      if (e.tool === 'CronList') return { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }
+      if (way === 'throws') throw new Error('없는 예약')
+      return { result: 'not found', text: 'not found', isError: true }
+    })
+    on('command.run', { command: 'clear' }, () => ({ text: '' }))
+    await start($)
+    await $.command.run({ command: 'clear', args: '' })
+    await $.classic.SessionStart({ source: 'clear' })
+    await clock.advance(5_000)
+    await $.command.run({ command: 'clear', args: '' })
+    expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(2)
+    expect(await log($)).toContain('"event":"drop-gone"')
+  })
+}
+
+test('a delete that answers isError while the job is listed keeps the id', { options: { arm_keepalive: true } }, async ($: any, on: any) => {
+  const clock = world(on)
+  const calls: any[] = []
+  on('tool.call', (_: any, e: any) => {
+    calls.push(e)
+    if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
+    if (e.tool === 'CronList') return { result: '1a2b3c4d one-shot', text: '1a2b3c4d one-shot' }
+    return { result: 'denied', text: 'denied', isError: true }
+  })
+  on('command.run', { command: 'clear' }, () => ({ text: '' }))
+  await start($)
+  await $.command.run({ command: 'clear', args: '' })
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(5_000)
+  await $.command.run({ command: 'clear', args: '' })
+  expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(1)
+  expect(await log($)).toContain('"event":"drop-refused"')
+})
