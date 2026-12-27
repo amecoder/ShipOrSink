@@ -140,10 +140,32 @@ s1_4_numeric_ids() {
     "$(prepared_rows '{"response": {"id": 17, "order_id": 18}}' '{"response": {"id": 42, "order_id": 43}}')"
 }
 
+# --- second review (r2_<n> = [필수] n of the re-review) ---------------------
+
+empty_json='{\"response\": {}, \"db_rows\": {}, \"events\": [], \"outbound_http\": []}'
+r2_1_background_child() {  # a child left in the background keeps the pipe: still a PASS, quickly
+  fx_init; touch_api
+  own_recorder "(sleep 20) & echo \"$empty_json\"; exit 0"; fx_commit
+  local s; s=$(date +%s); SOS_EFFECTS_TIMEOUT=15 fx_run run main
+  is "PASS" PASS "$(rq 'r["status"]')"
+  chk "done within 10 s" test $(( $(date +%s) - s )) -lt 10
+}
+r2_2_own_session_child() {  # a child in a session of its own holds the pipe past the limit
+  fx_init; touch_api
+  own_recorder "setsid sleep 20 & echo \"$empty_json\"; exit 0"; fx_commit
+  local s; s=$(date +%s); SOS_EFFECTS_TIMEOUT=4 fx_run run main
+  is "PASS" PASS "$(rq 'r["status"]')"
+  chk "done within 10 s" test $(( $(date +%s) - s )) -lt 10
+}
+r2_4_masked_db_reordered() {
+  is "db_rows masked whole, rows read in another order: no diff" "[]" \
+    "$(prepared_rows '{"db_rows": {"t": [{"n": "a"}, {"n": "b"}]}}' '{"db_rows": {"t": [{"n": "b"}, {"n": "a"}]}}' '["db_rows"]')"
+}
+
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|s1)_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^(r1|r2|s1)_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done

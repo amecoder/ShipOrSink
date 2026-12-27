@@ -43,6 +43,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -207,18 +208,38 @@ def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> 
         )
     except OSError as e:
         return Proc(127, "", str(e))
+    # wait for the process, not for the end of its output: a child left in
+    # the background (or in a session of its own) may hold the pipes open
+    bufs: list[bytearray] = [bytearray(), bytearray()]
+    readers = [
+        threading.Thread(target=_drain, args=(pipe, buf), daemon=True)
+        for pipe, buf in ((proc.stdout, bufs[0]), (proc.stderr, bufs[1]))
+    ]
+    for t in readers:
+        t.start()
     timed_out = False
     try:
-        out, err = proc.communicate(timeout=timeout)
+        proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
-        _kill(proc)
-        out, err = proc.communicate()
     _kill(proc)
-    text = (out or b"").decode("utf-8", errors="replace")
-    return Proc(
-        proc.returncode, text, (err or b"").decode("utf-8", errors="replace"), timed_out
-    )
+    if timed_out:
+        proc.wait()
+    for t in readers:
+        t.join(DRAIN_GRACE)
+    out, err = (bytes(b).decode("utf-8", errors="replace") for b in bufs)
+    return Proc(proc.returncode, out, err, timed_out)
+
+
+DRAIN_GRACE = 2.0  # seconds to read what is left after the process ended
+
+
+def _drain(pipe: Any, buf: bytearray) -> None:
+    try:
+        for chunk in iter(lambda: pipe.read1(65536), b""):
+            buf.extend(chunk)
+    except (OSError, ValueError):
+        pass
 
 
 def _kill(proc: subprocess.Popen[bytes]) -> None:

@@ -36,3 +36,4 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/
 
 - 2026-12-27 T1: `tc_005_1` 이 결과를 `json.dumps(…, sort_keys=True)` 로 꺼내 한글이 `\uc2dc…` 로 바뀌어 `<시각>` 을 찾지 못했다. 시험 버그라 `ensure_ascii=False` 만 더하고 다시 잠갔다. 기대 값과 케이스 수는 그대로다
 - 2026-12-27 T1 리뷰: codex 리뷰 [필수] 12건. 결함 10건을 고치고 둘(D6·D7)은 SPEC 변경 델타로 뜻을 분명히 했다. 회귀 시험은 잠긴 파일을 건드리지 않고 새 파일 `tests/test-ship-effects-review.sh` 에 두었다(25건, 고치기 전 코드에서 17건 실패)
+- 2026-12-27 T1 재리뷰: [필수] 4건. 3건을 고치고(출력 읽기, 칸 전체 가림의 행 순서) 1건은 받아들인 한계(D8)로 적었다. 회귀 시험 r2 3건 더함(고치기 전 코드에서 5건 실패)

@@ -16,6 +16,10 @@ from __future__ import annotations
 #   4. number  UUIDs and the values of id-like keys become <ID-1>, <ID-2> ... in
 #              the order they are met (keys in sorted order); a value met
 #              again gets the same number, so links between rows stay visible
+# Accepted limit: rows that differ only by their IDs cannot be told apart, so
+# when such rows swap IDs between runs and another column points at one of
+# them, that pointer may show as a changed <ID-n>. Recorders that seed IDs
+# (a fresh database per run) do not meet it.
 # diff_rows() flattens both sides to path -> value and returns one row per
 # changed path, or one {"path": null} row for a column without a change.
 
@@ -151,6 +155,17 @@ def _sorted_tables(
     return out
 
 
+def _canonical_tables(db: Any) -> Any:
+    if not isinstance(db, dict):
+        return db
+    return {
+        t: sorted(rows, key=lambda r: json.dumps(r, sort_keys=True, default=str))
+        if isinstance(rows, list)
+        else rows
+        for t, rows in db.items()
+    }
+
+
 def prepare(
     raw: dict[str, Any], mask: frozenset[str], volatile: frozenset[str]
 ) -> Prepared:
@@ -173,7 +188,9 @@ def prepare(
     for col in COLUMNS:
         v = raw.get(col)
         if col in keys:  # a whole column named in the mask list
-            out[col], masked[col] = MASKED, {ROOT: _digest(v)}
+            # tables read in another order are the same tables
+            whole = _canonical_tables(v) if col == "db_rows" else v
+            out[col], masked[col] = MASKED, {ROOT: _digest(whole)}
             continue
         if col == "db_rows":
             v = _sorted_tables(v, keys, vol, known)
