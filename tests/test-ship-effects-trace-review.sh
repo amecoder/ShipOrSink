@@ -109,10 +109,10 @@ lacks_all() { local x; for x in "$@"; do chk "no $x in results" results_lack "$x
 arrows_have() { chk "picture shows $2" bash -c 'grep -qF -- "$2" <<<"$1"' _ "$(arrows "$1")" "$2"; }
 
 r2_1_scheme_to_segment_end() {  # after an auth scheme word everything up to , ; | or the end is masked
-  chain 'Token Bearer leak-a1' 'ApiKey: leak-a2 more' 'BEARER   leak-a3 tail | after' \
+  chain 'Token Bearer leak-a1' 'ApiKey: leak-a2 leak-a8' 'BEARER   leak-a3 leak-a9 | after' \
     'basic leak-a4, ok' 'Digest username="u" leak-a5' 'Negotiate leak-a6' 'apikey=leak-a7'
   state_is AC-10 ok
-  lacks_all leak-a1 leak-a2 leak-a3 leak-a4 leak-a5 leak-a6 leak-a7 tail more
+  lacks_all leak-a1 leak-a2 leak-a3 leak-a4 leak-a5 leak-a6 leak-a7 leak-a8 leak-a9
   arrows_have AC-10 "| after"
   arrows_have AC-10 ", ok"
 }

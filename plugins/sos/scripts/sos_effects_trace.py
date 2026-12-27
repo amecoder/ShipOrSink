@@ -20,10 +20,13 @@ from __future__ import annotations
 #   {"state": "깨짐", "mermaid": null, "note": "스팬을 읽지 못했어(…)"}
 #     not JSON, an unknown shape, a wrong type, a duplicate span_id, too deep,
 #     or more than MAX_BYTES / MAX_SPANS
-# Only service and span names reach the picture, after the masking rules of
-# sos_effects_diff (a masked key name masks the whole name, `key=value` with a
-# masked key keeps `key=<가림>`, times become <시각>, UUIDs <ID>); attributes
-# and ids are never written. The span file is read once and deleted.
+# Only service and span names reach the picture, masked by construction
+# (scrub): span names may end up in a public PR body, so a masked key or an
+# auth scheme word hides the whole rest of its part of the name, a header key
+# the whole rest of the name, long letter+digit runs are masked anywhere, and
+# markers already in the input are never trusted; times become <시각>, UUIDs
+# <ID>. Attributes and ids are never written. The span file is read once and
+# deleted.
 
 import base64
 import binascii
@@ -55,7 +58,10 @@ MAX_LABEL = 120  # characters of a name before it is cut
 HEADER_KEYS = frozenset(
     {"authorization", "proxy-authorization", "cookie", "set-cookie"}
 )
-SCHEMES = "bearer|basic|token|digest|negotiate"
+SCHEMES = "bearer|basic|token|digest|negotiate|apikey"
+SEGMENT = re.compile(r"([,;|&\n])")  # kept by split: odd items are the separators
+SECRET_LEN = 20
+SECRET_RUN = re.compile(r"[A-Za-z0-9+/_=.-]{%d,}" % SECRET_LEN)
 NONE_NOTE = "N/A: OpenTelemetry 없음"
 BROKEN = "스팬을 읽지 못했어"
 NO_NAME = "(이름 없음)"
@@ -71,7 +77,6 @@ RESERVED = frozenset(
 PLAIN = re.compile(r"[\w .,:/()\[\]?=&+*~$!'^@|\\-]")
 HEX = re.compile(r"[0-9a-fA-F]+")
 DIGITS = re.compile(r"[0-9]{1,30}")
-ISO_START = re.compile(r"[0-9T:.+Z -]{10,40}")
 
 
 class SpanError(ValueError):
@@ -168,9 +173,10 @@ def _start(v: Any) -> int | float:
             s = v.strip()
             if DIGITS.fullmatch(s):
                 return int(s)
-            if not ISO_START.fullmatch(s):
+            if not s.isascii():
                 raise ValueError(v)
-            t = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+            iso = s[:-1] + "+00:00" if s[-1:] in ("Z", "z") else s
+            t = datetime.datetime.fromisoformat(iso)
             if t.tzinfo is None:
                 t = t.replace(tzinfo=datetime.timezone.utc)
             return t.timestamp()
@@ -295,28 +301,57 @@ def spans_of(docs: list[Any]) -> list[Span]:
 # --- masking and escaping -------------------------------------------------------------
 
 
+def _secret(m: re.Match[str]) -> str:
+    """A long letter+digit run (a key, a JWT) masked; a route keeps its short parts."""
+    run = m.group(0)
+    if run.startswith("/"):
+        return "/".join(_secret_part(p) for p in run.split("/"))
+    return _secret_part(run)
+
+
+def _secret_part(p: str) -> str:
+    looks = len(p) >= SECRET_LEN and any(c.isalpha() for c in p)
+    return MASKED if looks and any(c.isdigit() for c in p) else p
+
+
+def _segment(seg: str, keys: frozenset[str]) -> str:
+    """One part of a name between , ; | & or line ends: after a masked key or an
+    auth scheme word, the whole rest of the part is masked, whatever it holds."""
+    names = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
+    cuts = [
+        m.end()
+        for m in (
+            re.search(rf"(?i)(?:{names})\s*[=:]\s*", seg),
+            re.search(rf"(?i)\b(?:{SCHEMES})\b[\s:=]+(?=\S)", seg),
+        )
+        if m
+    ]
+    if not cuts:
+        return SECRET_RUN.sub(_secret, seg)
+    return SECRET_RUN.sub(_secret, seg[: min(cuts)]) + MASKED
+
+
 def scrub(text: str, mask: frozenset[str], volatile: frozenset[str], key: str) -> str:
-    """A name as the masking rules of the effects columns would write it."""
+    """A name as it may be written: masked by construction, markers in it untrusted.
+
+    A masked or volatile key name (service, name) hides the whole name. Times
+    become <시각> and UUIDs <ID>. A header key (authorization, cookie) hides
+    the rest of the name; any other masked key and any auth scheme word hide
+    the rest of their part; long letter+digit runs are masked anywhere."""
     keys = DEFAULT_MASK | {m.lower() for m in mask}
     if key in keys:
         return MASKED
     if key in {v.lower() for v in volatile}:
         return VOLATILE
+    text = UUID_RE.sub("<ID>", ISO_RE.sub(TIME, text))
     headers = "|".join(re.escape(k) for k in sorted(keys & HEADER_KEYS))
-    if headers:  # a header value runs to the end of the name
-        text = re.sub(
-            rf"(?is)(?<![\w-])({headers})(\s*[=:]\s*)\S.*", rf"\1\2{MASKED}", text
-        )
-    names = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
-    text = re.sub(
-        rf"(?i)(?<![\w-])({names})(\s*[=:]\s*)(?!{re.escape(MASKED)})[^\s&;,]+",
-        rf"\1\2{MASKED}",
-        text,
-    )
-    text = re.sub(
-        rf"(?i)\b({SCHEMES})\s+(?!{re.escape(MASKED)})\S+", rf"\1 {MASKED}", text
-    )
-    return UUID_RE.sub("<ID>", ISO_RE.sub(TIME, text))
+    m = re.search(rf"(?i)(?:{headers})\s*[=:]", text) if headers else None
+    tail = ""
+    if m:  # the header key is kept, everything after it goes
+        text, tail = text[: m.start()], f"{m.group(0)} {MASKED}"
+    parts = SEGMENT.split(text)
+    out = "".join(p if i % 2 else _segment(p, keys) for i, p in enumerate(parts))
+    return out + tail
 
 
 def escape(text: str) -> str:
