@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#126** `b02d8b6` 기능: 백엔드 증거 T1 — 효과 기록 (sos_effects.py run)
+  - `plugins/sos/scripts/sos_effects.py`·`sos_effects_diff.py`(새): 프로젝트의 `effects.sh` 를 바꾸기 전·후 커밋 사본에서 돌려 AC 시나리오마다 응답·DB 행·이벤트·바깥 HTTP 차이를 결과(검사 이름 `effects`)로 남긴다. 시각·ID 고정, 가림 뒤에만 디스크에 쓴다. 아직 ship 이 부르지 않는다(T5)
 - **#125** `b78de72` 기능: 사람이 친 /clear 앞뒤를 기록하는 시험용 mod
   - `plugins/sos-clear-probe/`: 맥 앱에서 `/clear` 앞뒤 사건 시각을 기록하고, 설정 `arm_keepalive` 를 켜면 `/clear` 때 `[clear-keepalive]` 예약을 걸고 지운다. 시험 순서는 `docs/plans/2026-12-27_clear-이어하기-맥-시험.md`. 맥 시험 뒤 자동 비우기 요청 1~15번 스펙을 쓰고, 구현이 머지되면 이 mod 를 지운다
 - **#123** `55c4310` 기능: 완료 측정 설계 sos 본체 (가설·기준선·판정·재측정)
