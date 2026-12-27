@@ -138,3 +138,31 @@ test('a comma ends a session ref: what follows it is read on its own', () => {
   expect(after('뒤: 세션 abcd, 2번')).toEqual([{ session: '', number: 2 }])
   expect(after('뒤: 세션 abcd, 세션 beef 2번')).toEqual([{ session: 'beef', number: 2 }])
 })
+
+// 완료 측정 설계 (docs/features/2026-12-26_measure-design, AC-12): five measure keywords become fields too.
+test('MC-012-1 the measure keyword lines become fields', () => {
+  const t = first(under(
+    '가설: 세 줄을 넣으면 빠진 답이 알림을 받는다',
+    '기준선: `bash tests/x.sh` → FAIL 3',
+    '판정: FAIL=0 이면 채택',
+    '결과: FAIL 3 → 0, 채택',
+    '측정 문서: docs/features/2026-12-26_x/MEASURE.md',
+  ))
+  expect(t?.hypo).toBe('세 줄을 넣으면 빠진 답이 알림을 받는다')
+  expect(t?.base).toBe('bash tests/x.sh → FAIL 3')
+  expect(t?.rule).toBe('FAIL=0 이면 채택')
+  expect(t?.result).toBe('FAIL 3 → 0, 채택')
+  expect(t?.doc).toBe('docs/features/2026-12-26_x/MEASURE.md')
+  expect(t?.text).toBe('모델을 올릴지 정하기')
+})
+
+test('MC-012-2 measure keywords split and wrap like the others', () => {
+  const t = first(under('가설: 빨라진다 / 판정: 2초 미만 · 추천: 바꾼다', '  이어지는 판정 글'))
+  expect(t?.hypo).toBe('빨라진다')
+  expect(t?.rule).toBe('2초 미만 이어지는 판정 글')
+  expect(t?.pick).toBe('바꾼다')
+})
+
+test('MC-012-3 the old keywords read as before', () => {
+  expect(parseTasks(SAMPLE)?.[2]).toEqual(THIRD)
+})
