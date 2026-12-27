@@ -25,7 +25,7 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ t
 | T1 효과 기록 | AC-01~08 | 머지 | #126 |
 | T2 의존 그래프 | AC-09 | 머지 | #128 |
 | T3 트레이스 그림 | AC-10 | 머지 | #129 |
-| T4 예시 템플릿 | AC-11 | build | |
+| T4 예시 템플릿 | AC-11 | done | |
 | T5 연결 | AC-12~16 (AC-15 수동) | 대기 | |
 
 ## 기준선 (2026-12-27, 구현 전)
