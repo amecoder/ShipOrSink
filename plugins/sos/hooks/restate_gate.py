@@ -580,7 +580,8 @@ def judge_prompt(data: dict[str, Any]) -> None:
         and mid_turn(str(data.get("transcript_path") or ""))
     )
     try:
-        write_state(path, "locked", "new-prompt")
+        if not keeps:  # a tool of the approved turn may run right now, and must not meet a lock
+            write_state(path, "locked", "new-prompt")
     except OSError as exc:
         log_error("prompt", exc)
         reason = STATE_WRITE_FAILED.format(folder=os.path.dirname(path))

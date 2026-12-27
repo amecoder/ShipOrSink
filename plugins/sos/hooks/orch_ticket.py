@@ -69,9 +69,10 @@ def armor(signature: bytes) -> str:
 
 
 def not_the_user(prompt: str) -> bool:
-    """True for anything that claims to be a ticket or another session's message, well formed or not: no word
-    in it may count as the user's approval. Looser than from_session, which gives something."""
-    return "[orch-ticket" in prompt or prompt.lstrip().startswith("<cross-session-message")
+    """True for anything that holds a ticket or another session's message, well formed or not, also next to
+    the user's own words: no word in it may count as the user's approval. Looser than from_session, which
+    gives something."""
+    return "[orch-ticket" in prompt or "<cross-session-message" in prompt
 
 
 def signed(body: bytes, signature: bytes, key: str) -> bool:
@@ -194,8 +195,9 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
         here, repo = socket.gethostname().split(".")[0].lower(), repo_of(cwd)
         fits = here in ticket["hosts"] and repo != "" and repo == ticket["repo"] and found["kind"] == ticket["kind"]
         fits = fits and ticket["kind"] in KINDS
-        # each machine counts only its own uses, so a start names the one machine it is for
-        fits = fits and (ticket["kind"] != "start" or len(ticket["hosts"]) == 1)
+        # each machine counts only its own uses, so a ticket names the one machine it is for; a follow-up
+        # is tied to the session its task was started in
+        fits = fits and (ticket["kind"] in FOLLOW_UPS or len(ticket["hosts"]) == 1)
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
         if not fits or document != ticket["doc"] or time.time() >= ticket["exp"]:
             return None
