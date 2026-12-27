@@ -71,4 +71,11 @@ GREEN 커밋 `72e0ff7` 위에서 같은 명령으로 다시 쟀다(2026-12-27).
 - 이 문서: `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_completion-criteria/MEASURE.md --run` → `CRITERIA 15/15 (수동 1)`, exit 0. K1~K15 모두 PASS, K16(독립 리뷰)은 MANUAL 로 아직 사람이 적지 않음
 - 그 실행에서 수동 줄 결과 칸이 「MANUAL — 수동 — 사람이 적는다」로 같은 말을 두 번 썼다. 「MANUAL — 사람이 적는다」로 고쳤다(판정에는 영향 없음, TC-001·TC-003 다시 통과)
 
+리뷰 1차 반영 뒤(`cb1fe15`, 샌드박스 밖에서 다시 잼):
+
+- 회귀 시험: `bash tests/test-measure-criteria-review.sh` → PASS=34 FAIL=0 (고치기 전 `c75ac7b` 에서 PASS=6 FAIL=28)
+- `python3 scripts/test_changed.py` → 관련 셸 시험·bats·markdownlint 15개 모두 통과(rc 0)
+- 이 문서: `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_completion-criteria/MEASURE.md --run` → `CRITERIA 15/15 (수동 1)`, exit 0. K13 은 `(전체)` 로 바꿨고 `done.sh` 는 그 안에서 `DONE 12/12`
+- `sos_stealth_merge.gate` 60줄 → 43줄
+
 판정: 채택 (done.sh 12/12, CRITERIA 15/15, 셸 줄 실행 0, 옛 문서 종료 코드 변화 0)
