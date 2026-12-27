@@ -43,4 +43,9 @@ approved_by: 사용자 (2026-12-27 대화 승인, D1 추천대로)
 
 ## 결과
 
-<!-- ship 전에 같은 명령으로 다시 잰 값을 적는다 -->
+작업마다 ship 전에 같은 명령으로 다시 재서 더한다. 아직 재지 않은 것은 줄 끝에 적는다.
+
+- T1(2026-12-27, `05b69b2`): `bash docs/features/2026-12-27_backend-evidence/done.sh` → `DONE 9/15` (AC-01~08·AC-16 PASS, T2~T5 의 AC-09~14 는 시험 파일이 없어 FAIL — 아직 재지 않음). `bash tests/test-ship-effects.sh` → PASS=97 FAIL=0. 검사 이름 수 4 → 5
+- 이 저장소에 돌린 `sos_effects.py run origin/main` → `EFFECTS SKIP 건너뜀: effects.sh 없음` (D1 의 경우)
+
+판정: 채택 (T1 범위. 기능 전체 판정은 T5 뒤 AC-15 까지 재고 다시 적는다)
