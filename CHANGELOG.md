@@ -7,6 +7,21 @@
 
 ## 다음 릴리스
 
+## 0.17.0 (2026-12-27)
+
+백엔드 파일을 바꾼 PR 을 ship 하면, PR 본문에 「백엔드 증거」 절이 붙는다. AC 시나리오마다 바꾸기 전과 후의 응답·DB 행·이벤트·바깥 HTTP 차이 표, 새로 생긴 의존 그림, 서비스 간 호출 그림이 들어가고, 스텔스 머지 관문이 이 절을 확인한다. 화면을 바꾼 PR 에는 눈으로 보는 화면 증거가 붙는다.
+
+기능마다 「완료 기준요건」 표(기준요건·확인 명령·통과 기준)를 먼저 쓰고, `measure-check.py criteria --run` 이 결과를 채운 표를 PR 과 완료 보고에 낸다. 컨텍스트가 차면 열린 작업을 저장하고 비운 뒤 이어서 시작하는 자동 이어 가기가 생겼다(설정 `auto_continue`, 기본 끔, 새 mod `sos-continue` 필요, 맥 실제 확인 전). 저장·이어 하기 훅이 sos 에 들어와서, 개인 설정에 같은 훅이 있으면 sos 쪽이 물러난다.
+
+두 mod(sos-board·sos-marks)는 0.15.0 이다. 이미 깔았으면 터미널에서 아래를 차례로 치고 새 창을 연다. 자동 이어 가기를 쓰려면 `/sos:mods install continue` 를 치고 설정 `auto_continue` 를 켠다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-board@shiporsink
+claude plugin update sos-marks@shiporsink
+```
+
 - **#124** `e4c8842` 기능: 패널의 측정 열쇠말과 상세 화면 칸 (완료 측정 설계 Task 2)
   - `sos-board`: 열린 작업의 측정 열쇠말 다섯(`가설`·`기준선`·`판정`·`결과`·`측정 문서`)을 일의 칸으로 읽고 상세 화면에 보인다
 - **#133** `39fc1e8` 기능: 컨텍스트 자동 이어 가기 (저장·이어 하기 훅·sos-continue mod·되짚기 장치)
