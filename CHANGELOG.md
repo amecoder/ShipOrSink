@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#129** `33db468` 기능: 백엔드 증거 T3 — 트레이스 그림 (sos_effects_trace)
+  - `sos_effects_trace.py`(새): 시나리오가 `SOS_EFFECTS_SPANS` 에 쓴 OpenTelemetry 스팬으로 서비스 간 호출 Mermaid 시퀀스 그림을 AC 마다 효과 결과 `trace` 에 싣는다. 스팬 이름은 열쇠·인증 낱말부터 끝까지 가린다(D10). 없으면 「N/A: OpenTelemetry 없음」
 - **#128** `419557c` 기능: 백엔드 증거 T2 — 의존 그래프 (sos_effects_deps)
   - `sos_effects_deps.py`·`sos_effects_deps_js.py`(새): 바꾸기 전·후 커밋에서 저장소 안 import(Python·TS/JS·Kotlin/Java)를 뽑아 새 의존만 강조한 Mermaid 그림을 효과 결과 `deps` 에 싣는다. 정적 근사라 놓치는 경우는 D9
 - **#126** `b02d8b6` 기능: 백엔드 증거 T1 — 효과 기록 (sos_effects.py run)
