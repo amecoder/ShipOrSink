@@ -56,11 +56,13 @@ PY
 # guard_out <auto_continue> [resume_hooks]: the guard's additionalContext at 75 % of a 200k window
 guard_out() {
   usage_transcript "$RT/g.jsonl" 150000
+  printf '{"autoCompactEnabled":false}\n' >"$CONF/settings.json"   # the /clear wording is for auto compact off
   local in; in=$(jq -nc --arg t "$RT/g.jsonl" --arg c "$P" '{hook_event_name:"UserPromptSubmit",session_id:"g1",cwd:$c,transcript_path:$t}')
   env -u ANTHROPIC_MODEL CLAUDE_CONFIG_DIR="$CONF" CLAUDE_PROJECT_DIR="$P" CLAUDE_PLUGIN_DATA="$DATA" TMPDIR="$RT" \
     CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT=40 CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k \
     CLAUDE_PLUGIN_OPTION_AUTO_CONTINUE="$1" CLAUDE_PLUGIN_OPTION_RESUME_HOOKS="${2:-true}" \
     bash "$GUARD" <<<"$in" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null
+  rm -f "$CONF/settings.json"
 }
 tc_009_1() {
   local m; m=$(guard_out false)
@@ -93,7 +95,7 @@ req() {
     CLAUDE_CODE_ENTRYPOINT="${ENTRY:-claude-desktop}" CLAUDE_CODE_SESSION_ID="${SID-sess-req-1}" \
     CLAUDE_PLUGIN_OPTION_AUTO_CONTINUE="${AUTO-true}" CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT="${PCT-40}" \
     CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k ${RESUME_OPT:+CLAUDE_PLUGIN_OPTION_RESUME_HOOKS="$RESUME_OPT"} \
-    "$PY" "$SCRIPT" "${@-request}" 2>"$e"); RC=$?
+    "$PY" "$SCRIPT" "$@" 2>"$e"); RC=$?
   ERR=$(cat "$e"); rm -f "$e"
 }
 req_transcript() { mkdir -p "$CONF/projects/-x"; usage_transcript "$CONF/projects/-x/sess-req-1.jsonl" "$1"; }
@@ -121,11 +123,12 @@ tc_010_2() {
 }
 tc_010_3() {
   req_transcript 150000
+  printf 'not json\n{"type":"assistant","message":"x"}\n' >"$CONF/projects/-x/broken.jsonl"
   : >"$RT/stamp"; sleep 1
   req; is "no argument: exit 2" 2 "$RC"
   req nonsense; is "unknown argument: exit 2" 2 "$RC"
   req request extra; is "extra argument: exit 2" 2 "$RC"
-  printf 'not json\n{"type":"assistant","message":"x"}\n' >"$CONF/projects/-x/sess-req-1.jsonl"; req request
+  SID=broken req request
   is "broken transcript: refused" 3 "$RC"
   chk "no traceback" lacks "$OUT$ERR" 'Traceback'
   is "no file written" "" "$(find "$RT" -newer "$RT/stamp" -type f ! -path "$RT/proj/*" 2>/dev/null)"

@@ -36,7 +36,8 @@ echo "== nothing private, no model calls"
 private="자기야|/Users/|@(gmail|naver)\.com${SOS_PRIVATE_WORDS:+|$SOS_PRIVATE_WORDS}"
 hits="$(grep -rnE -e "$private" "$BOARD" "$MARKS" "$PROBE" "$CONT" --include='*.ts' --include='*.tsx' --include='*.json' --include='*.md' | grep -v '/\.claude-plugin/types/' || true)"
 if [ -z "$hits" ]; then ok "no personal words in the mods"; else bad "personal words in the mods: $hits"; fi
-calls="$(grep -rnE '\$\.(model|agent)\b' "$BOARD/hooks" "$MARKS/hooks" "$PROBE/hooks" "$CONT/hooks" || true)"
+# Reading the agent list ($.agent.list, sos-continue: no clear while an agent runs) starts and calls nothing.
+calls="$(grep -rnE '\$\.(model|agent)\b' "$BOARD/hooks" "$MARKS/hooks" "$PROBE/hooks" "$CONT/hooks" | grep -vE '\$\.agent\.list\(\)' || true)"
 if [ -z "$calls" ]; then ok "no model or agent calls"; else bad "model or agent calls: $calls"; fi
 
 if ! command -v claude >/dev/null 2>&1; then

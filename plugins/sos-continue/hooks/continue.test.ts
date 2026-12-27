@@ -16,11 +16,12 @@ const ANSWER = [
   '  2. 12-30 10:00 — 오류율 다시 재기 (예정)',
 ].join('\n')
 
-type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean }
+type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean; bash: (e: any) => unknown }
 
 // What the engine answers beneath the mod. The clock starts at noon and the test moves it.
 const world = (on: any, surface = 'desktop') => {
-  const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false }
+  const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false,
+    bash: () => ({ result: { stdout: REQUEST, stderr: '', interrupted: false }, text: REQUEST }) }
   mock.store(on, {})
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -37,7 +38,7 @@ const world = (on: any, surface = 'desktop') => {
   })
   on('tool.call', (_: any, e: any) => {
     if (e.tool === 'CronList') return w.cron
-    return { result: { stdout: REQUEST, stderr: '', interrupted: false }, text: REQUEST }
+    return w.bash(e)
   })
   const clock = mock.clock(on, { now: new Date('2026-12-27T12:00:00').getTime() })
   return { w, clock, start: ($: any) => $.session.start({ cwd: '/', surface, isInteractive: true }) }
@@ -57,14 +58,14 @@ test('TC-012-1 a request line of this session is accepted: the result carries th
 })
 
 for (const [why, setup, word] of [
-  ['another session', (w: World, on: any) => on('tool.call', { tool: 'Bash' }, () => ({ result: {}, text: REQUEST.replace(SID, 'other-session') })), '다른 세션'],
+  ['another session', (w: World) => { w.bash = () => ({ result: {}, text: REQUEST.replace(SID, 'other-session') }) }, '다른 세션'],
   ['a subagent', null, '하위 에이전트'],
   ['the terminal', null, '데스크톱 앱이 아니'],
   ['a remote prompt', null, '원격 접속'],
 ] as const) {
   test(`TC-012-2 a request from ${why} is refused with the reason and nothing clears`, async ($: any, on: any) => {
     const { w, clock, start } = world(on, why === 'the terminal' ? 'terminal' : 'desktop')
-    if (setup) setup(w, on)
+    if (setup) setup(w)
     await start($)
     if (why === 'a remote prompt') await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
     const r = await request($, why === 'a subagent' ? { agentId: 'a1' } : {})
@@ -77,9 +78,8 @@ for (const [why, setup, word] of [
 }
 
 test('TC-012-3 an error result or one without a request line is left as it is', async ($: any, on: any) => {
-  const { start } = world(on)
-  on('tool.call', { tool: 'Bash' }, (_: any, e: any) =>
-    e.command === 'fail' ? { result: {}, text: REQUEST, isError: true } : { result: {}, text: 'hello' })
+  const { w, start } = world(on)
+  w.bash = (e: any) => (e.command === 'fail' ? { result: {}, text: REQUEST, isError: true } : { result: {}, text: 'hello' })
   await start($)
   expect(ctx(await $.tool.call({ tool: 'Bash', command: 'fail' }))).not.toContain('[sos-continue]')
   expect(ctx(await $.tool.call({ tool: 'Bash', command: 'ls' }))).not.toContain('[sos-continue]')
