@@ -172,7 +172,8 @@ def load_settings(root: Path) -> Settings:
         raise SettingsError(f"{SETTINGS_FILE} 를 읽지 못했어: {e}") from e
     if not isinstance(data, dict):
         raise SettingsError(f"{SETTINGS_FILE} 는 JSON 객체여야 해.")
-    unknown = sorted(set(data) - {"e2eDir", "mask"})
+    # "effects" belongs to the backend evidence (sos_effects.py), which checks it
+    unknown = sorted(set(data) - {"e2eDir", "mask", "effects"})
     if unknown:
         raise SettingsError(
             f"{SETTINGS_FILE} 에 모르는 열쇠가 있어: {', '.join(unknown)}"
