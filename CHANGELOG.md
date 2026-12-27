@@ -22,6 +22,7 @@ claude plugin update sos-board@shiporsink
 claude plugin update sos-marks@shiporsink
 ```
 
+- **#122** `3239f12` 빌드: sos 0.17.0, 두 mod 0.15.0
 - **#124** `e4c8842` 기능: 패널의 측정 열쇠말과 상세 화면 칸 (완료 측정 설계 Task 2)
   - `sos-board`: 열린 작업의 측정 열쇠말 다섯(`가설`·`기준선`·`판정`·`결과`·`측정 문서`)을 일의 칸으로 읽고 상세 화면에 보인다
 - **#133** `39fc1e8` 기능: 컨텍스트 자동 이어 가기 (저장·이어 하기 훅·sos-continue mod·되짚기 장치)
