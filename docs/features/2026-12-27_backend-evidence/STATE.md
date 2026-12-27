@@ -10,12 +10,12 @@ date: 2026-12-27
 
 ```yaml
 mode: tdd
-stage: build  # T4
+stage: build  # T5
 done:
   script: docs/features/2026-12-27_backend-evidence/done.sh
   frozen: docs/features/2026-12-27_backend-evidence/done.sh.frozen
-  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」; T3 RED = the commit 「테스트: 백엔드 증거 T3 트레이스 그림 시험 (RED)」; T4 RED = the commit 「테스트: 백엔드 증거 T4 예시 템플릿 시험 (RED)」
-lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh tests/test-ship-effects-trace.sh tests/test-ship-effects-templates.sh
+  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」; T3 RED = the commit 「테스트: 백엔드 증거 T3 트레이스 그림 시험 (RED)」; T4 RED = the commit 「테스트: 백엔드 증거 T4 예시 템플릿 시험 (RED)」; T5 RED = the commit 「테스트: 백엔드 증거 T5 연결 시험 (RED)」
+lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh tests/test-ship-effects-trace.sh tests/test-ship-effects-templates.sh tests/test-ship-effects-wiring.sh
 ```
 
 ## 작업
@@ -25,14 +25,16 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ t
 | T1 효과 기록 | AC-01~08 | 머지 | #126 |
 | T2 의존 그래프 | AC-09 | 머지 | #128 |
 | T3 트레이스 그림 | AC-10 | 머지 | #129 |
-| T4 예시 템플릿 | AC-11 | done | |
-| T5 연결 | AC-12~16 (AC-15 수동) | 대기 | |
+| T4 예시 템플릿 | AC-11 | 머지 | #130 |
+| T5 연결 | AC-12~16 (AC-15 수동) | build | |
 
 ## 기준선 (2026-12-27, 구현 전)
 
 `DONE 1/15`. AC-16(화면 증거 기존 시험)만 PASS, 나머지 14개는 시험 파일이 없어 FAIL, ERROR 없음. AC-15 는 MANUAL.
 
 T4 RED(2026-12-27): `bash tests/test-ship-effects-templates.sh TC-011` → PASS=0 FAIL=68 (템플릿 폴더가 아직 없다).
+
+T5 RED(2026-12-27): `bash tests/test-ship-effects-wiring.sh TC-012` → PASS=26 FAIL=24, `TC-013` → PASS=12 FAIL=17, `TC-014` → PASS=2 FAIL=23 (`sos_effects_pr`·`gate`·스킬 문서가 아직 없다. 통과한 것은 「화면 절 없음」처럼 지금도 참인 줄과 `CHECK_NAMES`). TC.md 에 TC-012-9(값으로 표·펜스·영역 닫기)와 TC-012-10(가린 값, 깨진 결과)을 더했다
 
 ## 잠금을 푼 기록
 
