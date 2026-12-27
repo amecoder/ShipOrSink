@@ -8,6 +8,9 @@ references/measure.md:
 When either is missing, the model is told before its next reply. The previous reply is not rewritten and
 nothing is blocked. Fenced code and the open-tasks list are left out: a line that only sits there does not count.
 A grill round (numbered questions, each with 추천:) asks approval of nothing yet and is not checked.
+Short replies count too: below MIN_REPLY_CHARS an approval reply needs the ask itself (진행할까), so a short
+「이해했어」 stays silent. 채택·기각 is looked for only in the 반영 후 결과 part, or, without that heading, in
+the paragraph that holds the 직접 확인: line.
 
 Off when the plugin option `measure_check` is false (measure-check.sh checks it).
 Fails open: any error ends with exit 0 and no output.
@@ -30,10 +33,16 @@ from decision_shape import (  # noqa: E402  # sys.path above  # pyright: ignore[
 )
 
 APPROVAL_ASK = re.compile(r"이해한|이해했어|진행할까")
+SHORT_ASK = re.compile(r"진행할까")
 GRILL_ANSWER = re.compile(r"^\s*추천:", re.M)
+GRILL_QUESTION = re.compile(r"^\s*\d+[.)]\s", re.M)
 LINE_NAMES = ("가설", "측정", "기준")
 MEASURE_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(가설|측정|기준)\**\s*:", re.M)
 REPORT = re.compile(r"반영 후 결과|직접 확인:")
+RESULT_HEAD = "반영 후 결과"
+CHECK_LINE = "직접 확인:"
+# The next part of a report: a markdown heading, a bold-only line, or a numbered bold item (5. **개선안**).
+NEXT_PART = re.compile(r"^\s*(?:#{1,6}\s|\*\*[^*\n]+\*\*\s*$|\d+[.)]\s+\*\*)")
 VERDICT = re.compile(r"채택|기각")
 
 
@@ -58,9 +67,32 @@ def plain_text(text: str) -> str:
     return "\n".join(kept)
 
 
+def result_part(text: str) -> str:
+    """The 반영 후 결과 part up to the next part, else the paragraph holding 직접 확인:."""
+    lines = text.splitlines()
+    start = next((i for i, x in enumerate(lines) if RESULT_HEAD in x), None)
+    if start is not None:
+        part = [lines[start].split(RESULT_HEAD, 1)[1]]
+        for line in lines[start + 1 :]:
+            if NEXT_PART.match(line):
+                break
+            part.append(line)
+        return "\n".join(part)
+    blocks = re.split(r"\n\s*\n", text)
+    return "\n".join(b for b in blocks if CHECK_LINE in b)
+
+
+def asks_approval(text: str) -> bool:
+    if not APPROVAL_ASK.search(text):
+        return False
+    if len(text) < MIN_REPLY_CHARS and not SHORT_ASK.search(text):
+        return False  # a short 「이해했어」 acknowledges, it asks nothing
+    return not (GRILL_ANSWER.search(text) and GRILL_QUESTION.search(text))
+
+
 def measure_findings(text: str) -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
-    if APPROVAL_ASK.search(text) and not GRILL_ANSWER.search(text):
+    if asks_approval(text):
         have = set(MEASURE_LINE.findall(text))
         missing = [f"{n}:" for n in LINE_NAMES if n not in have]
         if missing:
@@ -69,7 +101,7 @@ def measure_findings(text: str) -> list[dict[str, str]]:
                 "`가설:`(무엇이 어떻게 바뀌는지)·`측정:`(전후 같은 명령)·`기준:`(채택·기각을 가르는 값) 세 줄을 쓴다"
             )
             found.append({"rule": "measureLines", "why": why})
-    if REPORT.search(text) and not VERDICT.search(text):
+    if REPORT.search(text) and not VERDICT.search(result_part(text)):
         why = (
             "완료 보고인데 「반영 후 결과」에 채택·기각이 없다. 그 절 첫 줄에 `채택` 또는 `기각` 과 "
             "전후 수치를 쓴다(예: 채택 — FAIL 전 3 → 후 0)"
@@ -89,7 +121,7 @@ def main() -> None:
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return
     text = plain_text(last_reply(transcript))
-    if len(text) < MIN_REPLY_CHARS or not HANGUL.search(text):
+    if not HANGUL.search(text):
         return
     findings = measure_findings(text)
     if not findings:

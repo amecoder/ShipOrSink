@@ -171,4 +171,38 @@ tc_007_3() {
   chk "no table on stdout" lacks "$OUT" "| 항목 |"
 }
 
-run_cases 'tc_00[237]_' "$@"
+# Regressions from the PR #123 review (r_mc_<finding>_...).
+r_mc_1_ids_are_not_values() {  # an AC number, a commit hash or code is no measured value
+  local f; f="$(doc m1 design)"
+  section "$f" 기준선 '- AC-01: `npm test`'
+  mc design "$f"; is "baseline with only AC-01 and a command: exit 1" 1 "$RC"
+  chk "says the value is missing" contains "$ERR" "값"
+  f="$(doc m1b)"
+  section "$f" 결과 '- AC-01: 미측정 (c34dd1c 에서)
+판정: 채택'
+  mc result "$f"; is "result with only AC-01, a hash and 판정: exit 1" 1 "$RC"
+  chk "says the re-measured value is missing" contains "$ERR" "값"
+}
+r_mc_2_ac_with_particle() {  # AC-01을 reads as AC-01; AC-010 is another number
+  local f; f="$(doc m2 design)"
+  section "$f" '측정 방법' '- AC-01을 `bash tests/x.sh` 로 검증한다'
+  mc design "$f"; is "AC-01을: exit 0" 0 "$RC"
+  section "$f" '측정 방법' '- AC-010 을 `bash tests/x.sh` 로 검증한다'
+  mc design "$f"; is "AC-010 is not AC-NN: exit 1" 1 "$RC"
+}
+r_mc_6_undecided_verdict() {  # 판정: 채택/기각 is not chosen yet
+  local f v; f="$(doc m6)"
+  for v in '판정: 채택/기각' '판정: 채택 또는 기각' '판정: 미정'; do
+    section "$f" 결과 "- \`bash tests/x.sh\` → FAIL=0
+$v"
+    mc result "$f"; is "[$v]: exit 1" 1 "$RC"
+  done
+}
+r_mc_7_multiline_comment() {  # a heading or text inside a multi-line comment is no section
+  local f; f="$(doc m7 design)"
+  edit "$f" "__import__('re').sub(r'## 판정 기준\n', '<!--\n## 판정 기준\n', s).replace('## 측정 방법', '-->\n\n## 측정 방법')"
+  mc design "$f"; is "판정 기준 only inside a comment: exit 1" 1 "$RC"
+  chk "names 판정 기준" contains "$ERR" "판정 기준"
+}
+
+run_cases 'tc_00[237]_|r_mc_' "$@"

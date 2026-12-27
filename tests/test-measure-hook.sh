@@ -174,4 +174,44 @@ tc_011_5() {
   hook_on "$W/none.jsonl" true "not json at all"; silent
 }
 
-run_cases 'tc_01[01]_|tc_009_' "$@"
+# Regressions from the PR #123 review (r_mc_<finding>_...).
+r_mc_3_short_replies() {  # a short approval ask or report is checked; another short reply stays silent
+  hook "README 오타만 고칠게. 이대로 진행할까?"
+  reported
+  chk "names the missing lines" contains "$OUT" "가설:·측정:·기준:"
+  hook "오타 고쳤어.
+직접 확인: grep -c 설치 README.md → 2"
+  reported
+  hook "응, 이해했어. 그렇게 할게."
+  silent
+  hook "README 두 번째 절이야."
+  silent
+}
+r_mc_4_verdict_only_in_result() {  # 채택 in 「수정 사항」 does not count for 「반영 후 결과」
+  hook "설치 절을 고쳤어.
+
+**수정 사항**
+기존 방식을 채택했어. README 두 줄을 바꿨어.
+
+**반영 후 결과**
+설치 시험을 다시 돌렸어. PASS=12 FAIL=0 이야.
+
+**개선안**
+다음에는 캐시도 지운다."
+  reported
+  chk "names 채택" contains "$OUT" "채택"
+  hook "설치 절을 고쳤어. 기존 방식을 채택했어.
+
+README 두 줄을 바꿨어.
+직접 확인: bash tests/test-install.sh → PASS=12 FAIL=0"
+  reported
+}
+r_mc_8_grill_needs_numbered_questions() {  # one 추천: line without numbered questions is no grill round
+  hook "$ASK_HEAD
+추천: 새 판 명령만 바꾼다
+$ASK_TAIL"
+  reported
+  chk "names the missing lines" contains "$OUT" "가설:·측정:·기준:"
+}
+
+run_cases 'tc_01[01]_|tc_009_|r_mc_' "$@"

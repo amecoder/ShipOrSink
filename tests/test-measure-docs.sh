@@ -128,4 +128,13 @@ tc_017_1() {
   [ "$RC" = 0 ] || echo "$ERR"
 }
 
-run_cases 'tc_00[1458]_|tc_01[457]_' "$@"
+# Regressions from the PR #123 review (r_mc_<finding>_...).
+r_mc_5_commit_result_before_evidence() {  # ship step 2 commits MEASURE.md before going on (step 7 needs a clean tree)
+  local s; s="$(ship_step 2)"
+  chk "step 2 commits MEASURE.md after the result" test -n "$(line_with "$s" 'MEASURE.md' '커밋한 뒤')"
+  chk "step 2 says why: the evidence step" contains "$s" "7단계 증거"
+  chk "step 7 is still 증거" grep -qF '**증거**' <<<"$(ship_step 7)"
+  chk "step 8 is still 겹침 검사" grep -qF '**겹침 검사**' <<<"$(ship_step 8)"
+}
+
+run_cases 'tc_00[1458]_|tc_01[457]_|r_mc_' "$@"

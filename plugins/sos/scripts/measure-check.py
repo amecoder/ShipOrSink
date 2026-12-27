@@ -23,13 +23,21 @@ COMMENT = re.compile(r"<!--.*?-->", re.S)
 PLACEHOLDER = re.compile(r"^\s*(?:[-*]\s*)?(?:<[^<>\n]*>\s*)+$")
 INLINE_CODE = re.compile(r"`[^`\n]+`")
 DIGIT = re.compile(r"\d")
-AC_ID = re.compile(r"\bAC-\d\d\b")
-VERDICT = re.compile(r"^\s*(?:[-*]\s*)?\**판정\**\s*:\s*\**\s*(채택|기각)", re.M)
+# A Korean particle may follow the number (AC-01을); AC-010 is another number.
+AC_ID = re.compile(r"(?<![A-Za-z0-9])AC-\d\d(?!\d)")
+# Digits that are names, not measured values: AC numbers, commit hashes (hex with a letter and a digit).
+NOT_VALUE = re.compile(
+    r"(?<![A-Za-z0-9])AC-\d+|(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9A-Za-z])"
+)
+VERDICT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**판정\**\s*:\s*(.*)$", re.M)
+VERDICT_WORD = re.compile(r"채택|기각")
 
 
 def sections(text: str) -> dict[str, str]:
-    """Body of each `## ` section, frontmatter and the `# ` title left out."""
-    lines = text.splitlines()
+    """Body of each `## ` section, frontmatter, comments and the `# ` title left out.
+
+    Comments go first, multi-line ones too: a heading inside `<!-- -->` is no section."""
+    lines = COMMENT.sub("", text).splitlines()
     if lines and lines[0].strip() == "---":
         end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
         lines = lines[end + 1 :]
@@ -51,8 +59,26 @@ def filled(body: str) -> list[str]:
     return [x for x in kept if x.strip() and not PLACEHOLDER.match(x)]
 
 
-def outside_code(lines: list[str]) -> str:
-    return INLINE_CODE.sub("", "\n".join(lines))
+def has_value(lines: list[str]) -> bool:
+    """A measured number: a digit outside inline code, AC numbers and commit hashes."""
+    return bool(DIGIT.search(NOT_VALUE.sub("", INLINE_CODE.sub("", "\n".join(lines)))))
+
+
+def verdict_problem(lines: list[str]) -> str | None:
+    """Each 판정 line starts with one of 채택·기각 and names only it; all lines agree."""
+    found = VERDICT_LINE.findall("\n".join(lines))
+    if not found:
+        return "판정 줄 없음 — `판정: 채택` 또는 `판정: 기각`"
+    chosen = set()
+    for value in found:
+        value = value.strip().strip("*").strip()
+        words = set(VERDICT_WORD.findall(value))
+        if len(words) != 1 or not VERDICT_WORD.match(value):
+            return "판정을 아직 고르지 않음 — 판정 줄에는 채택 또는 기각 하나만 쓴다"
+        chosen |= words
+    if len(chosen) > 1:
+        return "판정이 둘 — 채택과 기각 가운데 하나만 적는다"
+    return None
 
 
 def design_problems(secs: dict[str, str]) -> list[str]:
@@ -67,7 +93,7 @@ def design_problems(secs: dict[str, str]) -> list[str]:
         elif name == "기준선":
             if not INLINE_CODE.search("\n".join(lines)):
                 out.append("빠진 절: 기준선(명령 없음 — 잰 명령을 `…` 로 적는다)")
-            if not DIGIT.search(outside_code(lines)):
+            if not has_value(lines):
                 out.append("빠진 절: 기준선(값 없음 — 명령 밖에 잰 숫자를 적는다)")
         elif name == "측정 방법" and not AC_ID.search("\n".join(lines)):
             out.append("빠진 절: 측정 방법(AC 번호 없음 — done.sh 의 AC-NN 을 적는다)")
@@ -81,13 +107,11 @@ def result_problems(secs: dict[str, str]) -> list[str]:
     if not lines:
         return [f"빠진 절: {RESULT}(비었거나 자리 글뿐)"]
     out = []
-    if not DIGIT.search(outside_code(lines)):
+    if not has_value(lines):
         out.append(f"빠진 절: {RESULT}(재측정 값 없음 — 다시 잰 숫자를 적는다)")
-    verdicts = set(VERDICT.findall("\n".join(lines)))
-    if not verdicts:
-        out.append(f"빠진 절: {RESULT}(판정 줄 없음 — `판정: 채택` 또는 `판정: 기각`)")
-    elif len(verdicts) > 1:
-        out.append(f"빠진 절: {RESULT}(판정이 둘 — 채택과 기각 가운데 하나만 적는다)")
+    why = verdict_problem(lines)
+    if why:
+        out.append(f"빠진 절: {RESULT}({why})")
     return out
 
 
