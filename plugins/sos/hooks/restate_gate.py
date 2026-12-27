@@ -6,6 +6,8 @@ Two modes, both called through the wrapper restate-gate.sh:
   prompt (UserPromptSubmit)  decides the state of the turn and stores it per session.
       unlocked: the prompt has "확인 생략" (or starts with "skip restate" / "skip approval", any case), or every line of it has an approval word AND the previous
                 reply asked for approval (it holds one of MARKERS).
+      unlocked too: the prompt carries a signed ticket for a document the user approved on the machine that
+                hands out work (orch_ticket.py; only when the plugin option orch_public_key is set).
       locked:   everything else, including an approval mixed with other lines, so a new instruction
                 cannot ride through next to "응". The model is told that only reading works.
       unchanged: prompts that start with <task-notification> (a background task finished). They are
@@ -53,6 +55,7 @@ from restate_state import (  # noqa: E402
     state_path,
     write_state,
 )
+from orch_ticket import accept  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
@@ -558,7 +561,10 @@ def run_prompt(data: dict[str, Any]) -> None:
     JUDGING["prompt_locked"] = True
     custom = custom_words()
     try:
-        verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
+        if accept(prompt, str(data.get("cwd") or ""), "gate"):
+            verdict = ("unlocked", "ticket")
+        else:
+            verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
     except Exception as exc:  # unjudgeable: the turn stays locked
         log_error("prompt", exc)
         verdict = ("locked", "new-prompt")

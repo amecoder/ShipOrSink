@@ -18,6 +18,9 @@ from __future__ import annotations
 #            over the same way: only a person's resume words on the run's branch
 #            move it, and the old session's Stop hook then lets go. Any other
 #            words in such a session only offer the choice, once per session.
+#            With the plugin option orch_public_key set, a message from another
+#            session does not pause a run, and a signed revive ticket
+#            (orch_ticket.py) counts as the resume words.
 # Fail-open: any error lets the turn stop and is logged to stderr.
 
 import hashlib
@@ -28,10 +31,13 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+sys.path.insert(1, str(Path(__file__).resolve().parent))
+from orch_ticket import accept, from_session, public_key  # noqa: E402
 from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NOTIFICATION = "<task-notification>"
 RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})
+REVIVE = "이어서 진행"  # what a signed revive ticket stands for
 RESUME_CMD = re.compile(r"/sos:cycle\s+--stealth(?:\s+--resume)?")
 STALL_LIMIT = 3
 OFFERED_MAX = 20
@@ -149,6 +155,11 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
+    if public_key():
+        if accept(prompt, str(cwd), "stealth") == "revive":
+            prompt = REVIVE
+        elif from_session(prompt):
+            return None  # another session's words do not pause a run
     with locked(cwd):
         note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))
     if note is None:

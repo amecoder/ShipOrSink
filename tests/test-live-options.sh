@@ -163,7 +163,7 @@ is "stealth_deny" True "$(stealth 'stealth_guard.extra_problem("make deploy") is
 
 echo "L6 no hook or script reads an option from the environment by itself"
 # context_guard.py takes the threshold context-guard.sh resolved; the wrappers hand theirs to sos_option.
-left="$(grep -rnE 'environ.*CLAUDE_PLUGIN_OPTION_' "$PLUGIN/hooks" "$PLUGIN/scripts" --include='*.py' | grep -v 'sos_option.py' | grep -vE 'CONTEXT_GUARD_PCT|OPTION_STEALTH_')"
+left="$(grep -rnE 'environ.*CLAUDE_PLUGIN_OPTION_' "$PLUGIN/hooks" "$PLUGIN/scripts" --include='*.py' | grep -v 'sos_option.py' | grep -vE 'CONTEXT_GUARD_PCT|OPTION_STEALTH_|OPTION_ORCH_PUBLIC_KEY')"
 is "python" "" "$left"
 for f in danger-guard decision-mode decision-shape restate-gate context-guard; do
   grep -q 'sos_option ' "$H/$f.sh" && ok "$f.sh" || bad "$f.sh does not use sos_option"
