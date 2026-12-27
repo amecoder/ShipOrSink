@@ -40,7 +40,7 @@
         "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
         "/(^|/)common/(ci-templates|security-templates|github-templates/workflows)/[^/]+\\.ya?ml$/",
         "/(^|/)scripts/[^/]+\\.sh$/",
-        "/(^|/)common/testing-templates/[^/]+\\.sh$/"
+        "/(^|/)common/testing-templates/(effects/[^/]+/)?[^/]+\\.sh$/"
       ],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n\\s*(?:export\\s+)?[A-Z0-9_]+_VERSION(?::\\s*|=)\"(?<currentValue>[^\"@\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""

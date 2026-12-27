@@ -21,10 +21,13 @@ PIN_FILES=(
     .github/workflows/renovate.yml
     scripts/install-dev-tools.sh
     plugins/sos/standards/common/testing-templates/coverage-gate.sh
+    plugins/sos/standards/common/testing-templates/effects/python/effects.sh
+    plugins/sos/standards/common/testing-templates/effects/typescript/effects.sh
+    plugins/sos/standards/common/testing-templates/effects/kotlin/effects.sh
 )
 FILE_LEVEL_PINS=(plugins/sos/standards/typescript-react/templates/dev-dependencies.txt)
 
-DATASOURCES="golang-version node-version python-version java-version ruby-version github-releases github-tags pypi npm go docker"
+DATASOURCES="golang-version node-version python-version java-version ruby-version github-releases github-tags pypi npm go docker maven"
 
 pin_files() {
     local f
