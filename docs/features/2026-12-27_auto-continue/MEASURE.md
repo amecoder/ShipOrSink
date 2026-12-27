@@ -91,6 +91,13 @@ GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, �
 - 코디네이터 전체 검사에서 실패로 보였던 셋을 따로 다시 돌렸다: `test-restate-gate.sh` 1307/0(「바꾼 말에 다른 낱말이 섞이면 잠김」 포함), `test-mods.sh` 17/0(`claude plugin test sos-continue` 31 pass), `test-board-task-map.sh` 55/0, `test-measure-criteria-wiring.sh TC-011` 14/0. 셋 다 그 검사가 이 판을 고치는 도중(RED 커밋 뒤·수정 전)의 파일을 읽은 때였다
 - 린트: shellcheck, ruff 0.15.4 check·format(바꾼 파일), mypy --strict(바꾼 파일 0건), markdownlint 0건, `bats tests/lint.bats` 3/3, 패널 시험 229/229. `restate_gate.py` 800줄, 50줄 넘는 함수 없음
 
+리뷰 2차 반영 뒤(`fb6d960`, 샌드박스 밖, 마지막 리뷰):
+
+- 회귀 시험: `bash tests/test-auto-continue-review.sh` → PASS=67 FAIL=0 (고치기 전 `a8c9234` 에서 PASS=62 FAIL=5). mod 시험 36개 모두 통과(고치기 전 3개 실패)
+- 완료 검사 `DONE 17/17` exit 0, 이 문서 `CRITERIA 22/22 (수동 1)` exit 0
+- 따로 다시 돌린 셋: `test-restate-gate.sh` 1307/0, `test-mods.sh` 17/0, `test-board-task-map.sh` 55/0. 패널 시험 실패 0
+- 린트: ruff 0.15.4 check·format, mypy --strict(바꾼 파일 0건), shellcheck, markdownlint 0건, `claude plugin validate plugins/sos-continue` 통과
+
 판정: 채택. 반증 조건(보여 주지 않은 목록·다른 기기 목록 삭제, 개인 훅과 이중 동작, 다른 세션·하위 에이전트 요청으로 비움, 한 요청에 두 번 비움, 잠긴 턴의 다른 쓰기 통과)은 시험에서 하나도 일어나지 않았다.
 
 ## 확인하지 못한 것
