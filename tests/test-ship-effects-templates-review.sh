@@ -183,9 +183,123 @@ r1_8() {
   chk "no temp folder and no __pycache__ after a run" no_leftovers
 }
 
+# --- r2_1: an unparseable URL never carries its query text into path ------------------------
+BROKEN='{"requests": [{"request": {"method": "GET", "url": "http://[?token=s3cr3t-val#frag", "loggedDate": 1}},
+  {"request": {"method": "GET", "url": "http://[#tok=fr4g-val", "loggedDate": 2}}]}'
+py_broken() {
+  J="$BROKEN" pyrun '
+import json, os
+import effects_harness as h
+out = h.outbound_from_journal(json.loads(os.environ["J"]))
+text = json.dumps(out)
+assert "s3cr3t-val" not in text and "fr4g-val" not in text and "token" not in text, out
+assert [o["path"] for o in out] == ["http://[", "http://["], out
+'
+}
+ts_broken() {
+  J="$BROKEN" tsrun '
+const out = h.outboundFromJournal(JSON.parse(process.env.J));
+const text = JSON.stringify(out);
+process.exitCode = !/s3cr3t-val|fr4g-val|token/.test(text) && out.length === 2 && out.every((o) => o.path === "http://[") ? 0 : 1;
+if (process.exitCode) console.error(text);' 2>/dev/null
+}
+r2_1() {
+  chk "python: no query or fragment text of a broken URL" py_broken
+  chk "typescript: no query or fragment text of a broken URL" ts_broken
+  chk "kotlin: a broken URL keeps only the part before ? and #" kt_has "substringBefore\('\?'\)"
+}
+
+# --- r2_2: the app's own origin in response headers is fixed ---------------------------------
+py_origin() {
+  pyrun '
+import effects_harness as h
+for origin in ("http://127.0.0.1:54321", "http://127.0.0.1:61000"):
+    e = h.build_effects({"status": 201, "headers": {"Location": origin + "/orders/1"}, "body": ""}, {}, [], [], origin=origin)
+    assert e["response"]["headers"]["location"] == "http://app/orders/1", e
+'
+}
+ts_origin() {
+  tsrun '
+const a = h.buildEffects({ status: 201, headers: { location: "http://127.0.0.1:54321/orders/1" }, body: "" }, {}, [], [], "http://127.0.0.1:54321");
+const b = h.buildEffects({ status: 201, headers: { location: "http://127.0.0.1:61000/orders/1" }, body: "" }, {}, [], [], "http://127.0.0.1:61000");
+process.exitCode = a.response.headers.location === "http://app/orders/1" && JSON.stringify(a) === JSON.stringify(b) ? 0 : 1;' 2>/dev/null
+}
+r2_2() {
+  chk "python: Location with the app origin becomes http://app" py_origin
+  chk "typescript: Location with the random app port becomes http://app" ts_origin
+  chk "kotlin: response headers get the app origin replaced" kt_has 'APP_ORIGIN'
+}
+
+# --- r2_3: the 15 s join limit covers consumer.run() too -------------------------------------
+ts_join_limit() {
+  tsrun '
+const t0 = Date.now();
+let msg = "";
+try { await h.startConsumer(() => new Promise(() => {}), new Promise(() => {}), 300); } catch (e) { msg = String(e); }
+const took = Date.now() - t0;
+process.exitCode = msg.includes("no partition assignment") && took < 2000 ? 0 : 1;
+process.exit(process.exitCode);' 2>/dev/null
+}
+r2_3() {
+  chk "a run() stuck in the group join times out" ts_join_limit
+}
+
+# --- r2_4: admin calls do not follow redirects ------------------------------------------------
+py_redirect() {
+  pyrun '
+import http.server, threading
+import effects_harness as h
+class H(http.server.BaseHTTPRequestHandler):
+    def _go(self):
+        if self.path.startswith("/ok"):
+            self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+        else:
+            self.send_response(302); self.send_header("Location", "/ok"); self.send_header("Content-Length", "0"); self.end_headers()
+    do_POST = do_GET = _go
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{srv.server_address[1]}"
+for f, args in ((h.admin_post, (url + "/__admin/mappings", {})), (h.admin_get, (url + "/__admin/requests",))):
+    try:
+        f(*args)
+    except Exception as e:
+        assert "302" in str(e), e
+        continue
+    raise AssertionError(f.__name__ + " followed a redirect")
+srv.shutdown()
+'
+}
+ts_redirect() {
+  tsrun '
+const { createServer } = await import("node:http");
+const srv = createServer((req, res) => { req.resume(); req.on("end", () => req.url.startsWith("/ok") ? res.writeHead(200).end("{}") : res.writeHead(302, { location: "/ok" }).end()); });
+await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+const url = `http://127.0.0.1:${srv.address().port}`;
+let bad = 0;
+for (const call of [() => h.adminPost(`${url}/__admin/mappings`, {}), () => h.adminGet(`${url}/__admin/requests`)]) {
+  let failed = false;
+  try { await call(); } catch (e) { failed = String(e).includes("302"); }
+  if (!failed) bad++;
+}
+srv.close();
+process.exitCode = bad ? 1 : 0;' 2>/dev/null
+}
+r2_4() {
+  chk "python: a 302 from WireMock admin is a failure" py_redirect
+  chk "typescript: a 302 from WireMock admin is a failure" ts_redirect
+}
+
+# --- r2_5: r1_8 neither deletes existing files nor passes over a failed sub-test ------------
+r2_5() {
+  local me="$ROOT/tests/test-ship-effects-templates-review.sh"
+  chk "r1_8 does not delete the template __pycache__" bash -c '! sed -n "/^no_leftovers()/,/^}/p" "$1" | grep -q "rm -rf"' _ "$me"
+  chk "r1_8 requires the sub-tests to pass" bash -c 'sed -n "/^no_leftovers()/,/^}/p" "$1" | grep -q "|| return 1"' _ "$me"
+}
+
 main() {
   local fn n=0
-  for fn in r1_1 r1_2 r1_3 r1_4 r1_5 r1_6 r1_7 r1_8; do
+  for fn in r1_1 r1_2 r1_3 r1_4 r1_5 r1_6 r1_7 r1_8 r2_1 r2_2 r2_3 r2_4 r2_5; do
     case "$fn" in "${1:-}"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
