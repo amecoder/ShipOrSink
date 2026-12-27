@@ -586,11 +586,13 @@ def judge_prompt(data: dict[str, Any]) -> None:
     ticket = None
     custom = custom_words()
     try:
-        ticket = accept(prompt, str(data.get("cwd") or ""), "gate", session_of(data))
+        ticket = accept(prompt, "gate", data)
         if ticket:
             verdict = ("unlocked", "ticket")
         elif keeps:
             verdict = ("unlocked", "peer-message")
+        elif public_key() and from_session(prompt):
+            verdict = ("locked", "new-prompt")  # approval words and 확인 생략 are the user's to say
         else:
             verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
     except Exception as exc:  # unjudgeable: the turn stays locked

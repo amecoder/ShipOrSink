@@ -157,7 +157,7 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     cwd = Path(str(data.get("cwd") or ".")).resolve()
     sid, kind = str(data.get("session_id") or ""), None
     if public_key():
-        kind = accept(prompt, str(cwd), "stealth", sid)
+        kind = accept(prompt, "stealth", data)
         if kind == "revive":
             prompt = REVIVE
         elif kind or from_session(prompt):

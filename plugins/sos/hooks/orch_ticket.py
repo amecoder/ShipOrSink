@@ -30,7 +30,7 @@ from typing import Any
 TAIL_BYTES = 400_000
 INTERRUPTED = "[Request interrupted by user"
 FOLLOW_UPS = ("say", "revive")
-SAME_PROMPT = 30  # seconds between two hooks reading one prompt, at most
+KINDS = ("start", "event", *FOLLOW_UPS)
 NAMESPACE = "orch-ticket"
 SIGNER = "orchestrator"
 FORM = re.compile(
@@ -43,7 +43,9 @@ FORM = re.compile(
 OPENING = r'<cross-session-message(?: from(?:-name|-mode)?="[^"<>\n]{0,120}")+>'
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
 PEER = re.compile(rf"\s*{OPENING}.*</cross-session-message>\s*", re.S)
-REMOTE = re.compile(r"[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+REMOTE = re.compile(
+    r"(?:https://(?:[^/@]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([\w.-]+/[\w.-]+?)(?:\.git)?/?"
+)
 
 
 def public_key() -> str:
@@ -85,7 +87,7 @@ def repo_of(cwd: str) -> str:
         timeout=5,
         check=False,
     )
-    found = REMOTE.search(done.stdout.strip())
+    found = REMOTE.fullmatch(done.stdout.strip())
     return found[1] if found else ""
 
 
@@ -112,9 +114,9 @@ def mid_turn(transcript: str) -> bool:
     return False
 
 
-def spend(user: str, ticket: dict[str, Any], session: str) -> bool:
+def spend(user: str, ticket: dict[str, Any], session: str, prompt_id: str) -> bool:
     """Use the ticket up. The gate and stealth see the same prompt, each in its own process, so both may
-    take it, but the second only right after the first: a ticket one of them missed cannot come back later.
+    take it, but only from one and the same prompt: a ticket one of them missed cannot come back later.
     A follow-up (say, revive) counts only in the session its task was started in."""
     import fcntl  # not on Windows: accept() then refuses, and nothing changes for a user without the option
 
@@ -123,14 +125,24 @@ def spend(user: str, ticket: dict[str, Any], session: str) -> bool:
     with open(ledger.with_suffix(".lock"), "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         used = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {}
+        root = ticket["parent"] or ticket["nonce"]  # the approval this ticket goes back to
         if ticket["kind"] in FOLLOW_UPS:
-            start = used.get(ticket["parent"], {})
-            if start.get("kind") != "start" or start.get("session") != session:
+            starts = [e for e in used.values() if e["kind"] == "start" and e["session"] == session]
+            if ticket["kind"] == "revive":
+                starts = sorted(starts, key=lambda e: e["at"])[-1:]  # what the session works on now
+            if root not in [e["root"] for e in starts]:
                 return False
-        now = time.time()
-        fresh = {"kind": ticket["kind"], "session": session, "at": now, "by": []}
+        fresh = {
+            "kind": ticket["kind"],
+            "session": session,
+            "prompt": prompt_id,
+            "at": time.time(),
+            "by": [],
+            "root": root,
+        }
         entry = used.get(ticket["nonce"], fresh)
-        if user in entry["by"] or entry["session"] != session or now - entry["at"] > SAME_PROMPT:
+        same = (entry["session"], entry["prompt"]) == (session, prompt_id) and (prompt_id or not entry["by"])
+        if user in entry["by"] or not same:
             return False
         tmp = ledger.with_suffix(".tmp")
         entry = {**entry, "by": [*entry["by"], user]}
@@ -155,8 +167,9 @@ def notice(kind: str) -> str:
     )
 
 
-def accept(prompt: str, cwd: str, user: str, session: str) -> str | None:
-    """The ticket's kind (start, say, revive, event) when the prompt carries a good one, else None."""
+def accept(prompt: str, user: str, data: dict[str, Any]) -> str | None:
+    """`data` is the hook's input. The ticket's kind (start, say, revive, event) when the prompt carries a good one, else None."""
+    session, cwd = str(data.get("session_id") or ""), str(data.get("cwd") or "")
     key = public_key()
     found = FORM.search(prompt) if key else None
     if found is None or not session:
@@ -172,10 +185,11 @@ def accept(prompt: str, cwd: str, user: str, session: str) -> str | None:
         ticket: dict[str, Any] = json.loads(body)
         here = socket.gethostname().split(".")[0].lower()
         fits = here in ticket["hosts"] and repo_of(cwd) == ticket["repo"] and found["kind"] == ticket["kind"]
+        fits = fits and ticket["kind"] in KINDS
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
         if not fits or document != ticket["doc"] or time.time() >= ticket["exp"]:
             return None
-        return str(ticket["kind"]) if spend(user, ticket, session) else None
+        return str(ticket["kind"]) if spend(user, ticket, session, str(data.get("prompt_id") or "")) else None
     except (
         ImportError,
         OSError,
