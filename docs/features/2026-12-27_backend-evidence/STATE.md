@@ -58,3 +58,4 @@ T5 RED(2026-12-27): `bash tests/test-ship-effects-wiring.sh TC-012` → PASS=26 
 - 2026-12-27 T5 2차 리뷰 반영: 셋 다 고쳤다(D12 「2차 리뷰 반영」). r2_3 은 경로 맞춤(`load_settings`·`blob_at` 의 `normpath`)을 잠깐 빼 보니 3건 실패해 맞춤을 재는 것을 확인했다. wiring-review PASS=39 FAIL=0. **T5 의 리뷰는 이것으로 끝이다** — 더 받지 않는다(코디네이터 결정)
 
 AC-15 실제 확인(2026-12-27): PR https://github.com/amecoder/sos-effects-trial-20261227/pull/1 에서 `verify` exit 0, 차이 7줄(response·db_rows·events·outbound_http), 재기록 차이 0, Mermaid 그려짐. 자세한 값은 MEASURE.md 「결과」. `done.sh` 의 AC-15 는 그대로 MANUAL 이다. 일회용 저장소 `amecoder/sos-effects-trial-20261227` 는 지우지 않았다 — 지우는 일은 사용자가 한다
+- 2026-12-27 T5 머지 전 전체 검사: `tests/lint.bats` 의 shellcheck 가 잠긴 `tests/test-ship-effects-wiring.sh` 의 안 쓰는 변수 `LAST`(SC2034)로 실패했다. 시험 결함이라 그 변수만 지우고 다시 잠갔다. 케이스 수와 기대 값은 그대로다(PASS=104)

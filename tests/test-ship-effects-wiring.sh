@@ -62,9 +62,9 @@ backend_change() {  # backend_change [AC-01 rc]: api.py gets a new in-repo impor
   head_fx "${1:-0}" > "$R/fx.json"
 }
 
-# fx_run ARGS...: sos_effects.py in $R (fake gh for gate); sets RC, OUT, ERR, LAST
+# fx_run ARGS...: sos_effects.py in $R (fake gh for gate); sets RC, OUT, ERR
 fx_run() {
-  if [ ! -f "$FXS" ]; then RC=127; OUT=""; ERR="sos_effects.py missing"; LAST=""; echo "    ($ERR)"; return; fi
+  if [ ! -f "$FXS" ]; then RC=127; OUT=""; ERR="sos_effects.py missing"; echo "    ($ERR)"; return; fi
   (cd "$R" && env EV_FAKE="$FK" SOS_EVIDENCE_GH="$FK/bin/gh" perl -e '
     my $t = shift; my $pid = fork; exit 127 unless defined $pid;
     if (!$pid) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127 }
@@ -73,7 +73,6 @@ fx_run() {
     20 python3 "$FXS" "$@" >"$FK/out" 2>"$FK/err")
   RC=$?
   OUT="$(cat "$FK/out")"; ERR="$(cat "$FK/err")"
-  LAST="$(printf '%s\n' "$OUT" | sed '/^[[:space:]]*$/d' | tail -n 1)"
 }
 fx_gate() { fx_run gate main --head "$(git -C "$R" rev-parse HEAD)" --pr 7; }
 fx_result_path() { echo "$(dirname "$(ev_result_path)")/effects@$BASE.json"; }
