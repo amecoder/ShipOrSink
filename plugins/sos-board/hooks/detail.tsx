@@ -34,7 +34,10 @@ export function detail($: EngineInterface, k: Kit, name: string) {
   const past = [...(entry?.past ?? [])].reverse()
   const docs = [...new Set([...docsIn(`${task?.note ?? ''} ${task?.why ?? ''}`), ...[...(entry?.docs ?? [])].reverse()])]
   // The keyword lines of the task (keys.ts), each under its heading; a field not written draws nothing.
-  const fields = ([['정할 것', task?.ask], ['내 추천', task?.pick], ['왜', task?.why]] as const).filter(([, v]) => v !== undefined && v !== '')
+  const fields = ([
+    ['정할 것', task?.ask], ['내 추천', task?.pick], ['왜', task?.why],
+    ['가설', task?.hypo], ['기준선', task?.base], ['판정', task?.rule], ['결과', task?.result], ['측정 문서', task?.doc],
+  ] as const).filter(([, v]) => v !== undefined && v !== '')
   // A task of a list, this conversation's or a saved one, can be sent on; the task in hand alone or a dropped one not.
   const actions = () => {
     if (task === undefined) return null

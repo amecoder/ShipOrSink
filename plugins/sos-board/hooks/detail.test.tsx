@@ -341,7 +341,7 @@ test('MC-013-1 the measure fields follow 왜 in order', async ($: any, on: any) 
 
 test('MC-013-2 a measure field not written draws no heading', async ($: any, on: any) => {
   const ui = await mounted($, on, listOf([
-    '  1. 지금 — 가설만 있는 일 (진행 중)',
+    '  1. 지금 — 가설만 있는 일 (결정 대기)',
     '     가설: 빨라진다',
   ]))
   await open(ui, '가설만 있는 일')

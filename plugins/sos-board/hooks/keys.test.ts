@@ -157,10 +157,11 @@ test('MC-012-1 the measure keyword lines become fields', () => {
 })
 
 test('MC-012-2 measure keywords split and wrap like the others', () => {
-  const t = first(under('가설: 빨라진다 / 판정: 2초 미만 · 추천: 바꾼다', '  이어지는 판정 글'))
+  // a wrapped line goes on from the last keyword of the line above
+  const t = first(under('가설: 빨라진다 / 추천: 바꾼다 · 판정: 2초 미만', '  이어지는 판정 글'))
   expect(t?.hypo).toBe('빨라진다')
-  expect(t?.rule).toBe('2초 미만 이어지는 판정 글')
   expect(t?.pick).toBe('바꾼다')
+  expect(t?.rule).toBe('2초 미만 이어지는 판정 글')
 })
 
 test('MC-012-3 the old keywords read as before', () => {
