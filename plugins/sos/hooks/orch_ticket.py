@@ -44,7 +44,8 @@ OPENING = (
     r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
 )
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
-PEER = re.compile(rf"\s*{OPENING}.*</cross-session-message>\s*", re.S)
+# One message and nothing else: words of the user between two messages must not pass as a session's.
+PEER = re.compile(rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S)
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
     r"(?:https://(?:[^/@?#\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?"
@@ -100,6 +101,15 @@ def repo_of(cwd: str) -> str:
     return found[1] if found else ""
 
 
+def interrupted(row: dict[str, Any]) -> bool:
+    """Whether this user entry says the user stopped the turn; the same words in a tool's output do not count."""
+    content = (row.get("message") or {}).get("content")
+    parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+    return any(
+        isinstance(p, dict) and p.get("type") == "text" and str(p.get("text")).startswith(INTERRUPTED) for p in parts
+    )
+
+
 def mid_turn(transcript: str) -> bool:
     """Whether the session is in the middle of a turn: its last reply called a tool, and nobody stopped it
     since. A transcript that cannot be read counts as idle."""
@@ -116,7 +126,7 @@ def mid_turn(transcript: str) -> bool:
             continue  # the first line of the tail may be cut
         if not isinstance(row, dict) or row.get("isSidechain"):
             continue
-        if row.get("type") == "user" and INTERRUPTED in line:
+        if row.get("type") == "user" and interrupted(row):
             return False
         if row.get("type") == "assistant":
             return (row.get("message") or {}).get("stop_reason") == "tool_use"
@@ -181,8 +191,8 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
         if exact != f"{found['body']}.{found['sig']}" or not signed(body, signature, key):
             return None
         ticket: dict[str, Any] = json.loads(body)
-        here = socket.gethostname().split(".")[0].lower()
-        fits = here in ticket["hosts"] and repo_of(cwd) == ticket["repo"] and found["kind"] == ticket["kind"]
+        here, repo = socket.gethostname().split(".")[0].lower(), repo_of(cwd)
+        fits = here in ticket["hosts"] and repo != "" and repo == ticket["repo"] and found["kind"] == ticket["kind"]
         fits = fits and ticket["kind"] in KINDS
         # each machine counts only its own uses, so a start names the one machine it is for
         fits = fits and (ticket["kind"] != "start" or len(ticket["hosts"]) == 1)

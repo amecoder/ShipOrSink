@@ -549,7 +549,11 @@ def run_prompt(data: dict[str, Any]) -> None:
     if not (public_key() and os.environ.get("CLAUDE_PLUGIN_DATA")):
         judge_prompt(data)
         return
-    import fcntl
+    try:
+        import fcntl
+    except ImportError:  # Windows: no lock, and accept() refuses every ticket
+        judge_prompt(data)
+        return
 
     path = f"{state_path(session_of(data))}.lock"
     os.makedirs(os.path.dirname(path), exist_ok=True)

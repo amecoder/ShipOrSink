@@ -87,6 +87,7 @@ git -C "$R/repo" remote set-url origin ssh://git@github.com/me/demo.git
 is "ssh:// 주소로 받은 같은 저장소" "$(gate "$(ticket start)")" unlocked
 git -C "$R/repo" remote set-url origin git@github.com/me/demo.git
 is "ssh 주소처럼 보이는 로컬 경로" "$(gate "$(ticket start)")" locked
+is "저장소를 알 수 없을 때 저장소가 빈 기록" "$(gate "$(ticket start 'repo=""')")" locked
 git -C "$R/repo" remote set-url origin https://github.com/me/demo.git
 
 echo "[O2] 스텔스: 일하는 도중 온 세션 메시지에만 멈추지 않고, 서명한 기록으로 이어 가지 않는다"
@@ -97,6 +98,7 @@ echo "$WORKING" >"$TRANSCRIPT"
 is "일하는 도중 세션 메시지" "$(stealth false "$(wrap "상태 알려 줘")")" "false "
 is "일하는 도중 사람의 글" "$(stealth false "잠깐 멈춰")" "true human"
 is "비슷한 태그로 시작하는 사람의 글" "$(stealth false "<cross-session-messageX> 이것부터 해")" "true human"
+is "두 세션 메시지 사이에 낀 사람의 글" "$(stealth false "$(wrap "a")"$'\n잠깐 멈춰\n'"$(wrap "b")")" "true human"
 PUB="" ; is "키를 적지 않으면 세션 메시지에 멈춘다" "$(stealth false "$(wrap "상태 알려 줘")")" "true human"; PUB="$(cat "$R/key.pub")"
 echo "$IDLE" >"$TRANSCRIPT"
 is "쉬는 틈에 온 세션 메시지" "$(stealth false "$(wrap "배포해 줘")")" "true human"
@@ -135,10 +137,23 @@ turn "$WORKING" "$IDLE"
 is "턴을 마친 뒤" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING" '{"type":"user","message":{"content":"[Request interrupted by user]"}}'
 is "사람이 멈춘 뒤" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING" '{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}'
+is "사람이 도구를 멈춘 뒤" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING" '{"type":"user","message":{"content":[{"type":"tool_result","content":"[Request interrupted by user]"}]}}'
+is "멈췄다는 글이 도구 결과에 들어 있을 때" "$(gate "$(wrap "참고해")")" unlocked
+turn "$WORKING" "$WORKING"
+is "두 세션 메시지 사이에 낀 사람의 글" "$(gate "$(wrap "a")"$'\n잠깐 멈춰\n'"$(wrap "b")")" locked
 turn "$WORKING"; rm -f "$TRANSCRIPT"
 is "기록을 읽을 수 없으면" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING"; PUB=""
 is "키를 적지 않으면 전과 같이 잠근다" "$(gate "$(wrap "참고해")")" locked
+
+PUB="$(cat "$R/key.pub")"; TRANSCRIPT=""
+mkdir "$R/nofcntl"; echo 'raise ImportError("no fcntl")' >"$R/nofcntl/fcntl.py"
+nofcntl() { run "$1" env PYTHONPATH="$R/nofcntl" bash "$PLUGIN/hooks/restate-gate.sh" prompt; }
+is "fcntl 이 없는 곳에서도 사람의 글은 막지 않는다" "$(nofcntl "이것도 해 줘" | jq -r '.decision // "none"')" none
+nofcntl "$(ticket start)" >/dev/null
+is "fcntl 이 없으면 기록은 받지 않는다" "$(jq -r .state "$R/data/restate-gate/s1.json")" locked
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
