@@ -180,3 +180,40 @@ test('a delete that answers isError while the job is listed keeps the id', { opt
   expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(1)
   expect(await log($)).toContain('"event":"drop-refused"')
 })
+
+test('an empty error from CronDelete is a failure, and a job named only in the list result is still there', { options: { arm_keepalive: true } }, async ($: any, on: any) => {
+  const clock = world(on)
+  const calls: any[] = []
+  on('tool.call', (_: any, e: any) => {
+    calls.push(e)
+    if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
+    if (e.tool === 'CronList') return { result: [{ id: '1a2b3c4d' }], text: '' }
+    return { result: '', text: '', isError: true }
+  })
+  on('command.run', { command: 'clear' }, () => ({ text: '' }))
+  await start($)
+  await $.command.run({ command: 'clear', args: '' })
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(5_000)
+  await $.command.run({ command: 'clear', args: '' })
+  expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(1)
+  expect(await log($)).toContain('"event":"drop-refused"')
+})
+
+test('a delete that throws an empty error is a failure too', { options: { arm_keepalive: true } }, async ($: any, on: any) => {
+  const clock = world(on)
+  const calls: any[] = []
+  on('tool.call', (_: any, e: any) => {
+    calls.push(e)
+    if (e.tool === 'CronCreate') return { result: 'Scheduled job 1a2b3c4d (one-shot)', text: 'Scheduled job 1a2b3c4d (one-shot)' }
+    if (e.tool === 'CronList') return { result: '1a2b3c4d', text: '1a2b3c4d' }
+    throw new Error()
+  })
+  on('command.run', { command: 'clear' }, () => ({ text: '' }))
+  await start($)
+  await $.command.run({ command: 'clear', args: '' })
+  await $.classic.SessionStart({ source: 'clear' })
+  await clock.advance(5_000)
+  await $.command.run({ command: 'clear', args: '' })
+  expect(calls.filter(c => c.tool === 'CronCreate')).toHaveLength(1)
+})

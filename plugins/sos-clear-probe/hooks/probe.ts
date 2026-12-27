@@ -31,10 +31,11 @@ export const cronAhead = (ms: number): string => {
   return `${d.getMinutes()} ${d.getHours()} ${d.getDate()} ${d.getMonth() + 1} *`
 }
 
+// Everything an answer says, its text and its result both: a tool may put the job list in either.
 const text = (r: unknown): string => {
-  const o = r as { text?: unknown; result?: unknown; isError?: unknown }
-  if (typeof o?.text === 'string') return o.text
-  return JSON.stringify(o?.result ?? o ?? '')
+  const o = r as { text?: unknown; result?: unknown }
+  const parts = [typeof o?.text === 'string' ? o.text : '', JSON.stringify(o?.result ?? '')]
+  return parts.join('\n')
 }
 
 // The job id CronCreate answers (8 hex digits in today's engine), or null when the answer has none.
@@ -69,14 +70,17 @@ export const drop = async ($: EngineInterface): Promise<void> => {
   if (!id) return
   // the id is kept until the delete lands, so a refused delete neither forgets the job nor schedules a second one;
   // a job that is gone already (it fired, or the session lost it) is forgotten, or no later /clear could arm again
+  let failed = false
   let error = ''
   try {
     const r = await $.tool.call({ tool: 'CronDelete', id })
-    if ((r as { isError?: unknown })?.isError === true) error = text(r)
+    failed = (r as { isError?: unknown })?.isError === true
+    error = failed ? text(r) : ''
   } catch (err) {
+    failed = true
     error = String((err as Error)?.message ?? err)
   }
-  if (!error) await note($, 'drop', { id })
+  if (!failed) await note($, 'drop', { id })
   else if (await listed($, id)) return note($, 'drop-refused', { id, error: error.slice(0, 200) })
   else await note($, 'drop-gone', { id, error: error.slice(0, 200) })
   await $.store.delete(CRON)
