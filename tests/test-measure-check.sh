@@ -198,6 +198,17 @@ $v"
     mc result "$f"; is "[$v]: exit 1" 1 "$RC"
   done
 }
+r_mc_9_verdict_with_note() {  # second review: a chosen verdict may carry a note
+  local f; f="$(doc m9)"
+  section "$f" 결과 "- \`bash tests/x.sh\` → FAIL=3
+판정: 기각 (채택 기준 미달)"
+  mc result "$f"; is "기각 with a note: exit 0" 0 "$RC"
+}
+r_mc_10_ac_with_letter() {  # [제안]: AC-01a is not AC-01
+  local f; f="$(doc m10 design)"
+  section "$f" '측정 방법' '- AC-01a 를 `bash tests/x.sh` 로 잰다'
+  mc design "$f"; is "AC-01a: exit 1" 1 "$RC"
+}
 r_mc_7_multiline_comment() {  # a heading or text inside a multi-line comment is no section
   local f; f="$(doc m7 design)"
   edit "$f" "__import__('re').sub(r'## 판정 기준\n', '<!--\n## 판정 기준\n', s).replace('## 측정 방법', '-->\n\n## 측정 방법')"

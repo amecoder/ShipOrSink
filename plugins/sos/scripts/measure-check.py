@@ -24,13 +24,14 @@ PLACEHOLDER = re.compile(r"^\s*(?:[-*]\s*)?(?:<[^<>\n]*>\s*)+$")
 INLINE_CODE = re.compile(r"`[^`\n]+`")
 DIGIT = re.compile(r"\d")
 # A Korean particle may follow the number (AC-01을); AC-010 is another number.
-AC_ID = re.compile(r"(?<![A-Za-z0-9])AC-\d\d(?!\d)")
+AC_ID = re.compile(r"(?<![A-Za-z0-9])AC-\d\d(?![0-9A-Za-z])")
 # Digits that are names, not measured values: AC numbers, commit hashes (hex with a letter and a digit).
 NOT_VALUE = re.compile(
     r"(?<![A-Za-z0-9])AC-\d+|(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9A-Za-z])"
 )
 VERDICT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**판정\**\s*:\s*(.*)$", re.M)
 VERDICT_WORD = re.compile(r"채택|기각")
+UNDECIDED = re.compile(r"(?:채택|기각)\s*(?:/|\||,|또는|혹은|or)\s*(?:채택|기각)")
 
 
 def sections(text: str) -> dict[str, str]:
@@ -72,10 +73,11 @@ def verdict_problem(lines: list[str]) -> str | None:
     chosen = set()
     for value in found:
         value = value.strip().strip("*").strip()
-        words = set(VERDICT_WORD.findall(value))
-        if len(words) != 1 or not VERDICT_WORD.match(value):
+        first = VERDICT_WORD.match(value)
+        # 「채택/기각」, 「채택 또는 기각」 leave the choice open; a note after the word is fine
+        if first is None or UNDECIDED.match(value):
             return "판정을 아직 고르지 않음 — 판정 줄에는 채택 또는 기각 하나만 쓴다"
-        chosen |= words
+        chosen.add(first.group(0))
     if len(chosen) > 1:
         return "판정이 둘 — 채택과 기각 가운데 하나만 적는다"
     return None

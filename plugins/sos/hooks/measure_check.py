@@ -72,9 +72,11 @@ def result_part(text: str) -> str:
     lines = text.splitlines()
     start = next((i for i, x in enumerate(lines) if RESULT_HEAD in x), None)
     if start is not None:
-        part = [lines[start].split(RESULT_HEAD, 1)[1]]
+        # what follows the heading on its line, without the heading's own marks (`**`, `:`)
+        part = [lines[start].split(RESULT_HEAD, 1)[1].strip(" *:#")]
         for line in lines[start + 1 :]:
-            if NEXT_PART.match(line):
+            # a bold line right under the heading is its first line (「**채택 — 전 3 → 후 0**」), not the next part
+            if NEXT_PART.match(line) and any(p.strip() for p in part):
                 break
             part.append(line)
         return "\n".join(part)

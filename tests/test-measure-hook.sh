@@ -187,6 +187,17 @@ r_mc_3_short_replies() {  # a short approval ask or report is checked; another s
   hook "README 두 번째 절이야."
   silent
 }
+r_mc_9_bold_verdict_line() {  # second review: the verdict line written in bold
+  hook "설치 절을 고쳤어.
+
+**반영 후 결과**
+**채택 — FAIL 전 3 → 후 0**
+설치 시험을 다시 돌렸어.
+
+**개선안**
+다음에는 캐시도 지운다."
+  silent
+}
 r_mc_4_verdict_only_in_result() {  # 채택 in 「수정 사항」 does not count for 「반영 후 결과」
   hook "설치 절을 고쳤어.
 
