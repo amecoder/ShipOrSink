@@ -203,8 +203,8 @@ volatile_out() {  # times, UUIDs and numeric ids that change on every call; rows
 tc_005_1() {
   fx_init; touch_api
   fx_json "{\"list\": [\"AC-01 x\"], \"scenarios\": {\"AC-01 x\": {\"out\": $(volatile_out)}}}"; fx_commit
-  fx_run run main; local one; one="$(rq "json.dumps([a['effects']['head'] for a in r['acs']], sort_keys=True)")"
-  fx_run run main; local two; two="$(rq "json.dumps([a['effects']['head'] for a in r['acs']], sort_keys=True)")"
+  fx_run run main; local one; one="$(rq "json.dumps([a['effects']['head'] for a in r['acs']], sort_keys=True, ensure_ascii=False)")"
+  fx_run run main; local two; two="$(rq "json.dumps([a['effects']['head'] for a in r['acs']], sort_keys=True, ensure_ascii=False)")"
   chk "first run recorded" test -n "$one"
   is "two runs of one commit are the same bytes" "$one" "$two"
   chk "time placeholder" grep -qF '<시각>' <<<"$one"

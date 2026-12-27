@@ -14,8 +14,8 @@ stage: build  # T1
 done:
   script: docs/features/2026-12-27_backend-evidence/done.sh
   frozen: docs/features/2026-12-27_backend-evidence/done.sh.frozen
-  tests_frozen_at: null
-lock: none
+  tests_frozen_at: c405f8f  # T1 RED
+lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/
 ```
 
 ## 작업
@@ -31,3 +31,7 @@ lock: none
 ## 기준선 (2026-12-27, 구현 전)
 
 `DONE 1/15`. AC-16(화면 증거 기존 시험)만 PASS, 나머지 14개는 시험 파일이 없어 FAIL, ERROR 없음. AC-15 는 MANUAL.
+
+## 잠금을 푼 기록
+
+- 2026-12-27 T1: `tc_005_1` 이 결과를 `json.dumps(…, sort_keys=True)` 로 꺼내 한글이 `\uc2dc…` 로 바뀌어 `<시각>` 을 찾지 못했다. 시험 버그라 `ensure_ascii=False` 만 더하고 다시 잠갔다. 기대 값과 케이스 수는 그대로다
