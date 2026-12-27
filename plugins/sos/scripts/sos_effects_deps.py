@@ -12,11 +12,18 @@ from __future__ import annotations
 #               the copy root or src/
 #   TS / JS     `import … from`, `export … from`, `import '…'`, `import(…)`,
 #               `require(…)` with a ./ or ../ specifier, tried as written, with
-#               each extension and as a folder index
-#   Kotlin/Java the file's `package` is the node; `import x.y.Z` (or x.y.*,
-#               import static …) is an edge to the longest prefix that some
-#               file of the copy declares as its package
-# Test files (the skip predicate, sos_effects.is_test) are no nodes; neither are self edges.
+#               each extension and as a folder index (`./` too); comments and
+#               the insides of string literals are scrubbed first, so text that
+#               only looks like an import is none
+#   Kotlin/Java the file's `package` is the node (comments scrubbed);
+#               `import x.y.Z` (or import static x.y.Z.m) is an edge to package
+#               x.y only when the copy declares x.y and Z in it (a type, a
+#               function or a property, or a file named Z); `import x.y.*` also
+#               when x.y itself is declared. A longer external package that
+#               starts like an in-repo one (com.vendor.lib) is no edge
+# Test files (the skip predicate, sos_effects.is_test) are no nodes; neither are
+# self edges. A file that cannot be parsed (too deep for ast, say) gives no edges
+# and is listed under "unread"; it never stops the run.
 # compare(base, head) returns the result's "deps" object: the new edges
 # (head minus base), the number of removed edges, and a Mermaid flowchart that
 # draws the new edges with the old edges touching their ends, the new ones
@@ -43,15 +50,62 @@ MAX_DRAWN = 60  # past this many arrows only the new ones are drawn
 NO_NEW = "새로 생긴 의존 없음"
 HIGHLIGHT = "stroke:#d33,stroke-width:3px"
 
+# on scrubbed text, where every string literal reads '#<its number>'
 JS_SPEC = re.compile(
-    r"""(?:\bfrom|\bimport)\s*['"]([^'"\n]+)['"]"""
-    r"""|\b(?:import|require)\s*\(\s*['"]([^'"\n]+)['"]\s*\)"""
+    r"(?<![\w$.])(?:from|import)\s*'#(\d+)'"
+    r"|(?<![\w$.])(?:import|require)\s*\(\s*'#(\d+)'\s*\)"
 )
-JVM_PACKAGE = re.compile(r"^\s*package\s+([\w.]+)", re.MULTILINE)
-JVM_IMPORT = re.compile(
-    r"^\s*import\s+(?:static\s+)?([\w.]+?)(\.\*)?\s*(?:\bas\s+\w+)?\s*;?\s*$",
-    re.MULTILINE,
+JVM_PACKAGE = re.compile(r"package\s+([\w.]+)")
+JVM_IMPORT = re.compile(r"import\s+(?:static\s+)?([\w.]+?)(\.\*)?(?:\s+as\s+\w+)?")
+JVM_MEMBER = re.compile(
+    r"\b(?:class|interface|object|enum|record|typealias|fun|val|var)\s+"
+    r"(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)"
 )
+SCRUB_MARK = re.compile(r'//|/\*|"""|["\'`]')
+UNPARSABLE = (SyntaxError, ValueError, RecursionError, MemoryError)
+
+
+def scrub(text: str, template: bool = False) -> tuple[str, list[str]]:
+    """text without comments, each string literal as '#<n>'; and the literals.
+
+    template: backquotes open a string too (JS/TS template literals)."""
+    out: list[str] = []
+    lits: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        m = SCRUB_MARK.search(text, i)
+        if not m:
+            out.append(text[i:])
+            break
+        out.append(text[i : m.start()])
+        k, i = m.group(), m.end()
+        if k == "//":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif k == "/*":
+            j = text.find("*/", i)
+            out.append(" ")
+            i = n if j < 0 else j + 2
+        elif k == "`" and not template:
+            out.append(k)
+        else:
+            j = _string_end(text, i, k)
+            lits.append(text[i:j])
+            out.append(f"'#{len(lits) - 1}'")
+            i = min(n, j + len(k))
+    return "".join(out), lits
+
+
+def _string_end(text: str, i: int, quote: str) -> int:
+    """Index of the quote closing a literal whose body starts at i."""
+    n = len(text)
+    if quote == '"""':
+        j = text.find(quote, i)
+        return n if j < 0 else j
+    j = i
+    while j < n and text[j] != quote and (quote == "`" or text[j] != "\n"):
+        j += 2 if text[j] == "\\" else 1
+    return min(j, n)
 
 
 def sources(copy: Path, skip: Skip) -> Iterator[tuple[str, str]]:
@@ -119,10 +173,7 @@ def _py_targets(path: str, node: ast.AST, files: frozenset[str]) -> Iterator[str
 
 
 def py_edges(path: str, text: str, files: frozenset[str]) -> set[Edge]:
-    try:
-        tree = ast.parse(text, filename=path)
-    except (SyntaxError, ValueError):
-        return set()
+    tree = ast.parse(text, filename=path)  # UNPARSABLE is caught per file by edges()
     return {
         (path, t)
         for node in ast.walk(tree)
@@ -139,7 +190,8 @@ def _js_resolve(path: str, spec: str, files: frozenset[str]) -> str | None:
     if stem.startswith("..") or stem.startswith("/"):
         return None
     cands = [stem, *(stem + e for e in JS_EXT)]
-    cands += [posixpath.join(stem, "index" + e) for e in JS_EXT]
+    # "./" normalizes to ".": its index lives at the folder's top
+    cands += [posixpath.normpath(posixpath.join(stem, "index" + e)) for e in JS_EXT]
     for c in cands:
         if c in files and posixpath.splitext(c)[1] in JS_EXT:
             return c
@@ -148,9 +200,10 @@ def _js_resolve(path: str, spec: str, files: frozenset[str]) -> str | None:
 
 def js_edges(path: str, text: str, files: frozenset[str]) -> set[Edge]:
     out = set()
-    for m in JS_SPEC.finditer(text):
-        spec = m.group(1) or m.group(2)
-        if not spec.startswith(("./", "../")):
+    code, lits = scrub(text, template=True)
+    for m in JS_SPEC.finditer(code):
+        spec = lits[int(m.group(1) or m.group(2))]
+        if spec not in (".", "..") and not spec.startswith(("./", "../")):
             continue
         t = _js_resolve(path, spec, files)
         if t and t != path:
@@ -161,43 +214,75 @@ def js_edges(path: str, text: str, files: frozenset[str]) -> set[Edge]:
 # --- Kotlin / Java ------------------------------------------------------------------
 
 
+def _statements(text: str) -> list[str]:
+    code, _ = scrub(text)
+    return [st.strip() for st in re.split(r"[;\n]", code) if st.strip()]
+
+
 def jvm_edges(texts: dict[str, str]) -> set[Edge]:
     packages: dict[str, str] = {}
+    imports: dict[str, list[tuple[list[str], bool]]] = {}
+    members: dict[str, set[str]] = {}
     for path, text in texts.items():
-        m = JVM_PACKAGE.search(text)
-        if m:
-            packages[path] = m.group(1)
-    declared = set(packages.values())
+        sts = _statements(text)
+        pkg = next((m.group(1) for st in sts if (m := JVM_PACKAGE.fullmatch(st))), None)
+        if pkg is None:
+            continue
+        packages[path] = pkg
+        found = members.setdefault(pkg, set())
+        found.add(posixpath.splitext(posixpath.basename(path))[0])
+        found |= {m.group(1) for st in sts for m in JVM_MEMBER.finditer(st)}
+        imports[path] = [
+            (m.group(1).split("."), bool(m.group(2)))
+            for st in sts
+            if (m := JVM_IMPORT.fullmatch(st))
+        ]
     out = set()
     for path, own in packages.items():
-        for m in JVM_IMPORT.finditer(texts[path]):
-            names = m.group(1).split(".")
-            # x.y.* names the package itself; x.y.Z names a member of x.y
-            longest = len(names) if m.group(2) else len(names) - 1
-            for n in range(longest, 0, -1):
-                pkg = ".".join(names[:n])
-                if pkg in declared:
-                    if pkg != own:
-                        out.add((own, pkg))
-                    break
+        for names, star in imports[path]:
+            target = _jvm_target(names, star, members)
+            if target and target != own:
+                out.add((own, target))
     return out
 
 
-def edges(copy: Path, skip: Skip) -> set[Edge]:
-    """Every in-copy module edge of the tree at copy."""
+def _jvm_target(
+    names: list[str], star: bool, members: dict[str, set[str]]
+) -> str | None:
+    """The in-copy package an import names, or None for an outside one."""
+    if star and ".".join(names) in members:
+        return ".".join(names)
+    # x.y.Z (or x.y.Z.m, x.y.Z.*): package x.y must hold Z
+    for n in range(len(names) - 1, 0, -1):
+        pkg = ".".join(names[:n])
+        if names[n] in members.get(pkg, ()):
+            return pkg
+    return None
+
+
+def edges(copy: Path, skip: Skip) -> tuple[set[Edge], list[str]]:
+    """Every in-copy module edge of the tree at copy, and the files not read."""
     texts = dict(sources(copy, skip))
     files = frozenset(texts)
     out: set[Edge] = set()
+    unread: list[str] = []
     jvm: dict[str, str] = {}
     for path, text in texts.items():
         ext = posixpath.splitext(path)[1].lower()
-        if ext in PY_EXT:
-            out |= py_edges(path, text, files)
-        elif ext in JS_EXT:
-            out |= js_edges(path, text, files)
-        elif ext in JVM_EXT:
-            jvm[path] = text
-    return out | jvm_edges(jvm)
+        try:
+            if ext in PY_EXT:
+                out |= py_edges(path, text, files)
+            elif ext in JS_EXT:
+                out |= js_edges(path, text, files)
+            elif ext in JVM_EXT:
+                jvm[path] = text
+        except UNPARSABLE:
+            unread.append(path)
+    try:
+        out |= jvm_edges(jvm)
+    except (RecursionError, MemoryError):
+        unread += sorted(jvm)
+    return out, unread
 
 
 # --- picture ------------------------------------------------------------------------
@@ -227,14 +312,15 @@ def flowchart(new: list[Edge], old: set[Edge]) -> str:
 
 def compare(base: Path, head: Path, skip: Skip) -> dict[str, Any]:
     """The "deps" object of the effects result for two exported commits."""
-    before = edges(base, skip) if base.is_dir() else set()
-    after = edges(head, skip)
+    before = edges(base, skip)[0] if base.is_dir() else set()
+    after, unread = edges(head, skip)
     new = sorted(after - before)
-    removed = len(before - after)
-    if not new:
-        return {"new": [], "removed": removed, "mermaid": None, "note": NO_NEW}
-    return {
+    out: dict[str, Any] = {
         "new": [list(e) for e in new],
-        "removed": removed,
-        "mermaid": flowchart(new, after & before),
+        "removed": len(before - after),
     }
+    if unread:
+        out["unread"] = unread  # HEAD files whose imports could not be read
+    if not new:
+        return {**out, "mermaid": None, "note": NO_NEW}
+    return {**out, "mermaid": flowchart(new, after & before)}
