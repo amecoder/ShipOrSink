@@ -25,7 +25,10 @@ from __future__ import annotations
 #               an in-repo one (com.vendor.lib) is no edge
 # Test files (the skip predicate, sos_effects.is_test) are no nodes; neither are
 # self edges. A file that cannot be parsed (too deep for ast, say) gives no edges
-# and is listed under "unread"; it never stops the run.
+# and is listed under "unread"; it never stops the run. A leading byte order
+# mark is dropped. This is a static approximation with known misses (no build
+# tool resolution: tsconfig paths, sys.path, Gradle source sets): DECISIONS.md D9
+# of docs/features/2026-12-27_backend-evidence.
 # compare(base, head) returns the result's "deps" object: the new edges
 # (head minus base), the number of removed edges, and a Mermaid flowchart that
 # draws the new edges with the old edges touching their ends, the new ones
@@ -42,7 +45,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # scripts/ is put on sys.path just above, which neither Ruff nor Pyright follow
-from sos_effects_deps_js import specifiers  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_effects_deps_js import NO_JSX, specifiers  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 
 Edge = tuple[str, str]
 Skip = Callable[[str], bool]  # test files: sos_effects.is_test
@@ -121,7 +124,8 @@ def sources(copy: Path, skip: Skip) -> Iterator[tuple[str, str]]:
             try:
                 if p.stat().st_size > MAX_FILE:
                     continue
-                yield rel, p.read_text(encoding="utf-8", errors="replace")
+                # utf-8-sig: a leading byte order mark is no part of the code
+                yield rel, p.read_text(encoding="utf-8-sig", errors="replace")
             except OSError:
                 continue
 
@@ -200,7 +204,8 @@ def _js_resolve(path: str, spec: str, files: frozenset[str]) -> str | None:
 
 def js_edges(path: str, text: str, files: frozenset[str]) -> set[Edge]:
     out = set()
-    for spec in specifiers(text):
+    jsx = not path.endswith(NO_JSX)
+    for spec in specifiers(text, jsx):
         if spec not in (".", "..") and not spec.startswith(("./", "../")):
             continue
         t = _js_resolve(path, spec, files)
@@ -232,15 +237,21 @@ def _top_level(code: str) -> str:
 
 
 def _callable_name(code: str, i: int) -> str | None:
-    """Name of the fun/val/var whose rest starts at i: the last word before
-    its ( : = at angle depth 0, past type parameters and an extension receiver."""
-    depth, j = 0, i
+    """Name of the fun/val/var whose rest starts at i.
+
+    The text up to its ( : = ; { or line end, with <…> type parameters and
+    arguments left out, is `[Receiver.]name [get|set|by …]`: the name is the
+    first word after the last dot (`fun <T> List<T>.first()`, `val answer get()`)."""
+    depth, j, flat = 0, i, []
     while j < len(code) and not (depth == 0 and code[j] in CALLABLE_STOP):
-        depth += {"<": 1, ">": -1}.get(code[j], 0)
+        c = code[j]
+        if c in "<>":
+            depth = max(0, depth + (1 if c == "<" else -1))
+        elif depth == 0:
+            flat.append(c)
         j += 1
-    head = re.split(r"\s+by\s+", code[i:j])[0]
-    words = re.findall(r"\w+", head)
-    return words[-1] if words else None
+    words = re.findall(r"\w+", "".join(flat).rsplit(".", 1)[-1])
+    return words[0] if words else None
 
 
 def jvm_members(path: str, code: str) -> set[str]:
