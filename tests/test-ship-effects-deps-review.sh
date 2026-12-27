@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Backend evidence: regression tests of the review findings on the T2 branch
 # (sos_effects_deps.py). r1_<n> is the test of [필수] n of the first review,
-# r2_<n> of the second one (both 2026-12-27).
+# r2_<n> of the second one, r3_<n> of the third one (all 2026-12-27).
 # Usage: test-ship-effects-deps-review.sh [prefix]   e.g. r1_3 runs only that case.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -135,10 +135,41 @@ r2_5_kotlin_extension_fun() {  # generic extension function
   kt_case Ext.kt 'fun <T> List<T>.firstOrNullCustom(): T? = firstOrNull()' b.firstOrNullCustom
 }
 
+# --- third review -----------------------------------------------------------------
+
+r3_1_js_bom() {  # a byte order mark before the first import
+  js_case $'\xef\xbb\xbf'"import './util';
+export const app = 1;"
+}
+r3_2_js_postfix_increment() {  # / after a postfix ++ is a division
+  js_case "let i = 1;
+const x = i++ / require('./util');
+export const app = x;"
+}
+tsx_files() {
+  ts_files
+  printf 'export const View = () => null;\n' > "$R/server/view.tsx"
+}
+r3_3_tsx_element() {  # JSX text (an apostrophe too) and closing tags are no code
+  base_tree tsx_files
+  cat > "$R/server/view.tsx" <<'EOF'
+const name = 'x';
+const a = <p className="it's">it's {name}<br/></p>;
+const b = <div></div>; const util = require('./util');
+export const View = () => [a, b, util];
+EOF
+  touch_api  # view.tsx is a screen file: a backend file must change for a run
+  fx_commit; fx_run run main
+  new_is '[["server/view.tsx", "server/util.ts"]]'
+}
+r3_4_kotlin_property_getter() {  # a property with a getter: the name is before get()
+  kt_case Props.kt 'val answer get() = 42' b.answer
+}
+
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^r[12]_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^r[123]_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
