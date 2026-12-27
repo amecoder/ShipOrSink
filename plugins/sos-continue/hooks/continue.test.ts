@@ -26,6 +26,8 @@ const world = (on: any, surface = 'desktop') => {
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SID }))
+  // the sos option auto_continue on, as /plugin configure stores it (review 2026-12-27: the mod reads it itself)
+  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: true } } } } }))
   on('agent.list', () => ({ value: w.agents }))
   on('tool.list', () => ({ value: w.tools.map(name => ({ name, description: '', mcp: false })) }))
   on('ui.toast', (_: any, e: any) => { w.toasts.push(String(e?.text ?? e)); return { value: undefined } })

@@ -87,8 +87,11 @@ def picks_offered(
 # The restated scope ("내가 이해한 범위는 …") a single-option pick needs in the reply's marker zone.
 SCOPE_MARKERS = ("이해한", "이해했어")
 EN_SCOPE = re.compile(r"\bi underst(?:and|ood)\b", re.I)
-# Option words that put the work off whatever the verb: "보류", "나중에 하기", "미루기".
-PUT_OFF_NAMES = ("보류", "나중", "미루")
+# Parts of an option name that refuse, stop or put the work off whatever the verb: "보류", "나중에 하기",
+# "배포하지 않기", "중단", "멈추기", "취소", "그만하기" (review 2026-12-27: these unlocked writes when picked).
+PUT_OFF_NAMES = ("보류", "나중", "미루", "않", "중단", "멈추", "멈춤", "취소", "그만")
+# Whole words that refuse: "안 함", "안함", "안".
+REFUSE_WORDS = frozenset({"안", "안함", "안해", "안하기"})
 # Around a typed answer or an option name: spaces, closing punctuation, quotes and markdown emphasis.
 EDGES = " \t.!~\"'“”‘’*_`「」『』"
 MIN_PREFIX = 2
@@ -127,6 +130,7 @@ def puts_off(name: str) -> bool:
         stem.endswith(PUT_OFF)
         or any(w in name for w in PUT_OFF_NAMES)
         or bool(PUT_OFF_WORDS.intersection(words))
+        or bool(REFUSE_WORDS.intersection(words))
     )
 
 

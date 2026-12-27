@@ -11,7 +11,6 @@ Every function fails safe: a read error gives "nothing" (no list, no record) and
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -30,6 +29,7 @@ END = "<!-- open-tasks:end -->"
 TITLE = (
     "## 직전 세션 열린 작업 — 세션이 끝날 때 자동 저장 (세션별 · 새로 저장한 목록이 위)"
 )
+BLOCK_TITLE = re.compile(r"^#{2,4} 직전 세션 열린 작업")
 SECTION = re.compile(
     r"^<!-- open-tasks:session id=(\S+) saved=(\S+?)(?: device=([A-Za-z0-9_-]{1,32}))? -->$"
 )
@@ -70,8 +70,14 @@ class Section:
     marker: str = ""
 
     @property
-    def key(self) -> tuple[str, str]:
-        return (self.sid, self.saved_raw)
+    def key(self) -> tuple[str, str, str]:
+        """What the shown record names: session id, saved value and device mark ('' for none)."""
+        return (self.sid, self.saved_raw, self.device or "")
+
+    @property
+    def loose(self) -> bool:
+        """Content between the markers that no session marker owns: kept on every save, never recorded."""
+        return not self.sid
 
     def lines(self) -> tuple[str, ...]:
         return ((self.marker,) if self.marker else ()) + self.body
@@ -166,15 +172,26 @@ def _legacy(lines: list[str]) -> tuple[Section, ...]:
     )
 
 
+def _loose(lines: list[str]) -> tuple[Section, ...]:
+    """Lines no session owns (a bare list, unknown text), less the block's own title: one section kept as it is."""
+    body = "\n".join(line for line in lines if not BLOCK_TITLE.match(line)).strip("\n")
+    return (Section("", "", None, tuple(body.splitlines())),) if body.strip() else ()
+
+
 def sections_in(inner: str) -> tuple[Section, ...]:
-    """Split the text between the markers into per-session sections; the block's own heading is dropped."""
+    """Split the text between the markers into per-session sections; the block's own title is dropped.
+
+    Text before the first session marker, or a block with no marker that is not the old single-list form, is kept
+    as one loose section, so a save never wipes what it cannot attribute to a session.
+    """
     lines = inner.strip("\n").splitlines()
-    if not any(SECTION.match(line) for line in lines):
-        return _legacy(lines)
-    out: list[Section] = []
+    first = next((i for i, line in enumerate(lines) if SECTION.match(line)), None)
+    if first is None:
+        return _legacy(lines) if lines and LEGACY.search(lines[0]) else _loose(lines)
+    out: list[Section] = list(_loose(lines[:first]))
     head: re.Match[str] | None = None
     body: list[str] = []
-    for line in [*lines, None]:
+    for line in [*lines[first:], None]:
         mark = SECTION.match(line) if line is not None else None
         if line is None or mark:
             if head:
@@ -223,12 +240,14 @@ def clipped(
     return out, tuple(whole), False
 
 
-def list_message(handoff: Path, dev: str) -> tuple[str, tuple[Section, ...]] | None:
-    """The framed list a new conversation gets and the sections it holds whole, or None when nothing to hand on."""
-    shown = visible(read_sections(handoff), dev)
-    if not any(s.has_items() for s in shown):
+def list_message(
+    handoff: Path, sections: tuple[Section, ...]
+) -> tuple[str, tuple[Section, ...]] | None:
+    """The framed list a new conversation gets from these sections and the session sections it holds whole (loose
+    content is shown but never recorded), or None when no section has a numbered item."""
+    if not any(s.has_items() for s in sections):
         return None
-    lines, whole, cut = clipped(shown)
+    lines, whole, cut = clipped(sections)
     text = [
         "",
         "--- 저장된 열린 작업 (HANDOFF.md open-tasks 표식 사이, 이 기기 목록) ---",
@@ -240,7 +259,12 @@ def list_message(handoff: Path, dev: str) -> tuple[str, tuple[Section, ...]] | N
             "세션 표시 줄 <!-- open-tasks:session … --> 은 목록의 끝이 아니다.)"
         )
     text.append("--- 목록 끝 ---")
-    return "\n".join(text), whole
+    return "\n".join(text), tuple(s for s in whole if not s.loose)
+
+
+def own_sections(handoff: Path) -> tuple[Section, ...]:
+    """The sections this device may be handed from the file."""
+    return visible(read_sections(handoff), device())
 
 
 def _shown_file() -> Path | None:
@@ -257,27 +281,36 @@ def _rows() -> list[list[str]] | None:
         return [
             row.split("\t")
             for row in path.read_text(encoding="utf-8").splitlines()
-            if row.count("\t") == 3
+            if row.count("\t") == 4
         ]
     except (OSError, ValueError):
         return None
 
 
-def shown_to(sid: str, handoff: Path) -> set[tuple[str, str]] | None:
-    """(section id, saved) pairs this session was handed from this file; None when the record cannot be read."""
+def shown_to(sid: str, handoff: Path) -> set[tuple[str, str, str]] | None:
+    """(section id, saved, device) of the sections this session was handed from this file; None when the record cannot be read."""
     rows = _rows()
     where = str(handoff.resolve())
     return (
         None
         if rows is None
-        else {(r[2], r[3]) for r in rows if r[0] == sid and r[1] == where}
+        else {(r[2], r[3], r[4]) for r in rows if r[0] == sid and r[1] == where}
     )
 
 
-def shown_anywhere(handoff: Path) -> set[tuple[str, str]] | None:
+def shown_anywhere(handoff: Path) -> set[tuple[str, str, str]] | None:
     rows = _rows()
     where = str(handoff.resolve())
-    return None if rows is None else {(r[2], r[3]) for r in rows if r[1] == where}
+    return None if rows is None else {(r[2], r[3], r[4]) for r in rows if r[1] == where}
+
+
+def flock(handle: Any) -> None:
+    """Hold an exclusive lock on an open file where the system has fcntl (not on native Windows: no lock)."""
+    try:
+        import fcntl
+    except ImportError:
+        return
+    fcntl.flock(handle, fcntl.LOCK_EX)
 
 
 def record_shown(sid: str, handoff: Path, sections: tuple[Section, ...]) -> None:
@@ -289,11 +322,11 @@ def record_shown(sid: str, handoff: Path, sections: tuple[Section, ...]) -> None
     with contextlib.suppress(OSError, ValueError):
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path.parent / ".shown.lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            flock(lock)
             old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
             new = [
                 *old,
-                *("\t".join((sid, where, s.sid, s.saved_raw)) for s in sections),
+                *("\t".join((sid, where, *s.key)) for s in sections if not s.loose),
             ][-SHOWN_KEEP:]
             tmp = path.with_suffix(f".{os.getpid()}.tmp")
             tmp.write_text("\n".join(new) + "\n", encoding="utf-8")

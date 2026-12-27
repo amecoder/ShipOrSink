@@ -43,7 +43,13 @@ MSG_AUTO = (
     "기다리지 않으며, 백그라운드 작업·예약이 돌지 않으면([clear-keepalive] 예약은 세지 않는다) Bash 로 `{cmd}` 를 "
     "실행해 자동 비우기를 요청한다. 결과에 「[sos-continue] mod 접수」 줄이 있으면 /clear 를 부탁하지 않고 답을 끝낸다. "
     "턴이 끝나면 mod 가 비우고 새 대화가 저장된 목록으로 이어 간다. 그 줄이 없거나 거절 줄이 있거나 조건을 못 채우면 "
-    "지금처럼 사용자에게 /clear 를 요청한다."
+    "{fallback}"
+)
+FALLBACK_ASK = "지금처럼 사용자에게 /clear 를 요청한다."
+# auto compact on as well: it shrinks the conversation when no clear comes, so nobody is asked for /clear
+FALLBACK_COMPACT = (
+    "자동 compact 도 켜져 있으니 /clear 를 부탁하지 않고, 답 끝 「열린 작업」 목록을 최신으로 유지해 compact 뒤에도 "
+    "남게 한다."
 )
 CONTINUE_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "sos_continue.py"
 ON = frozenset({"true", "1", "yes", "on"})
@@ -212,12 +218,17 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     marker = marker_path(str(payload.get("session_id") or ""))
     if not should_notify(event, above, marker):
         return None
-    if auto_compact_on(chain, global_config):
-        return MSG_COMPACT_ON.format(n=int(percent), m=threshold)
-    if auto_continue():
+    compact = auto_compact_on(chain, global_config)
+    if (
+        auto_continue()
+    ):  # offered with auto compact on too: the clear comes first when it can
         command = f"python3 {shlex.quote(str(CONTINUE_SCRIPT))} request"
-        return MSG_AUTO.format(n=int(percent), m=threshold, cmd=command)
-    return MSG_COMPACT_OFF.format(n=int(percent), m=threshold)
+        fallback = FALLBACK_COMPACT if compact else FALLBACK_ASK
+        return MSG_AUTO.format(
+            n=int(percent), m=threshold, cmd=command, fallback=fallback
+        )
+    text = MSG_COMPACT_ON if compact else MSG_COMPACT_OFF
+    return text.format(n=int(percent), m=threshold)
 
 
 def auto_continue() -> bool:

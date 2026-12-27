@@ -65,8 +65,9 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K17 (AC-17) | 기존 시험이 그대로 통과 | `bash tests/test-auto-continue.sh TC-017` | exit 0 | |
 | K18 (전체) | 완료 검사 전부 통과 | `bash docs/features/2026-12-27_auto-continue/done.sh` | exit 0 · 출력에 「DONE 17/17」 | |
 | K19 | 새 시험과 done.sh 가 shellcheck 를 통과 | `shellcheck tests/test-resume-save.sh tests/test-resume-start.sh tests/test-auto-continue.sh tests/test-continue-mod.sh docs/features/2026-12-27_auto-continue/done.sh` | exit 0 | |
-| K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
+| K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/restate_tables.py plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
 | K21 | mod 가 validate 를 통과 | `claude plugin validate plugins/sos-continue` | exit 0 | |
+| K23 | 리뷰 1차 회귀 케이스 | `bash tests/test-auto-continue-review.sh` | exit 0 | |
 | K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 아직 — 맥에서 확인할 것(아래 「확인하지 못한 것」) |
 
 ## 결과

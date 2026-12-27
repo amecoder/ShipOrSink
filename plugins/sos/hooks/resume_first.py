@@ -66,21 +66,27 @@ def holds(transcript: str, needle: str) -> bool:
         return any(needle in raw for raw in fh)
 
 
-def unseen_closed(handoff: Path) -> bool:
-    """A list of this device saved by a session that ended without /clear and handed to no session yet."""
+def unseen_closed(handoff: Path) -> tuple[lib.Section, ...]:
+    """This device's lists saved by a session that ended without /clear and handed to no session yet: the only
+    ones the no-transcript way attaches (an already shown or /clear-saved list is not attached again)."""
     seen = lib.shown_anywhere(handoff)
     if seen is None:
-        return False
-    closed = [
+        return ()
+    return tuple(
         s
-        for s in lib.visible(lib.read_sections(handoff), lib.device())
-        if s.body and "(닫힘" in s.body[0] and s.has_items()
-    ]
-    return any(s.key not in seen for s in closed)
+        for s in lib.own_sections(handoff)
+        if not s.loose
+        and s.body
+        and "(닫힘" in s.body[0]
+        and s.has_items()
+        and s.key not in seen
+    )
 
 
-def which(transcript: str, handoff: Path, sid: str) -> tuple[str, str] | None:
-    """(intro, decision) when this prompt gets the list, else None (logged when the session is a derived one)."""
+def which(
+    transcript: str, handoff: Path, sid: str
+) -> tuple[str, str, tuple[lib.Section, ...]] | None:
+    """(intro, decision, sections to attach) when this prompt gets a list, else None (logged on a derived session)."""
     if os.path.isfile(transcript):
         if not derived_by_clear(transcript) or holds(transcript, '"type":"assistant"'):
             return None  # an ordinary session, or a later prompt: no log line
@@ -90,15 +96,12 @@ def which(transcript: str, handoff: Path, sid: str) -> tuple[str, str] | None:
         if not handoff.is_file():
             lib.log("first-prompt", sid, "skip no-handoff")
             return None
-        return INTRO_CLEARED, "injected"
-    if (
-        os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "claude-desktop"
-        or not handoff.is_file()
-        or not unseen_closed(handoff)
-    ):
+        return INTRO_CLEARED, "injected", lib.own_sections(handoff)
+    unseen = unseen_closed(handoff) if handoff.is_file() else ()
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "claude-desktop" or not unseen:
         lib.log("first-prompt", sid, "skip no-transcript")
         return None
-    return INTRO_UNSEEN, "injected unseen-save"
+    return INTRO_UNSEEN, "injected unseen-save", unseen
 
 
 def main() -> None:
@@ -114,7 +117,7 @@ def main() -> None:
     picked = which(transcript, handoff, sid)
     if picked is None:
         return
-    framed = lib.list_message(handoff, lib.device())
+    framed = lib.list_message(handoff, picked[2])
     if framed is None:
         lib.log("first-prompt", sid, "skip empty-list")
         return

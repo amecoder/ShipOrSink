@@ -16,8 +16,13 @@ from typing import Any
 
 from resume_lib import parse_time
 
-HEADING = re.compile(r"^열린 작업(\s*\(이 세션\))?\s*$")
+# Matched on the line with markdown emphasis and a heading mark taken off ("**열린 작업** (이 세션)", "## 열린 작업"),
+# the same reading as the sos-continue mod's openTasks (plugins/sos-continue/hooks/continue.ts).
+HEADING = re.compile(r"^열린 작업(\s*\(이 세션\))?$")
 INLINE = re.compile(r"^열린 작업\s*:\s*\S")
+EMPHASIS = re.compile(r"[*_]")
+HEADING_MARK = re.compile(r"^#+\s*")
+TITLE = "열린 작업 (이 세션)"
 FENCE = re.compile(r"^\s*(```|~~~)")
 DONE_LINE = re.compile(r"^\s*(?:[-*]\s+)?끝냄\s*:\s*(\S.*?)\s*$")
 FLUSH_ITEM = re.compile(r"^\d+\.\s")
@@ -54,9 +59,15 @@ def done_in(text: str) -> tuple[str, ...]:
     )
 
 
+def plain(line: str) -> str:
+    return HEADING_MARK.sub("", EMPHASIS.sub("", line).strip())
+
+
 def _items_below(lines: tuple[str, ...]) -> tuple[str, ...]:
+    """The list under a heading: blank lines right below it are skipped, then it runs to a blank or plain line."""
+    start = next((i for i, nxt in enumerate(lines) if nxt.strip()), len(lines))
     items: list[str] = []
-    for nxt in lines:
+    for nxt in lines[start:]:
         flush = bool(FLUSH_ITEM.match(nxt))  # a list written without the usual indent
         if not nxt.strip() or not (flush or nxt[:1].isspace()):
             break
@@ -69,10 +80,10 @@ def block_in(text: str) -> tuple[str, ...] | None:
     found: tuple[str, ...] | None = None
     lines = unfenced(text)
     for i, line in enumerate(lines):
-        if INLINE.match(line):
-            found = (line.rstrip(),)
-        elif HEADING.match(line):
-            found = (line.rstrip(), *_items_below(lines[i + 1 :]))
+        if INLINE.match(plain(line)):
+            found = (plain(line),)
+        elif HEADING.match(plain(line)):
+            found = (TITLE, *_items_below(lines[i + 1 :]))
     return found
 
 

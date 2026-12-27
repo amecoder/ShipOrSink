@@ -15,7 +15,6 @@ registered. Fail-open: any error exits 0 with no output.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import os
 import re
@@ -32,30 +31,29 @@ from resume_transcript import Found, last_block  # noqa: E402
 OLD_SESSION = re.compile(
     r"^#### 세션 "
 )  # sections saved before the heading levels moved up one
-LEGACY_ID_LEN = 8
 DONE_SHOWN = 5
 DONE_TITLE = "끝난 일 (이 세션)"
 
 
-def is_own(section: lib.Section, sid: str) -> bool:
-    return section.sid == sid or (
-        len(section.sid) == LEGACY_ID_LEN and sid.startswith(section.sid)
-    )
+def is_own(section: lib.Section, sid: str, dev: str) -> bool:
+    """This session's own section: the same full id on this device (or unmarked). Never by an id prefix."""
+    return section.sid == sid and section.device in (None, dev)
 
 
 def kept(
     sections: tuple[lib.Section, ...],
     sid: str,
     dev: str,
-    shown: set[tuple[str, str]] | None,
+    shown: set[tuple[str, str, str]] | None,
 ) -> tuple[lib.Section, ...]:
-    """Sections that stay: not this session's own, and either another device's or not handed to this session."""
+    """Sections that stay: loose content, another device's, and anything not this session's own or handed to it
+    (by a shown record naming its id, saved value and device mark)."""
 
     def stays(s: lib.Section) -> bool:
-        if is_own(s, sid):
-            return False
-        if s.device not in (None, dev):
+        if s.loose or s.device not in (None, dev):
             return True
+        if is_own(s, sid, dev):
+            return False
         return shown is None or s.key not in shown
 
     return tuple(s for s in sections if stays(s))
@@ -88,7 +86,14 @@ def marker_of(section: lib.Section) -> str:
 
 def render(sections: tuple[lib.Section, ...]) -> str:
     parts = [lib.START, lib.TITLE, ""]
-    for section in sections:
+    # loose content goes first, above every session marker, so the next read finds it as loose again
+    for section in (
+        *(s for s in sections if s.loose),
+        *(s for s in sections if not s.loose),
+    ):
+        if section.loose:
+            parts += ["\n".join(section.body).strip("\n"), ""]
+            continue
         body = "\n".join(
             OLD_SESSION.sub("### 세션 ", line) for line in section.body
         ).strip("\n")
@@ -110,7 +115,11 @@ def merged(old: str, block: str) -> str:
 
 
 def updated(
-    old: str, found: Found, sid: str, reason: str, shown: set[tuple[str, str]] | None
+    old: str,
+    found: Found,
+    sid: str,
+    reason: str,
+    shown: set[tuple[str, str, str]] | None,
 ) -> str:
     dev = lib.device()
     inner = lib.inner_of(old) or ""
@@ -147,7 +156,7 @@ def locked(path: Path) -> Iterator[None]:
         yield
         return
     with handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        lib.flock(handle)
         yield
 
 

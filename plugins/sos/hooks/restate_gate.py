@@ -55,7 +55,7 @@ from restate_state import (  # noqa: E402
 )
 from restate_app import from_app  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
-from restate_continue import request_reads  # noqa: E402  # sys.path above
+from restate_continue import request_command  # noqa: E402  # sys.path above
 from restate_tables import (  # noqa: E402  # sys.path above
     FIND_ACTIONS,
     GH_READ,
@@ -621,8 +621,6 @@ def reads_only(argv: list[str], moved: bool = False, plugin_env: bool = False) -
                 and reads_only(inner, moved, plugin_env)
             )
         )
-    if request_reads(cmd, args, plugin_env):
-        return True  # the auto-continue request: prints a line, writes nothing (restate_continue)
     if cmd == "python3" and args[:1] and PROMOTE_SCRIPT.search(args[0]):
         return (
             not plugin_env
@@ -677,6 +675,8 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
         command = tool_input.get("command")
         if not isinstance(command, str) or not command.strip():
             return "명령을 읽을 수 없는 셸 호출"
+        if request_command(command):  # the auto-continue request, whole: writes nothing
+            return None
         if len(command) > MAX_COMMAND:
             return f"{MAX_COMMAND} 글자를 넘는 셸 명령"
         return blocked_part(command)

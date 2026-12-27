@@ -27,7 +27,7 @@ def message(data: dict[str, Any]) -> tuple[str, Path, tuple[lib.Section, ...]] |
     handoff = project / "HANDOFF.md" if project else None
     if handoff is None or not handoff.is_file():
         return None
-    framed = lib.list_message(handoff, lib.device())
+    framed = lib.list_message(handoff, lib.own_sections(handoff))
     if framed is None:
         return None
     text, whole = framed

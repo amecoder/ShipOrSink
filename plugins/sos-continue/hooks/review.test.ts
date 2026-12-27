@@ -17,7 +17,8 @@ const world = (on: any, auto: unknown = true) => {
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SID }))
-  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: auto } } } } }))
+  const options = auto === 'missing' ? {} : { auto_continue: auto }
+  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options } } } }))
   on('agent.list', async () => ({ value: await w.agents() }))
   on('tool.list', () => ({ value: [{ name: 'Bash', description: '', mcp: false }, { name: 'CronList', description: '', mcp: false }] }))
   on('ui.toast', () => ({ value: undefined }))
@@ -41,7 +42,7 @@ test('R1-3 a request line printed by another command is not taken', async ($: an
   expect(w.clears).toBe(0)
 })
 
-for (const auto of [false, 'off', undefined]) {
+for (const auto of [false, 'off', 'missing']) {
   test(`R1-3 with auto_continue ${String(auto)} the mod refuses the request itself`, async ($: any, on: any) => {
     const { w, clock, start } = world(on, auto)
     await start($)
