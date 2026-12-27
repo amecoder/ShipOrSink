@@ -10,6 +10,7 @@ from __future__ import annotations
 #
 #   start  --feature-dir D --task ID:title:AC-01,AC-02 ... [--max-stops N]
 #                       start check + new state; every task names its ACs (sos_stealth_scope)
+#                       and the feature's MEASURE.md passes `measure-check.py design`
 #   status | path                                              print state JSON / its path
 #   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
@@ -245,7 +246,10 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         )
         return 1
     a.feature_dir = fd.relative_to(root).as_posix()
+    from sos_stealth_merge import measure_problems  # pyright: ignore[reportMissingImports]
+
     problems = approval_problems(root, a.feature_dir)
+    problems += measure_problems(root / a.feature_dir, "design")
     b = branch_of(cwd) or ""
     if b in default_branches(cwd):
         problems.append(f"기본 브랜치({b})야. 기능 브랜치에서 시작해.")

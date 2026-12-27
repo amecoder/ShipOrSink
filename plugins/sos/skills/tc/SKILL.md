@@ -10,6 +10,8 @@ description: >-
 
 SPEC.md 옆에 `TC.md` 를 쓴다. 테스트 코드는 쓰지 않는다. 코드는 `sos:build` 가 이 표를 보고 쓴다.
 
+시작할 때 `python3 "<sos>/scripts/measure-check.py" design docs/features/<기능>/MEASURE.md` 를 돌리고(`<sos>` 는 이 스킬의 Base directory 에서 두 단계 위), exit 1 이면 TC 를 쓰지 않고 멈춘다. 빠진 절은 `sos:spec` 으로 돌아가 채운다 — 측정 설계 없이 시험을 설계하면 무엇으로 완료를 잴지 나중에 고르게 된다. 측정 방법에 적힌 명령은 TC 의 테스트 위치와 맞춘다.
+
 ## 칸
 
 | TC ID | AC | 종류 | 입력/조건 | 기대 결과 | 테스트 위치 | 상태 |

@@ -376,7 +376,9 @@ status: draft
 - AC는 "이 입력이면 이 출력"(사례), Invariant는 "언제나 참"(전칭) — 예: "잔액은 어떤 연산 후에도 음수가 되지 않는다"
 - 최소 1개 이상. 도출이 어려우면 데이터 무결성·멱등성·권한 경계에서 찾는다
 
-> **[섹션 승인 — SPEC]** AC + Invariants + 엣지 케이스 목록을 제시. 명령으로 확인할 수 없는 AC 가 있으면 "수동 확인(MANUAL)으로 둘지"를 같은 질문에 넣는다 — 이 분류는 사용자만 정한다.
+**측정 설계 → MEASURE.md**: SPEC 을 승인받기 전에 [measure.md](measure.md) 의 틀로 `$FEATURE_DIR/MEASURE.md` 를 쓴다. 가설·기준선(지금 트리에서 실제로 잰 명령과 값)·판정 기준(기각 조건 포함)·측정 방법(AC 번호와 전후 같은 명령)을 채우고 `python3 "<sos>/scripts/measure-check.py" design "$FEATURE_DIR/MEASURE.md"` 가 exit 0 인지 확인한다. 결과 절은 `sos:ship` 전에 채운다. SPEC 은 승인 뒤 동결되므로 측정은 SPEC 안이 아니라 이 파일에 둔다.
+
+> **[섹션 승인 — SPEC]** AC + Invariants + 엣지 케이스 목록과 MEASURE.md 설계 네 절을 제시. 명령으로 확인할 수 없는 AC 가 있으면 "수동 확인(MANUAL)으로 둘지"를 같은 질문에 넣는다 — 이 분류는 사용자만 정한다.
 > 평문 질문: "이 명세로 확정합니까?" — 수정 요청 시 반영 후 재확인, 승인되면 SPEC.md 머리의 `status: draft` 를 `status: approved` 로 바꾸고 Step 3 진행.
 
 ### Step 3: TDD Design → DESIGN.md
@@ -491,6 +493,7 @@ STATE.md 갱신: `step: adversarial_a → PASS`, 수용/기각 목록 기록
 
 ```
 BRIEF.md 존재? && PLAN.md 존재? && SPEC.md에 AC 1개 이상 + Invariant 1개 이상?
+&& MEASURE.md 가 measure-check.py design exit 0?
 && DESIGN.md에 테스트 계획 있음? && done.sh 작성·AC 대조 통과? (문서만 요청이면 해당 없음 — 기준선·동결은 Phase 2 RED 커밋 직후) && 셀프리뷰 통과?
 && 적대 게이트 ⓐ 처리 완료? (리뷰 요청이 없었으면 해당 없음)
   → Yes: Phase 2 진행

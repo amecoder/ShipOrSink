@@ -153,7 +153,7 @@ tc_007_1() {
   local f rows; f="$(doc t1)"
   mc table "$f"; is "table: exit 0" 0 "$RC"
   chk "header row" grep -qx '| 항목 | 내용 |' <<<"$OUT"
-  rows="$(grep -E '^\| ' <<<"$OUT" | sed -n '3,$p' | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd, -)"
+  rows="$(grep -E '^\| ' <<<"$OUT" | sed 1d | cut -d'|' -f2 | sed 's/^ *//; s/ *$//' | paste -sd, -)"
   is "five rows in order" "가설,기준선,판정 기준,측정 방법,결과" "$rows"
   chk "result row holds the verdict" grep -qE '^\| 결과 \|.*판정: 채택' <<<"$OUT"
 }

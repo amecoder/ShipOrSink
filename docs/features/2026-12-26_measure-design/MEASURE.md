@@ -43,4 +43,16 @@ approved_by: 사용자 (2026-12-26 대화 승인)
 
 ship 전에 같은 명령으로 다시 잰 값을 적는 자리다.
 
-<ship 전에 같은 명령으로 다시 재서 적는다. 마지막 줄은 `판정: 채택` 또는 `판정: 기각`>
+### Task 1 (sos 본체, 2026-12-27 다시 잼)
+
+- 측정 관련 문장: `grep -c '가설:' plugins/sos/output-styles/beginner-friendly.md` → 0 에서 2
+- 판정 스크립트: `test -f plugins/sos/scripts/measure-check.py; echo $?` → 1 에서 0
+- `bash tests/test-measure-check.sh` → FAIL 42 에서 PASS=46 FAIL=0
+- `bash tests/test-measure-hook.sh` → FAIL 36 에서 PASS=52 FAIL=0
+- `bash tests/test-measure-docs.sh` → FAIL 46 에서 0 (이 결과 칸을 채운 뒤 다시 잰 값은 아래 커밋 기록에 남긴다)
+- 스텔스: `bash tests/test-stealth-run.sh TC-006` → FAIL 7 에서 PASS=10 FAIL=0. MEASURE.md 없는 기능 폴더의 `start` 는 종료 코드 0 에서 1
+- 기존 시험: 되짚기 1307, 스텔스 137, 연결 65 등 바뀐 파일과 관련된 셸 시험 14개 모두 FAIL=0
+
+AC-12·AC-13(패널)과 AC-15(전체 검사), AC-16(버전)은 Task 2·3 에서 같은 명령으로 다시 재서 이 절에 더한다.
+
+판정: 채택
