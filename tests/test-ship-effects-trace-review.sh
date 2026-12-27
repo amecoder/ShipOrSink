@@ -124,11 +124,14 @@ r2_2_markers_not_trusted() {  # a masked key loses its whole value whatever it s
   arrows_have AC-10 "; ok"
 }
 r2_3_generic_secret_tokens() {  # long letter+digit tokens are masked; words and route paths stay
-  chain 'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl' \
+  # a JWT-shaped sample is built at run time so no secret-looking literal sits in the repo
+  local jh='eyJhbGciOiJIUzI1' jwt
+  jwt="${jh}NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl"
+  chain "jwt $jwt" \
     'key 0123456789abcdef0123456789abcdef' 'b64 QWxhZGRpbjpvcGVu+/c2VzYW1lMTIzNA==' \
     'GET /reset/a1b2c3d4e5f6a7b8c9d0e1f2' 'ProcessPaymentRequestHandlerForOrders' 'GET /api/v1/orders/{id}/items'
   state_is AC-10 ok
-  lacks_all eyJhbGciOiJIUzI1NiJ9 0123456789abcdef0123 QWxhZGRpbjpvcGVu a1b2c3d4e5f6a7b8c9d0
+  lacks_all "${jh}NiJ9" 0123456789abcdef0123 QWxhZGRpbjpvcGVu a1b2c3d4e5f6a7b8c9d0
   arrows_have AC-10 "ProcessPaymentRequestHandlerForOrders"
   arrows_have AC-10 "GET /api/v1/orders/{id}/items"
   arrows_have AC-10 "GET /reset/<가림>"
