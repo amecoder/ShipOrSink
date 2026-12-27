@@ -9,6 +9,13 @@ restate gate unlocks the turn (restate_gate.py). A ticket never resumes a stealt
 Off unless the plugin option `orch_public_key` holds the signer's ssh public key. The option is read from
 the environment alone, like the stealth options: a run can write settings.json, and must not be able to
 bring its own key. Any doubt (no key, a broken ledger, words outside the signed document) is a refusal.
+
+What this keeps out: someone without the signing key who tries to unlock a turn, or to keep a stealth run
+going, and mistakes in normal use. The signer and the machines the user listed are trusted. Two limits:
+- The sender's session name (from-name) is set by Claude Code and is not signed. notice() tells the session
+  that only the signed document is an instruction.
+- Uses are counted per machine and a machine is known by its short host name, so two machines with the same
+  short name could each use one ticket. orchestrator refuses such a machine list.
 """
 
 from __future__ import annotations
