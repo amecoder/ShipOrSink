@@ -1,0 +1,70 @@
+---
+type: measure
+project: ShipOrSink
+date: 2026-12-27
+status: approved
+approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진행을 승인함)
+---
+
+# 컨텍스트 자동 이어 가기 — 측정 문서
+
+이 기능의 완료를 이 문서로 잰다. 설계 네 칸과 「완료 기준요건」 표는 구현 전에, 결과는 측정 단계에서 채운다.
+
+## 가설
+
+설정 `auto_continue` 를 켠 데스크톱 앱 세션에서 sos 가 비우기 요청을 받으면 턴이 끝난 뒤 `/clear` 를 한 번 실행한다. 저장·이어 하기 훅도 sos 가 함께 맡는다. 그러면 사람 없이도 열린 작업이 저장되고 새 대화가 그 목록으로 이어 간다. 그리고 열린 작업이 빠지거나 겹치거나 다른 기기 목록이 섞이지 않는다. 지금 sos 에는 저장·이어 하기 훅도, 비우기 요청도, mod 도 없다.
+
+## 기준선
+
+구현 전 `feat/auto-continue` 머리(`d2a09b8`, main 과 같음)에서 쟀다(2026-12-27 21:40 무렵).
+
+- 완료 검사: `bash docs/features/2026-12-27_auto-continue/done.sh` → `DONE 0/17`, exit 1 (시험 파일이 없어 17개 모두 FAIL, ERROR 0)
+- 설정·등록: `grep -c auto_continue plugins/sos/.claude-plugin/plugin.json` → 0, `grep -c resume_ plugins/sos/hooks/hooks.json` → 0, `plugins/sos-continue` 없음, 마켓플레이스의 `sos-continue` 0
+- 가드 문구: `context_guard.py` 의 「직접 실행할 수 없다」 1곳(자동 비우기 문구 없음)
+- `restate_gate.py` 895줄(상한 800 초과)
+- 요청 문서 재현 표(개인 훅으로 잰 「지금」): 요청 9번 — 시작 뒤 들어온 목록이 사라짐, 10번 — 옛 목록이 남아 겹침, 11번 — 다른 기기 목록이 섞이고 지워질 수 있음, 13번 — 일곱 줄 가운데 「둘다 고치자」만 풀림. sos 판 수치는 RED 출력이 기준선이다(STATE 「RED」)
+- 기존 시험(샌드박스 안): `test-restate-gate.sh` PASS=1307, `test-mods.sh` 14, `test-sos-mods.sh` 23, `test-board-task-map.sh` 55, `test-output-style.sh` 40, `test-decision-shape.sh` 20, `test-decision-mode.sh` 34, `test-measure-check.sh` 61, `test-measure-hook.sh` 73, `test-measure-docs.sh` 65, `test-measure-criteria.sh` 147, 모두 FAIL=0. `test-context-guard.sh` 는 샌드박스 안 FAIL=22, 밖에서 PASS=53 FAIL=0(환경 탓)
+
+## 판정 기준
+
+- 채택: `done.sh` 가 `DONE 17/17` exit 0 이고, 이 문서에 `criteria --run` 을 돌린 결과의 기계 줄이 모두 PASS 이며, 위 기존 시험이 모두 FAIL=0
+- 기각(반증 조건): 보여 주지 않은 목록이나 다른 기기 목록이 저장 훅에 지워지거나, 개인 훅이 있는 머신에서 sos 훅이 두 번째 저장·깨우기를 하거나, 다른 세션 id·하위 에이전트의 요청으로 mod 가 비우거나, 한 요청에 두 번 비우거나, 잠긴 턴에서 요청 명령 밖의 쓰기 명령이 통과하면 기각
+
+## 측정 방법
+
+전후 같은 명령과 같은 입력이다. `done.sh` 의 같은 AC 줄이 아래 명령을 부른다.
+
+- AC-02~AC-04: `bash tests/test-resume-save.sh TC-0NN`
+- AC-05~AC-08: `bash tests/test-resume-start.sh TC-0NN`
+- AC-12·AC-13: `bash tests/test-continue-mod.sh TC-0NN` (`claude plugin test plugins/sos-continue`)
+- 나머지: `bash tests/test-auto-continue.sh TC-0NN`
+- 전체: `bash docs/features/2026-12-27_auto-continue/done.sh` 와 `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_auto-continue/MEASURE.md --run`
+
+## 완료 기준요건
+
+줄마다 AC 하나를 잇고, 끝의 다섯 줄은 기능 밖 기준(전체 완료 검사, 린트, mod 검사, 맥 확인)이다.
+
+| # | 기준요건 | 확인 명령 | 통과 기준 | 결과 |
+|---|---|---|---|---|
+| K1 (AC-01) | 두 설정과 훅 등록, 끄면 네 훅이 조용 | `bash tests/test-auto-continue.sh TC-001` | exit 0 | |
+| K2 (AC-02) | 저장 훅이 개인 시험대로 저장하고 기기를 적는다 | `bash tests/test-resume-save.sh TC-002` | exit 0 | |
+| K3 (AC-03) | 보여 준 목록만 바뀐다 | `bash tests/test-resume-save.sh TC-003` | exit 0 | |
+| K4 (AC-04) | 다른 기기 목록을 붙이지도 지우지도 않는다 | `bash tests/test-resume-save.sh TC-004` | exit 0 | |
+| K5 (AC-05) | 깨우기 훅이 개인 시험대로 깨운다 | `bash tests/test-resume-start.sh TC-005` | exit 0 | |
+| K6 (AC-06) | 첫 글 훅이 개인 시험대로 붙인다 | `bash tests/test-resume-start.sh TC-006` | exit 0 | |
+| K7 (AC-07) | 복구 훅이 거른 발췌를 넣는다 | `bash tests/test-resume-start.sh TC-007` | exit 0 | |
+| K8 (AC-08) | 개인 훅이 있으면 물러난다 | `bash tests/test-resume-start.sh TC-008` | exit 0 | |
+| K9 (AC-09) | 가드 문구가 둘로 나뉜다 | `bash tests/test-auto-continue.sh TC-009` | exit 0 | |
+| K10 (AC-10) | 요청 스크립트가 조건대로 접수·거절한다 | `bash tests/test-auto-continue.sh TC-010` | exit 0 | |
+| K11 (AC-11) | 되짚기 장치 예외와 다른 세션 메시지 | `bash tests/test-auto-continue.sh TC-011` | exit 0 | |
+| K12 (AC-12) | mod 가 이 세션 요청만 받는다 | `bash tests/test-continue-mod.sh TC-012` | exit 0 | |
+| K13 (AC-13) | mod 가 턴 뒤 한 번만 비우고 조건이 빠지면 부탁한다 | `bash tests/test-continue-mod.sh TC-013` | exit 0 | |
+| K14 (AC-14) | 선택지 하나를 고른 답 승인 | `bash tests/test-auto-continue.sh TC-014` | exit 0 | |
+| K15 (AC-15) | 출력 스타일 문장 | `bash tests/test-auto-continue.sh TC-015` | exit 0 | |
+| K16 (AC-16) | mod 묶기 | `bash tests/test-auto-continue.sh TC-016` | exit 0 | |
+| K17 (AC-17) | 기존 시험이 그대로 통과 | `bash tests/test-auto-continue.sh TC-017` | exit 0 | |
+| K18 (전체) | 완료 검사 전부 통과 | `bash docs/features/2026-12-27_auto-continue/done.sh` | exit 0 · 출력에 「DONE 17/17」 | |
+| K19 | 새 시험과 done.sh 가 shellcheck 를 통과 | `shellcheck tests/test-resume-save.sh tests/test-resume-start.sh tests/test-auto-continue.sh tests/test-continue-mod.sh docs/features/2026-12-27_auto-continue/done.sh` | exit 0 | |
+| K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
+| K21 | mod 가 validate 를 통과 | `claude plugin validate plugins/sos-continue` | exit 0 | |
+| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | |
