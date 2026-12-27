@@ -12,14 +12,19 @@ import type { EngineInterface, Register } from 'claude-code'
 export const KEEPALIVE = '[clear-keepalive]'
 export const ACCEPTED =
   '[sos-continue] mod 접수: 이 턴이 끝나고 세션이 쉬면 /clear 를 한 번 실행한다. 사용자에게 /clear 를 부탁하지 않는다. 답 끝 「열린 작업」에 이어 할 일을 (진행 중) 과 「/clear 뒤에 시작」으로 적는다.'
-const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{8,32}) session=([A-Za-z0-9_-]{1,128})$/m
+// The script prints a fresh 16-hex id each run (secrets.token_hex(8)); an id seen before is refused.
+const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9_-]{1,128})$/m
 // Read on the line with markdown emphasis and a heading mark taken off, as sos's save hook reads it
 // (plugins/sos/hooks/resume_transcript.py): a list the hook would not save is a list the mod does not clear for.
 const HEADING = /^열린 작업(\s*\(이 세션\))?$/
 const INLINE = /^열린 작업\s*:\s*\S/
 const FLUSH = /^\d+\.\s/
-// The request command, whole: python3, an absolute path to scripts/sos_continue.py (quoted or not), request.
-const COMMAND = /^python3\s+(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+))\s+request$/
+// The request command, whole: python3, an absolute path to scripts/sos_continue.py (quoted or not), request. The
+// same rule as sos's restate_continue: any shell character in the call means it is not that command.
+const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request$/
+const SHELL_CHARS = /[;&|<>`$()\n\r\\*?[\]{}~#]/
+const SEEN = 'seen'
+const SEEN_MAX = 100
 const SCRIPT_END = '/scripts/sos_continue.py'
 const ON = new Set(['true', '1', 'yes', 'on'])
 const PLUGIN_ID = 'sos@shiporsink'
@@ -61,7 +66,19 @@ const unfenced = (text: string): string[] => {
   })
 }
 
-const plain = (line: string): string => line.replace(/[*_]/g, '').trim().replace(/^#+\s*/, '')
+// The line with a heading mark and a bold or italic wrapper around 「열린 작업」 taken off; nothing inside the text is
+// touched (second review: fix_user_id stays fix_user_id). The same rule as resume_transcript.plain.
+const LEAD = /^(?:#+\s*)?(\*\*|__|\*|_)?열린 작업/
+export const plain = (line: string): string => {
+  const t = line.trim()
+  const m = t.match(LEAD)
+  if (!m) return t
+  const wrap = m[1] ?? ''
+  let rest = t.slice(m[0].length)
+  if (wrap && rest.startsWith(wrap)) rest = rest.slice(wrap.length)
+  else if (wrap && rest.endsWith(wrap)) rest = rest.slice(0, -wrap.length)
+  return `열린 작업${rest}`
+}
 
 // The numbered items of the answer's last 「열린 작업」 list; [] for none or 「열린 작업: 없음」. Blank lines right
 // under the heading are skipped; the list then runs to a blank line or a line that is neither indented nor numbered.
@@ -80,26 +97,35 @@ export const openTasks = (answer: string): string[] => {
 export const startable = (items: string[]): boolean =>
   items.some(i => i.includes('(진행 중)') || /\/clear`?\s*뒤에 시작/.test(i))
 
-// What the job list says: no jobs, only the keep-alive job, another job, or something it cannot read. Every line
-// and entry must name an 8-hex job id unless the whole answer is "No scheduled jobs."; anything else is unknown.
-export const jobsIn = (r: unknown): 'none' | 'other' | 'unknown' => {
-  const o = r as { text?: unknown; result?: unknown }
-  if (Array.isArray(o?.result)) {
-    const entries = o.result.map(e => JSON.stringify(e))
+type Jobs = 'none' | 'other' | 'unknown'
+
+// What one part of an answer (its text or its result) says, or null when that part is empty.
+const jobsOf = (v: unknown): Jobs | null => {
+  if (Array.isArray(v)) {
+    const entries = v.map(e => JSON.stringify(e))
     if (entries.some(e => !JOB.test(e))) return 'unknown'
     return entries.some(e => !e.includes(KEEPALIVE)) ? 'other' : 'none'
   }
-  const text = [o?.text, o?.result].find(v => typeof v === 'string' && v.trim() !== '') as string | undefined
-  if (text === undefined) return 'unknown'
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l !== '')
+  if (typeof v !== 'string' || v.trim() === '') return null
+  const lines = v.split('\n').map(l => l.trim()).filter(l => l !== '')
   if (lines.length === 1 && NO_JOBS.test(lines[0] ?? '')) return 'none'
   if (lines.some(l => !JOB.test(l))) return 'unknown'
   return lines.some(l => !l.includes(KEEPALIVE)) ? 'other' : 'none'
 }
 
+// What the job list says, from its text and its result both: every 8-hex job id line or entry counts, and when the
+// two parts disagree, or say nothing, or hold a line without a job id, the list is unreadable.
+export const jobsIn = (r: unknown): Jobs => {
+  const o = r as { text?: unknown; result?: unknown }
+  const said = [jobsOf(o?.text), jobsOf(o?.result)].filter((v): v is Jobs => v !== null)
+  if (said.length === 0 || said.includes('unknown')) return 'unknown'
+  return said.every(v => v === said[0]) ? (said[0] as Jobs) : 'unknown'
+}
+
 // Whether the command is the request command, whole, naming a sos_continue.py by an absolute path with no `..`.
 export const isRequest = (command: unknown): boolean => {
-  const m = typeof command === 'string' ? command.trim().match(COMMAND) : null
+  if (typeof command !== 'string' || SHELL_CHARS.test(command)) return false
+  const m = command.trim().match(COMMAND)
   const path = m ? (m[1] ?? m[2] ?? m[3] ?? '') : ''
   return path.endsWith(SCRIPT_END) && !path.split('/').includes('..')
 }
@@ -113,6 +139,14 @@ const autoOn = async ($: EngineInterface): Promise<boolean> => {
   } catch {
     return false
   }
+}
+
+// Why an id is refused: it was taken before. Otherwise it is remembered (the last SEEN_MAX ids) and null comes back.
+const replayed = async ($: EngineInterface, id: string): Promise<string | null> => {
+  const seen = ((await $.store.get(SEEN)) as string[] | undefined) ?? []
+  if (seen.includes(id)) return '이미 받은 요청 줄이다'
+  await $.store.set(SEEN, [...seen, id].slice(-SEEN_MAX))
+  return null
 }
 
 const refuse = (why: string) => `[sos-continue] mod 거절: ${why}. 지금처럼 사용자에게 /clear 를 부탁한다.`
@@ -223,7 +257,7 @@ export const register: Register = on => {
     if (ran.deny !== undefined || ran.isError === true || !isRequest(e.command)) return ran
     const m = (ran.text ?? '').match(REQUEST)
     if (!m) return ran
-    const why = await notTaken($, m[2] ?? '', e.agentId)
+    const why = (await notTaken($, m[2] ?? '', e.agentId)) ?? (await replayed($, m[1] ?? ''))
     if (why) {
       await note($, 'refuse', { id: m[1], why })
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }

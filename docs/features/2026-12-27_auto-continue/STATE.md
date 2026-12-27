@@ -10,7 +10,7 @@ date: 2026-12-27
 
 ```yaml
 mode: tdd
-stage: done  # GREEN cac1534, measured; PR not opened (coordinator's scope)
+stage: done  # reviewed twice (codex); the second review was the last; PR not opened (coordinator's scope)
 done:
   script: docs/features/2026-12-27_auto-continue/done.sh
   frozen: docs/features/2026-12-27_auto-continue/done.sh.frozen

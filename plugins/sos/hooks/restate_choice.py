@@ -89,7 +89,10 @@ SCOPE_MARKERS = ("이해한", "이해했어")
 EN_SCOPE = re.compile(r"\bi underst(?:and|ood)\b", re.I)
 # Parts of an option name that refuse, stop or put the work off whatever the verb: "보류", "나중에 하기",
 # "배포하지 않기", "중단", "멈추기", "취소", "그만하기" (review 2026-12-27: these unlocked writes when picked).
-PUT_OFF_NAMES = ("보류", "나중", "미루", "않", "중단", "멈추", "멈춤", "취소", "그만")
+# Matched at the start of a word only, so 「무중단 배포하기」 is a choice (second review); 「않」 anywhere, as it only
+# ever negates ("배포하지 않기", "배포하지않기").
+PUT_OFF_NAMES = ("보류", "나중", "미루", "중단", "멈추", "멈춤", "취소", "그만")
+NEGATING = "않"
 # Whole words that refuse: "안 함", "안함", "안".
 REFUSE_WORDS = frozenset({"안", "안함", "안해", "안하기"})
 # Around a typed answer or an option name: spaces, closing punctuation, quotes and markdown emphasis.
@@ -128,7 +131,8 @@ def puts_off(name: str) -> bool:
         return False
     return (
         stem.endswith(PUT_OFF)
-        or any(w in name for w in PUT_OFF_NAMES)
+        or any(word.startswith(PUT_OFF_NAMES) for word in words)
+        or NEGATING in name
         or bool(PUT_OFF_WORDS.intersection(words))
         or bool(REFUSE_WORDS.intersection(words))
     )

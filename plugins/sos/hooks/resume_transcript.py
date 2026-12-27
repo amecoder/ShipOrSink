@@ -16,12 +16,13 @@ from typing import Any
 
 from resume_lib import parse_time
 
-# Matched on the line with markdown emphasis and a heading mark taken off ("**열린 작업** (이 세션)", "## 열린 작업"),
+# Matched on the line with its heading mark and the bold wrapper taken off ("**열린 작업** (이 세션)", "## 열린 작업"),
 # the same reading as the sos-continue mod's openTasks (plugins/sos-continue/hooks/continue.ts).
 HEADING = re.compile(r"^열린 작업(\s*\(이 세션\))?$")
 INLINE = re.compile(r"^열린 작업\s*:\s*\S")
-EMPHASIS = re.compile(r"[*_]")
-HEADING_MARK = re.compile(r"^#+\s*")
+# A heading mark and a bold or italic wrapper right around 「열린 작업」; nothing inside the text is touched
+# (second review: "fix_user_id 및 *.ts" stays as written). The same rule as the mod's plain().
+LEAD = re.compile(r"^(?:#+\s*)?(\*\*|__|\*|_)?열린 작업")
 TITLE = "열린 작업 (이 세션)"
 FENCE = re.compile(r"^\s*(```|~~~)")
 DONE_LINE = re.compile(r"^\s*(?:[-*]\s+)?끝냄\s*:\s*(\S.*?)\s*$")
@@ -60,7 +61,16 @@ def done_in(text: str) -> tuple[str, ...]:
 
 
 def plain(line: str) -> str:
-    return HEADING_MARK.sub("", EMPHASIS.sub("", line).strip())
+    text = line.strip()
+    lead = LEAD.match(text)
+    if not lead:
+        return text
+    wrap, rest = lead.group(1) or "", text[lead.end() :]
+    if wrap and rest.startswith(wrap):
+        rest = rest[len(wrap) :]
+    elif wrap and rest.endswith(wrap):
+        rest = rest[: -len(wrap)]
+    return "열린 작업" + rest
 
 
 def _items_below(lines: tuple[str, ...]) -> tuple[str, ...]:
