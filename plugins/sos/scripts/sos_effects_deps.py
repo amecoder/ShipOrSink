@@ -14,7 +14,8 @@ from __future__ import annotations
 #               `require(…)` found by a tokenizer (sos_effects_deps_js), so
 #               comments, strings and regex literals are no imports; a ./ or
 #               ../ specifier is tried as written, with each extension and as a
-#               folder index (`./` too)
+#               folder index (`./` too); a .js/.jsx/.mjs/.cjs one with no such
+#               file is the TS file beside it (TS ESM: './a.js' is a.ts)
 #   Kotlin/Java the file's `package` is the node (comments scrubbed);
 #               `import x.y.Z` (or import static x.y.Z.m) is an edge to package
 #               x.y only when the copy declares x.y and Z at the top of one of
@@ -52,6 +53,13 @@ Skip = Callable[[str], bool]  # test files: sos_effects.is_test
 
 PY_EXT = frozenset({".py"})
 JS_EXT = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
+# a TS ESM import names the emitted .js file: these TS sources stand for it
+TS_FOR_JS = {
+    ".js": (".ts", ".tsx"),
+    ".jsx": (".tsx",),
+    ".mjs": (".mts",),
+    ".cjs": (".cts",),
+}
 JVM_EXT = frozenset({".kt", ".kts", ".java"})
 PY_ROOTS = ("", "src")
 SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv", "venv"})
@@ -193,7 +201,9 @@ def _js_resolve(path: str, spec: str, files: frozenset[str]) -> str | None:
     stem = posixpath.normpath(posixpath.join(posixpath.dirname(path), spec))
     if stem.startswith("..") or stem.startswith("/"):
         return None
-    cands = [stem, *(stem + e for e in JS_EXT)]
+    root, ext = posixpath.splitext(stem)
+    cands = [stem, *(root + e for e in TS_FOR_JS.get(ext, ()))]
+    cands += [stem + e for e in JS_EXT]
     # "./" normalizes to ".": its index lives at the folder's top
     cands += [posixpath.normpath(posixpath.join(stem, "index" + e)) for e in JS_EXT]
     for c in cands:
