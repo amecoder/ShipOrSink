@@ -10,8 +10,9 @@ from __future__ import annotations
 #              secret still shows as a changed row without its value
 #   2. fix     ISO date-times (also inside longer strings) and the values of
 #              time-like keys become "<시각>", volatile keys "<값>"
-#   3. order   the rows of every db_rows table are sorted by their JSON with
-#              IDs blanked, so a table read in another order is the same table
+#   3. order   (done first, in memory) the rows of every db_rows table are
+#              sorted by how they will be written, so a table read in another
+#              order is the same table
 #   4. number  UUIDs and the values of id-like keys become <ID-1>, <ID-2> ... in
 #              the order they are met (keys in sorted order); a value met
 #              again gets the same number, so links between rows stay visible
@@ -53,10 +54,29 @@ class Prepared:
     masked: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
+PLAIN_KEY_RE = re.compile(r"[^.\[\]\"\s]+")
+
+
 def _join(path: str, key: str | int) -> str:
+    """path + key; a key with dots, brackets, quotes or spaces is quoted, so
+    {"a.b": 1} and {"a": {"b": 1}} never share a path."""
     if isinstance(key, int):
         return f"{path}[{key}]"
-    return f"{path}.{key}" if path else str(key)
+    if not PLAIN_KEY_RE.fullmatch(key):
+        return f"{path}[{json.dumps(key, ensure_ascii=False)}]"
+    return f"{path}.{key}" if path else key
+
+
+def _digest(v: Any) -> str:
+    raw = json.dumps(v, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Equal as JSON: true is not 1, 1 is not 1.0."""
+    return json.dumps(a, sort_keys=True, ensure_ascii=False) == json.dumps(
+        b, sort_keys=True, ensure_ascii=False
+    )
 
 
 def _mask(v: Any, keys: frozenset[str], path: str, seen: dict[str, str]) -> Any:
@@ -65,8 +85,7 @@ def _mask(v: Any, keys: frozenset[str], path: str, seen: dict[str, str]) -> Any:
         for k, x in v.items():
             p = _join(path, str(k))
             if str(k).lower() in keys:
-                raw = json.dumps(x, sort_keys=True, ensure_ascii=False)
-                seen[p] = hashlib.sha256(raw.encode()).hexdigest()[:12]
+                seen[p] = _digest(x)
                 out[k] = MASKED
             else:
                 out[k] = _mask(x, keys, p, seen)
@@ -104,11 +123,14 @@ def _fix(v: Any, volatile: frozenset[str], ids: Any) -> Any:
     return v
 
 
-def _blank(_: Any) -> str:
-    return "<ID>"
+def _sorted_tables(
+    db: Any, keys: frozenset[str], vol: frozenset[str], known: Any
+) -> Any:
+    """Rows of every table in an order that does not depend on how they were read.
 
-
-def _sorted_tables(db: Any, volatile: frozenset[str]) -> Any:
+    The key is the row as it will be written (masked, fixed), with IDs already
+    numbered (in response) shown by their number and new ones blanked; ties
+    fall back to the raw row, which is only held in memory."""
     if not isinstance(db, dict):
         return db
     out = {}
@@ -116,8 +138,13 @@ def _sorted_tables(db: Any, volatile: frozenset[str]) -> Any:
         if isinstance(rows, list):
             rows = sorted(
                 rows,
-                key=lambda r: json.dumps(
-                    _fix(r, volatile, _blank), sort_keys=True, ensure_ascii=False
+                key=lambda r: (
+                    json.dumps(
+                        _fix(_mask(r, keys, "", {}), vol, known),
+                        sort_keys=True,
+                        ensure_ascii=False,
+                    ),
+                    json.dumps(r, sort_keys=True, ensure_ascii=False, default=str),
                 ),
             )
         out[table] = rows
@@ -127,7 +154,7 @@ def _sorted_tables(db: Any, volatile: frozenset[str]) -> Any:
 def prepare(
     raw: dict[str, Any], mask: frozenset[str], volatile: frozenset[str]
 ) -> Prepared:
-    """Mask, fix, order and number one run's four columns (see the header)."""
+    """Order, mask, fix and number one run's four columns (see the header)."""
     keys = DEFAULT_MASK | {m.lower() for m in mask}
     vol = frozenset(v.lower() for v in volatile)
     masked: dict[str, dict[str, str]] = {}
@@ -139,14 +166,21 @@ def prepare(
             numbers[key] = f"<ID-{len(numbers) + 1}>"
         return numbers[key]
 
+    def known(value: Any) -> str:
+        return numbers.get(json.dumps(value, ensure_ascii=False), "<ID>")
+
     out: dict[str, Any] = {}
     for col in COLUMNS:
-        seen: dict[str, str] = {}
-        v = _mask(raw.get(col), keys, "", seen)
+        v = raw.get(col)
+        if col in keys:  # a whole column named in the mask list
+            out[col], masked[col] = MASKED, {ROOT: _digest(v)}
+            continue
         if col == "db_rows":
-            v = _sorted_tables(v, vol)
+            v = _sorted_tables(v, keys, vol, known)
+        seen: dict[str, str] = {}
+        v = _mask(v, keys, "", seen)
         out[col] = _fix(v, vol, ids)
-        masked[col] = seen
+        masked[col] = {p or ROOT: d for p, d in seen.items()}
     return Prepared(out, masked)
 
 
@@ -191,14 +225,13 @@ def column_rows(
     rows = []
     for p in order:
         b, h = fb.get(p, _MISSING), fh.get(p, _MISSING)
-        if MASKED in (b, h) and b == h:
-            if mb.get(p) != mh.get(p):
+        if b is not _MISSING and h is not _MISSING and _same(b, h):
+            if b == MASKED and mb.get(p) != mh.get(p):
                 rows.append(
                     {"section": col, "path": p, "change": "changed", "masked": True}
                 )
             continue
-        if b != h or (b is _MISSING) != (h is _MISSING):
-            rows.append(_row(col, p, b, h))
+        rows.append(_row(col, p, b, h))
     return rows or [{"section": col, "path": None}]
 
 

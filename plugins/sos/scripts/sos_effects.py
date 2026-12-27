@@ -38,6 +38,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -65,7 +66,7 @@ from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports
     native_screen,
     stealth_scope,
 )
-from sos_evidence_run import ac_ids, ac_key, last_line, run_proc  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_evidence_run import Proc, ac_ids, ac_key  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_results import git, sos_root, write_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 
 CHECK = "effects"
@@ -178,8 +179,62 @@ def export(root: Path, rev: str, dest: Path) -> None:
             f"git archive {rev[:12]} 가 실패했어: {proc.stderr.decode(errors='replace').strip()}"
         )
     dest.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
-        tar.extractall(dest, filter="data")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
+            tar.extractall(dest, filter="data")
+    except (
+        tarfile.TarError
+    ) as e:  # an absolute or outside link is refused by the data filter
+        raise OSError(f"커밋 {rev[:12]} 사본을 풀지 못했어: {e}") from e
+
+
+def capture(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> Proc:
+    """Run argv in its own process group with output kept in memory only.
+
+    Raw recorder output may hold secrets before masking, so it never goes
+    through a file; the whole group goes when it ends or times out."""
+    if timeout <= 0:
+        return Proc(124, "", "", timed_out=True)
+    try:
+        proc = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except OSError as e:
+        return Proc(127, "", str(e))
+    timed_out = False
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill(proc)
+        out, err = proc.communicate()
+    _kill(proc)
+    text = (out or b"").decode("utf-8", errors="replace")
+    return Proc(
+        proc.returncode, text, (err or b"").decode("utf-8", errors="replace"), timed_out
+    )
+
+
+def _kill(proc: subprocess.Popen[bytes]) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _reject(name: str) -> Any:
+    raise ValueError(f"JSON 이 아닌 값 {name}")
+
+
+def loads(text: str) -> Any:
+    """Strict JSON: NaN and Infinity are not JSON and never reach a result."""
+    return json.loads(text, parse_constant=_reject)
 
 
 @dataclass
@@ -196,16 +251,18 @@ class Recorder:
     def present(self) -> bool:
         return (self.copy / self.script).is_file()
 
-    def call(self, args: list[str], spans: Path | None = None):
+    def call(self, args: list[str], spans: Path | None = None) -> Proc:
+        # GIT_DIR, GIT_WORK_TREE and the like would point git in the copy back at the real repository
+        kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env = {
-            **os.environ,
+            **kept,
             "SOS_EFFECTS_SIDE": self.side,
             "SOS_EFFECTS_REPO": str(self.repo),
             "SOS_EFFECTS_SPANS": str(
                 spans or self.tmp / f"spans-{self.side}-list.json"
             ),
         }
-        return run_proc(
+        return capture(
             ["bash", str(self.copy / self.script), *args],
             self.copy,
             env,
@@ -230,7 +287,11 @@ def timeout_budget() -> float:
 
 
 def pick(names: list[str], scope: set[str] | None) -> list[tuple[str, tuple[str, ...]]]:
-    """(scenario, its ACs in scope) for every scenario naming an AC in scope."""
+    """(scenario, its ACs in scope) for every scenario naming an AC in scope.
+
+    A scenario that also names an AC out of scope still runs for the ACs in
+    scope (it is the only record of them); its result is filed under those
+    ACs only, so no out-of-scope AC gets an entry (SPEC AC-08)."""
     out = []
     for n in names:
         acs = tuple(a for a in ac_ids(n) if scope is None or a in scope)
@@ -249,10 +310,12 @@ def run_head(rec: Recorder, name: str, n: int, s: Settings) -> Prepared | Outcom
     if proc.timed_out:
         return fail(f"시간 한도 {timeout_budget():g}초를 넘겼어({name})")
     if proc.rc != 0:
-        why = last_line(proc.stderr) or f"exit {proc.rc}"
-        return fail(f"시나리오 「{name}」가 exit {proc.rc} 로 끝났어: {why[:120]}")
+        # stderr is raw (not masked): it is left out of the result
+        return fail(
+            f"시나리오 「{name}」가 exit {proc.rc} 로 끝났어(오류 출력은 가리기 전 글이라 옮기지 않았어. 그 시나리오를 직접 돌려 봐)"
+        )
     try:
-        data = json.loads(proc.stdout)
+        data = loads(proc.stdout)
     except ValueError:
         return fail(f"시나리오 「{name}」의 출력이 JSON 이 아니야")
     problem = check_shape(data)
@@ -261,14 +324,19 @@ def run_head(rec: Recorder, name: str, n: int, s: Settings) -> Prepared | Outcom
     return prepare(data, s.mask, s.volatile)
 
 
+LIST_FAILED = "list-failed"
+
+
 def run_base(
-    rec: Recorder, listed: set[str] | None, name: str, s: Settings
+    rec: Recorder, listed: set[str] | str | None, name: str, s: Settings
 ) -> tuple[str, Prepared | None]:
+    if listed == LIST_FAILED:
+        return BASE_FAILED, None
     if listed is None or name not in listed:
         return BASE_NONE, None
     proc = rec.call([name], rec.tmp / "spans-base.json")
     try:
-        data = json.loads(proc.stdout) if proc.rc == 0 and not proc.timed_out else None
+        data = loads(proc.stdout) if proc.rc == 0 and not proc.timed_out else None
     except ValueError:
         data = None
     if data is None or check_shape(data):
@@ -287,7 +355,10 @@ def record(
     picked = pick(names, scope)
     if not picked:
         return Outcome("SKIP", NO_SCENARIO)
-    base_names = set(base.listed() or []) if base.present() else None
+    base_names: set[str] | str | None = None
+    if base.present():
+        listed = base.listed()
+        base_names = LIST_FAILED if listed is None else set(listed)
     acs = []
     for n, (name, ids) in enumerate(picked):
         got = run_head(head, name, n, s)
@@ -339,7 +410,13 @@ def effects(ctx: Ctx, s: Settings) -> Outcome:
     if not changed:
         return Outcome("N/A", "백엔드 파일을 바꾸지 않았어.")
     scope = stealth_scope(ctx.root)
-    tmp = Path(tempfile.mkdtemp(prefix="sos-effects."))
+    tmp = Path(tempfile.mkdtemp(prefix="sos-effects.")).resolve()
+    if tmp.is_relative_to(ctx.root.resolve()):
+        shutil.rmtree(tmp, ignore_errors=True)
+        return Outcome(
+            "ERROR",
+            "임시 폴더(TMPDIR)가 저장소 안이야. 사본은 작업 트리 밖에서 돌아야 해. TMPDIR 을 저장소 밖으로 두고 다시 돌려.",
+        )
     try:
         export(ctx.root, ctx.head, tmp / "head")
         export(ctx.root, ctx.base, tmp / "base")
