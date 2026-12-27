@@ -170,12 +170,13 @@ r1_7() {
 }
 
 # --- r1_8: the templates test leaves no temp folder and no __pycache__ ----------------------
+# never deletes what is there: a __pycache__ left by something else fails the check instead
 no_leftovers() {
   local t="$WORK/tmp" n
   mkdir -p "$t"
-  rm -rf "$PY_DIR/__pycache__"
-  TMPDIR="$t" bash "$ROOT/tests/test-ship-effects-templates.sh" TC-011-2 >/dev/null 2>&1
-  TMPDIR="$t" bash "$ROOT/tests/test-ship-effects-templates.sh" TC-011-3 >/dev/null 2>&1
+  [ ! -e "$PY_DIR/__pycache__" ] || { echo "    ($PY_DIR/__pycache__ exists before the run)"; return 1; }
+  TMPDIR="$t" bash "$ROOT/tests/test-ship-effects-templates.sh" TC-011-2 >/dev/null 2>&1 || return 1
+  TMPDIR="$t" bash "$ROOT/tests/test-ship-effects-templates.sh" TC-011-3 >/dev/null 2>&1 || return 1
   n="$(find "$t" -mindepth 1 -maxdepth 1 | wc -l)"
   [ "$n" -eq 0 ] && [ ! -e "$PY_DIR/__pycache__" ]
 }

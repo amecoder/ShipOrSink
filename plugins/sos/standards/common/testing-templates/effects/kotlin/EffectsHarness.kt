@@ -90,7 +90,9 @@ val SCENARIOS: Map<String, Scenario> = linkedMapOf(
 // --- output building (pure) ------------------------------------------------------------------
 
 val JSON = ObjectMapper()
-val HTTP: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+// a 3xx from WireMock admin stays an answer (and so a failure), never followed
+val HTTP: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
+    .followRedirects(HttpClient.Redirect.NEVER).build()
 val TABLE_RE = Regex("[A-Za-z_][A-Za-z0-9_]{0,62}")
 
 fun tableSql(name: String): String {
@@ -127,13 +129,13 @@ fun query(raw: String?): Map<String, List<String>> = raw.orEmpty().split("&").fi
 fun call(entry: JsonNode): Pair<Long?, Map<String, Any?>>? {
     val req = entry.get("request")?.takeIf { it.isObject } ?: return null
     val rawUrl = req.get("url")?.takeIf { it.isTextual }?.asText().orEmpty()
-    val uri = runCatching { URI(rawUrl) }.getOrNull() // not a URL (e.g. "http://["): keep it as the path
+    val uri = runCatching { URI(rawUrl) }.getOrNull() // not a URL (e.g. "http://["): the part before ? and # only
     val resp = entry.get("response")?.takeIf { it.isObject } ?: entry.path("responseDefinition")
     val headers = req.path("headers").takeIf { it.isObject }
         ?.properties()?.associate { (k, v) -> k to (if (v.isArray) v.map { it.asText() } else v.asText()) }.orEmpty()
     return (req.get("loggedDate")?.takeIf { it.isNumber }?.asLong()) to mapOf(
         "method" to req.get("method")?.takeIf { it.isTextual }?.asText().orEmpty().ifEmpty { "?" },
-        "path" to (uri?.rawPath ?: rawUrl),
+        "path" to (uri?.rawPath ?: rawUrl.substringBefore('?').substringBefore('#')),
         "query" to query(uri?.rawQuery),
         "headers" to keptHeaders(headers),
         "body" to body(req.get("body")?.takeIf { it.isTextual }?.asText()),
@@ -149,10 +151,25 @@ fun outboundFromJournal(journal: JsonNode?): List<Map<String, Any?>> {
     return sorted.map { it.second }
 }
 
-/** The effects JSON: the four keys sos_effects.py checks. */
-fun buildEffects(reply: Reply, dbRows: Map<String, List<Any?>>, events: List<Any?>, outbound: List<Map<String, Any?>>) =
+const val APP_ORIGIN = "http://app" // the app's own origin in response headers (it carries a random port)
+
+fun ownOrigin(headers: Map<String, String>, origin: String?): Map<String, String> {
+    if (origin.isNullOrEmpty()) return headers
+    val own = origin.trimEnd('/')
+    val names = listOf(own, own.replace("://127.0.0.1:", "://localhost:")) // the app may name itself either way
+    return headers.mapValues { (_, v) -> names.fold(v) { acc, o -> acc.replace(o, APP_ORIGIN) } }
+}
+
+/** The effects JSON: the four keys sos_effects.py checks. origin (the app's base URL) becomes APP_ORIGIN in headers. */
+fun buildEffects(
+    reply: Reply,
+    dbRows: Map<String, List<Any?>>,
+    events: List<Any?>,
+    outbound: List<Map<String, Any?>>,
+    origin: String? = null,
+) =
     mapOf(
-        "response" to mapOf("status" to reply.status, "headers" to keptHeaders(reply.headers), "body" to body(reply.body)),
+        "response" to mapOf("status" to reply.status, "headers" to ownOrigin(keptHeaders(reply.headers), origin), "body" to body(reply.body)),
         "db_rows" to jsonable(dbRows),
         "events" to jsonable(events),
         "outbound_http" to outbound,
@@ -293,7 +310,8 @@ fun run(name: String): Map<String, Any?> {
                     val outbound = outboundFromJournal(adminGet("$mock/__admin/requests"))
                     System.getenv("SOS_EFFECTS_SPANS")?.takeIf { it.isNotEmpty() }
                         ?.let { File(it).writeText(JSON.writeValueAsString(spanRows(exporter))) }
-                    return buildEffects(reply, TABLES.associateWith { readTable(db, it) }, events, outbound)
+                    val rows = TABLES.associateWith { readTable(db, it) }
+                    return buildEffects(reply, rows, events, outbound, origin = "http://127.0.0.1:$port")
                 }
         }
     }

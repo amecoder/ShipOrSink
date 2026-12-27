@@ -163,8 +163,8 @@ def _call(entry: Any) -> dict[str, Any] | None:
             parts.path,
             urllib.parse.parse_qs(parts.query, keep_blank_values=True),
         )
-    except ValueError:  # not a URL (e.g. "http://["): keep it as the path
-        path, query = url, {}
+    except ValueError:  # not a URL (e.g. "http://["): the part before ? and # only
+        path, query = re.split(r"[?#]", url, maxsplit=1)[0], {}
     resp = entry.get("response") or entry.get("responseDefinition") or {}
     status = resp.get("status") if isinstance(resp, dict) else None
     return {
@@ -199,17 +199,31 @@ def outbound_from_journal(journal: Any) -> list[dict[str, Any]]:
     return [r[2] for r in rows]
 
 
+APP_ORIGIN = "http://app"  # the app's own origin in response headers (it may carry a random port)
+
+
+def _own_origin(headers: dict[str, str], origin: str | None) -> dict[str, str]:
+    if not origin:
+        return headers
+    return {k: v.replace(origin.rstrip("/"), APP_ORIGIN) for k, v in headers.items()}
+
+
 def build_effects(
     response: dict[str, Any],
     db_rows: dict[str, Any],
     events: list[Any],
     outbound: list[dict[str, Any]],
+    origin: str | None = None,
 ) -> dict[str, Any]:
-    """The effects JSON: the four keys sos_effects.py checks."""
+    """The effects JSON: the four keys sos_effects.py checks.
+
+    origin is the base URL the app was called at; in response headers (Location)
+    it becomes APP_ORIGIN, so a changing port is not a difference.
+    """
     return {
         "response": {
             "status": response.get("status"),
-            "headers": _headers(response.get("headers")),
+            "headers": _own_origin(_headers(response.get("headers")), origin),
             "body": _body(response.get("body")),
         },
         "db_rows": jsonable(db_rows),
@@ -298,10 +312,18 @@ def _otel_records(exporter: Any) -> list[dict[str, Any]]:
     return out
 
 
+class _Refuse(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # a 3xx stays an answer (and so a failure), never followed
+
+
+_NO_REDIRECT = urllib.request.build_opener(_Refuse)
+
+
 def _admin(req: urllib.request.Request) -> bytes:
     """One WireMock admin call; anything but a 2xx answer raises."""
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310  # a local test container
+        with _NO_REDIRECT.open(req, timeout=30) as r:
             status, data = r.status, r.read()
     except urllib.error.HTTPError as e:
         status, data = e.code, e.read()
@@ -391,7 +413,7 @@ def run(name: str) -> dict[str, Any]:
     write_spans(
         os.environ.get("SOS_EFFECTS_SPANS", ""), span_rows(_otel_records(exporter))
     )
-    return build_effects(response, db, events, outbound)
+    return build_effects(response, db, events, outbound, origin=str(client.base_url))
 
 
 def main(argv: list[str]) -> int:

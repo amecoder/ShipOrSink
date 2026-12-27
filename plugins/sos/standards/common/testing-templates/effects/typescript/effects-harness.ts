@@ -49,8 +49,9 @@ const stub = (method: string, urlPath: string, status: number, jsonBody: object)
   response: { status, jsonBody, headers: { "Content-Type": "application/json" } },
 });
 
-async function post(url: string, body: unknown): Promise<Reply> {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function post(url: string, body: unknown, redirect: "follow" | "manual" = "follow"): Promise<Reply> {
+  const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), redirect };
+  const r = await fetch(url, init);
   return { status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() };
 }
 
@@ -61,12 +62,12 @@ function admin(method: string, url: string, r: Reply): Reply {
 
 /** POST JSON to a WireMock admin URL; a non-2xx answer (a rejected stub) rejects. */
 export async function adminPost(url: string, payload: unknown): Promise<void> {
-  admin("POST", url, await post(url, payload));
+  admin("POST", url, await post(url, payload, "manual")); // a 3xx is a failure, never followed
 }
 
 /** GET a WireMock admin URL as JSON; a non-2xx answer rejects. */
 export async function adminGet(url: string): Promise<unknown> {
-  const r = await fetch(url);
+  const r = await fetch(url, { redirect: "manual" });
   return JSON.parse(admin("GET", url, { status: r.status, headers: {}, body: await r.text() }).body);
 }
 
@@ -131,13 +132,13 @@ function call(entry: unknown): { logged: unknown; out: Record<string, Json> } | 
   const url = typeof req.url === "string" ? req.url : "";
   // null prototype: query keys such as constructor or __proto__ are plain keys
   const query: Record<string, string[]> = Object.create(null);
-  let path = url;
+  let path = url.split(/[?#]/, 1)[0]; // a URL that does not parse keeps no query or fragment text
   try {
     const u = new URL(url, "http://mock.invalid");
     path = u.pathname;
     for (const [k, v] of u.searchParams) (query[k] ??= []).push(v);
   } catch {
-    // not a URL (e.g. "http://["): keep it as the path
+    // not a URL (e.g. "http://["): the part before ? and # only
   }
   const resp = record(record(entry)?.response) ?? record(record(entry)?.responseDefinition);
   const status = typeof resp?.status === "number" ? resp.status : null;
@@ -163,15 +164,24 @@ export function outboundFromJournal(journal: unknown): Record<string, Json>[] {
   return rows.map((r) => r.out);
 }
 
-/** The effects JSON: the four keys sos_effects.py checks. */
+const APP_ORIGIN = "http://app"; // the app's own origin in response headers (it carries a random port)
+
+function ownOrigin(h: Record<string, string>, origin?: string): Record<string, string> {
+  if (!origin) return h;
+  const o = origin.replace(/\/+$/, "");
+  return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, v.split(o).join(APP_ORIGIN)]));
+}
+
+/** The effects JSON: the four keys sos_effects.py checks. origin (the app's base URL) becomes APP_ORIGIN in headers. */
 export function buildEffects(
   response: { status: number; headers?: unknown; body: unknown },
   dbRows: Record<string, unknown[]>,
   events: unknown[],
   outbound: Record<string, Json>[],
+  origin?: string,
 ): Record<string, Json> {
   return {
-    response: { status: response.status, headers: headers(response.headers), body: body(response.body) },
+    response: { status: response.status, headers: ownOrigin(headers(response.headers), origin), body: body(response.body) },
     db_rows: jsonable(dbRows),
     events: jsonable(events),
     outbound_http: outbound,
@@ -212,6 +222,11 @@ async function otlpReceiver(): Promise<{ endpoint: string; docs: string[]; close
   return { endpoint: `http://127.0.0.1:${port}`, docs, close: () => void server.close() };
 }
 
+/** Start the consumer and wait for its group join; both inside one limit of ms. */
+export function startConsumer(start: () => Promise<unknown>, joined: Promise<void>, ms: number): Promise<unknown> {
+  return within(Promise.all([start(), joined]), ms, `the test consumer got no partition assignment in ${ms / 1000} s`);
+}
+
 async function readDb(url: string): Promise<Record<string, unknown[]>> {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: url });
@@ -245,14 +260,14 @@ async function subscriber(brokers: string): Promise<{ events: unknown[]; settle:
   await consumer.connect();
   const joined = new Promise<void>((r) => consumer.on(consumer.events.GROUP_JOIN, () => r()));
   await consumer.subscribe({ topics: TOPICS, fromBeginning: true });
-  await consumer.run({
+  const start = () => consumer.run({
     eachMessage: async ({ topic, message }) => {
       events.push({ topic, key: message.key?.toString() ?? null, value: body(message.value?.toString() ?? "") });
       last = Date.now();
     },
   });
   try {
-    await within(joined, 15_000, "the test consumer got no partition assignment in 15 s");
+    await startConsumer(start, joined, 15_000);
   } catch (e) {
     await consumer.disconnect();
     throw e;
@@ -296,7 +311,8 @@ async function run(name: string): Promise<Record<string, Json>> {
     const journal = await adminGet(`${mock}/__admin/requests`);
     const spans = process.env.SOS_EFFECTS_SPANS;
     if (spans && otlp.docs.length) writeFileSync(spans, otlp.docs.join("\n") + "\n");
-    return buildEffects(reply, await readDb(db.getConnectionUri()), sub.events, outboundFromJournal(journal));
+    const rows = await readDb(db.getConnectionUri());
+    return buildEffects(reply, rows, sub.events, outboundFromJournal(journal), started.url);
   } finally {
     for (const stop of stops.reverse()) await stop().catch((e) => log(`cleanup: ${String(e)}`));
   }
