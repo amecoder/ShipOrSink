@@ -38,6 +38,7 @@ summary() {
 # on stdout. design leaves the result section to its placeholder: the design check passes, the result check
 # does not. The 「완료 기준요건」 section holds one row that passes in any git repo; a second argument replaces
 # its body, and none leaves the section out (a document written before that section existed).
+# shellcheck disable=SC2120  # both arguments are optional; most callers pass none
 measure_doc() {
   local result='- `bash tests/x.sh` → FAIL=0
 판정: 채택'

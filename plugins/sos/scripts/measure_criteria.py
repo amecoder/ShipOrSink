@@ -423,7 +423,7 @@ def run_all(
     for row in rows:
         if row.rule is not None and row.rule.manual and not row.problem:
             manual += 1
-            results.append("MANUAL — " + manual_note(row))
+            results.append("MANUAL — " + (row.cells[4] or "사람이 적는다"))
             continue
         if later(row, acs):
             results.append(f"뒤 작업 — {', '.join(row.acs)} 를 맡은 작업이 아직이다")

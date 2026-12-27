@@ -59,4 +59,16 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 
 ## 결과
 
-<ship 전에 같은 명령으로 다시 재서 적는다>
+GREEN 커밋 `72e0ff7` 위에서 같은 명령으로 다시 쟀다(2026-12-27).
+
+- 새 시험: `bash tests/test-measure-criteria.sh` → PASS=147 FAIL=0 (RED 에서 PASS=36 FAIL=111). `bash tests/test-measure-criteria-wiring.sh TC-008` … `TC-011` → 11/0, 8/0, 23/0, 14/0 (RED 에서 4/7, 6/2, 0/23, 14/0)
+- 새 명령: `python3 plugins/sos/scripts/measure-check.py criteria x` → 쓰는 법 오류 exit 1 에서, 파일을 읽을 수 없다는 exit 2 로
+- 문서의 기준요건 낱말: 네 파일 0·0·0·0 → 6·1·1·2
+- 기존 시험(샌드박스 밖): TC-011 이 부르는 13개 셸 시험과 `bats tests/templates.bats` 모두 통과, `bats tests/lint.bats` 3/3(shellcheck 전체 포함), markdownlint-cli2 0.23.2 로 바꾼 문서 27개 0건
+- 셸 문법 줄 11가지는 하나도 돌지 않았다(TC-005-2 의 표시 파일 0개). 끝나지 않는 명령은 2초 한도에서 멈췄고(TC-004-1), 64 MiB 출력에서 자식 최대 메모리는 약 13 MiB 였다(TC-004-4)
+- 옛 문서: `docs/features/` 의 `MEASURE.md` 셋 모두 `design`·`result` 종료 코드가 `fc21908` 의 스크립트와 같다(TC-007-4)
+- 완료 검사: `bash docs/features/2026-12-27_completion-criteria/done.sh` → `DONE 0/12` 에서 `DONE 12/12`, exit 0 (샌드박스 밖, 385초 — 아래 `criteria --run` 과 나란히 돌림)
+- 이 문서: `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_completion-criteria/MEASURE.md --run` → `CRITERIA 15/15 (수동 1)`, exit 0. K1~K15 모두 PASS, K16(독립 리뷰)은 MANUAL 로 아직 사람이 적지 않음
+- 그 실행에서 수동 줄 결과 칸이 「MANUAL — 수동 — 사람이 적는다」로 같은 말을 두 번 썼다. 「MANUAL — 사람이 적는다」로 고쳤다(판정에는 영향 없음, TC-001·TC-003 다시 통과)
+
+판정: 채택 (done.sh 12/12, CRITERIA 15/15, 셸 줄 실행 0, 옛 문서 종료 코드 변화 0)
