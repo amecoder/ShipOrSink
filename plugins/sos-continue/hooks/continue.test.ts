@@ -6,6 +6,9 @@ import { ACCEPTED, KEEPALIVE, openTasks, startable } from './continue'
 
 const SID = 'sess-aaaa-1111'
 const REQUEST = `[sos-continue] request id=0123456789abcdef session=${SID}\n자동 이어 가기를 요청했다.`
+// Each run of the script prints a new id (second review: an id seen before is refused), so the engine answers so too.
+let runs = 0
+const fresh = (text: string) => text.replace('0123456789abcdef', (++runs).toString(16).padStart(16, '0'))
 const ANSWER = [
   '검증까지 끝냈어.',
   '',
@@ -21,7 +24,7 @@ type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknow
 // What the engine answers beneath the mod. The clock starts at noon and the test moves it.
 const world = (on: any, surface = 'desktop') => {
   const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false,
-    bash: () => ({ result: { stdout: REQUEST, stderr: '', interrupted: false }, text: REQUEST }) }
+    bash: () => { const t = fresh(REQUEST); return { result: { stdout: t, stderr: '', interrupted: false }, text: t } } }
   mock.store(on, {})
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -60,7 +63,7 @@ test('TC-012-1 a request line of this session is accepted: the result carries th
 })
 
 for (const [why, setup, word] of [
-  ['another session', (w: World) => { w.bash = () => ({ result: {}, text: REQUEST.replace(SID, 'other-session') }) }, '다른 세션'],
+  ['another session', (w: World) => { w.bash = () => ({ result: {}, text: fresh(REQUEST).replace(SID, 'other-session') }) }, '다른 세션'],
   ['a subagent', null, '하위 에이전트'],
   ['the terminal', null, '데스크톱 앱이 아니'],
   ['a remote prompt', null, '원격 접속'],

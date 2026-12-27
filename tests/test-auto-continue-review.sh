@@ -166,4 +166,37 @@ r1_mod() {  # items 3, 4, 5, 10: the mod's own tests
   done
 }
 
-run_cases 'r1_' "$@"
+# Second review (codex, 8bab745..37127aa, the last one): r2_N is item N. Items 1 and 2 are the mod's (R2-1, R2-2).
+r2_3() {
+  choice_reply '무중단 배포하기' '그대로 두기'; pick '무중단 배포하기' unlocked "「무중단 배포하기」 unlocks"
+  choice_reply '중단하기' '계속하기'; pick '중단하기' locked "「중단하기」 still locked"
+  choice_reply '배포 중단' '계속하기'; pick '배포 중단' locked "「배포 중단」 still locked"
+  choice_reply '취소하기' '계속하기'; pick '취소하기' locked "「취소하기」 still locked"
+}
+r2_4() {
+  reset_handoff
+  local t="$RT/md.jsonl"; : >"$t"
+  add_assistant "$t" $'열린 작업: fix_user_id 및 *.ts 확인은 끝났다, `a_b` 도'
+  run_save other "$t" h1h1h1h1-1111
+  chk "inline text kept verbatim" in_block '열린 작업: fix_user_id 및 *.ts 확인은 끝났다, `a_b` 도'
+  reset_handoff
+  t="$RT/md2.jsonl"; : >"$t"
+  add_assistant "$t" $'**열린 작업** (이 세션)\n  1. fix_user_id 의 *.ts 고치기 (진행 중)'
+  run_save other "$t" h2h2h2h2-1111
+  chk "a bold heading is still read" in_block 'fix_user_id 의 *.ts 고치기'
+  reset_handoff
+  t="$RT/md3.jsonl"; : >"$t"
+  add_assistant "$t" $'**열린 작업 (이 세션)**\n  1. 감싼-제목 일 (진행 중)'
+  run_save other "$t" h3h3h3h3-1111
+  chk "a heading wrapped whole in bold is read" in_block '감싼-제목 일'
+}
+r2_mod() {
+  command -v claude >/dev/null 2>&1 || { bad "$CUR claude CLI not found"; return; }
+  local out n; out=$(env -u CLAUDE_CONFIG_DIR claude plugin test "$ROOT/plugins/sos-continue" 2>&1)
+  for n in 1 2; do
+    chk "mod R2-$n passes" grep -q "^(pass) R2-$n " <<<"$out"
+    chk "mod R2-$n none fail" lacks "$out" "(fail) R2-$n "
+  done
+}
+
+run_cases 'r[12]_' "$@"
