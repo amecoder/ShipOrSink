@@ -10,12 +10,12 @@ date: 2026-12-27
 
 ```yaml
 mode: tdd
-stage: build  # T2
+stage: build  # T3
 done:
   script: docs/features/2026-12-27_backend-evidence/done.sh
   frozen: docs/features/2026-12-27_backend-evidence/done.sh.frozen
-  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」
-lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh
+  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」; T3 RED = the commit 「테스트: 백엔드 증거 T3 트레이스 그림 시험 (RED)」
+lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh tests/test-ship-effects-trace.sh
 ```
 
 ## 작업
@@ -23,8 +23,8 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ t
 | 작업 | AC | 단계 | PR |
 |---|---|---|---|
 | T1 효과 기록 | AC-01~08 | 머지 | #126 |
-| T2 의존 그래프 | AC-09 | build | |
-| T3 트레이스 그림 | AC-10 | 대기 | |
+| T2 의존 그래프 | AC-09 | 머지 | #128 |
+| T3 트레이스 그림 | AC-10 | build | |
 | T4 예시 템플릿 | AC-11 | 대기 | |
 | T5 연결 | AC-12~16 (AC-15 수동) | 대기 | |
 

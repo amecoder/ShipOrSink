@@ -60,6 +60,11 @@ approved_by: 사용자 (2026-12-27 대화 승인, D1 추천대로)
 | TC-010-3 | AC-10 | B | 스팬 파일을 쓰지 않음 | `trace.state` 가 `없음`, 절에 「N/A: OpenTelemetry 없음」 | `trace::tc_010_3` | todo |
 | TC-010-4 | AC-10 | E | 스팬 파일이 깨진 JSON | `trace.state` 가 `깨짐`, 결과 `status` 는 `PASS` 그대로 | `trace::tc_010_4` | todo |
 | TC-010-5 | AC-10 | B | 같은 서비스 안의 자식 스팬, 이름에 `;` | 같은 서비스 화살표는 없고, `;` 는 그림 문법을 깨지 않는 글자로 바뀐다 | `trace::tc_010_5` | todo |
+| TC-010-6 | AC-10 | E | 꼴이나 타입이 틀린 스팬(숫자 목록, 문자열, 모르는 객체, 이름이 숫자, 시작이 글, OTLP 속 타입, `NaN`) 7개와 맞는 스팬 1개 | 틀린 7개만 `깨짐`, 맞는 것은 그림, `run` 은 멈추지 않고 `PASS` | `trace::tc_010_6` | todo |
+| TC-010-7 | AC-10 | E | 20만 겹 중첩 JSON, 9 MiB 스팬 파일 | 둘 다 `깨짐`, `run` 은 `PASS` | `trace::tc_010_7` | todo |
+| TC-010-8 | AC-10 | E | 서비스·스팬 이름에 줄바꿈·`;`·`#`·`%%`·`"`·`-->`·`<>`, 예약어 서비스 `end`·`participant`, 빈 이름 | 그림이 참여자 줄과 `->>` 줄만으로 읽히고, 이름은 그대로 보이며(엔티티 코드), 빈 이름은 「(이름 없음)」 | `trace::tc_010_8` | todo |
+| TC-010-9 | AC-10 | E | 이름에 `token=…`·시각·UUID, 속성에 `password` | 그림에 `token=<가림>`·`<시각>`·`<ID>`, 결과 폴더와 출력에 비밀 값 없음 | `trace::tc_010_9` | todo |
+| TC-010-10 | AC-10 | B | 부모 고리, 없는 부모, 같은 시작 시각(파일 순서), base64 ID, 줄마다 OTLP(JSONL), 중복 span_id | 고리는 화살표 둘로 끝나고, 없는 부모는 화살표 없음, 같은 시각은 파일 순서, base64·JSONL 은 화살표, 중복은 `깨짐` | `trace::tc_010_10` | todo |
 | TC-011-1 | AC-11 | N | 템플릿 폴더 | `python/`, `typescript/`, `kotlin/` 에 `effects.sh` 와 하네스, 폴더의 `README.md` 가 있다 | `tpl::tc_011_1` | todo |
 | TC-011-2 | AC-11 | N | 세 `effects.sh` | `bash -n` 통과, 본문에 `--list` 처리가 있다 | `tpl::tc_011_2` | todo |
 | TC-011-3 | AC-11 | N | Python 하네스 | `python3 -m py_compile` 통과, `testcontainers`·`__admin/requests`·시험용 데이터 주석이 있다 | `tpl::tc_011_3` | todo |
