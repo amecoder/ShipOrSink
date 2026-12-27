@@ -7,6 +7,8 @@
 
 ## 다음 릴리스
 
+- **#131** `d1aa9a0` 기능: 백엔드 증거 T5 — ship 연결 (본문 절·머지 관문·스킬 문서)
+  - `sos_effects_pr.py`(새)·`sos_evidence_pr.py`: PR 본문 증거 영역에 `## 백엔드 증거` 절(효과 차이 표·의존 그림·트레이스 그림). 스텔스 머지 관문에 `effects`, `run` 이 남긴 기록 표시가 맞는 결과만 받는다. ship·cycle 스킬과 `references/backend-evidence.md`
 - **#130** `01f1173` 기능: 백엔드 증거 T4 — 예시 템플릿 (Python·TypeScript·Kotlin)
   - `standards/common/testing-templates/effects/`(새): 효과 기록 스크립트 약속 README 와 Python(FastAPI)·TypeScript·Kotlin 예시. Testcontainers 로 DB·Kafka, WireMock 기록으로 바깥 호출, 버전은 `effects.sh` 한 곳에 renovate 주석과 함께
 - **#129** `33db468` 기능: 백엔드 증거 T3 — 트레이스 그림 (sos_effects_trace)
