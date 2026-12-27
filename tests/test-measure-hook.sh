@@ -198,6 +198,15 @@ r_mc_9_bold_verdict_line() {  # second review: the verdict line written in bold
 다음에는 캐시도 지운다."
   silent
 }
+r_mc_10_empty_result_then_heading() {  # third review: 채택 under the next ## part is not the result's
+  hook "설치 절을 고쳤어.
+
+**반영 후 결과**
+
+## 개선안
+다음에는 캐시 방식을 채택하자."
+  reported
+}
 r_mc_4_verdict_only_in_result() {  # 채택 in 「수정 사항」 does not count for 「반영 후 결과」
   hook "설치 절을 고쳤어.
 

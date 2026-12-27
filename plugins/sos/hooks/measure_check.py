@@ -76,7 +76,8 @@ def result_part(text: str) -> str:
         part = [lines[start].split(RESULT_HEAD, 1)[1].strip(" *:#")]
         for line in lines[start + 1 :]:
             # a bold line right under the heading is its first line (「**채택 — 전 3 → 후 0**」), not the next part
-            if NEXT_PART.match(line) and any(p.strip() for p in part):
+            heading = line.lstrip().startswith("#")
+            if NEXT_PART.match(line) and (heading or any(p.strip() for p in part)):
                 break
             part.append(line)
         return "\n".join(part)

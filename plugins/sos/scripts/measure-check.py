@@ -31,7 +31,7 @@ NOT_VALUE = re.compile(
 )
 VERDICT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**판정\**\s*:\s*(.*)$", re.M)
 VERDICT_WORD = re.compile(r"채택|기각")
-UNDECIDED = re.compile(r"(?:채택|기각)\s*(?:/|\||,|또는|혹은|or)\s*(?:채택|기각)")
+UNDECIDED = re.compile(r"(?:채택|기각)\s*(?:/|\||,|·|또는|혹은|or)\s*(?:채택|기각)")
 
 
 def sections(text: str) -> dict[str, str]:
@@ -72,7 +72,7 @@ def verdict_problem(lines: list[str]) -> str | None:
         return "판정 줄 없음 — `판정: 채택` 또는 `판정: 기각`"
     chosen = set()
     for value in found:
-        value = value.strip().strip("*").strip()
+        value = value.replace("*", "").strip()
         first = VERDICT_WORD.match(value)
         # 「채택/기각」, 「채택 또는 기각」 leave the choice open; a note after the word is fine
         if first is None or UNDECIDED.match(value):
