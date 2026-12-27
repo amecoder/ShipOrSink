@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-TAIL_BYTES = 400_000
+TAIL_BYTES = 4 * 1024 * 1024  # one tool result can be large
 INTERRUPTED = "[Request interrupted by user"
 FOLLOW_UPS = ("say", "revive")
 KINDS = ("start", "event", *FOLLOW_UPS)
@@ -113,18 +113,20 @@ def interrupted(row: dict[str, Any]) -> bool:
 
 def mid_turn(transcript: str) -> bool:
     """Whether the session is in the middle of a turn: its last reply called a tool, and nobody stopped it
-    since. A transcript that cannot be read counts as idle."""
+    since. A transcript that cannot be read, or a line of it, counts as idle."""
     try:
         with open(transcript, "rb") as fh:
             fh.seek(max(0, os.path.getsize(transcript) - TAIL_BYTES))
-            lines = fh.read().decode("utf-8", errors="ignore").splitlines()
+            lines = fh.read().split(b"\n")  # not splitlines: text in a JSON line may hold U+2028
     except OSError:
         return False
     for line in reversed(lines):
+        if not line.strip():
+            continue
         try:
             row = json.loads(line)
         except ValueError:
-            continue  # the first line of the tail may be cut
+            return False  # half written, or cut at the head of the tail: what it says is unknown
         if not isinstance(row, dict) or row.get("isSidechain"):
             continue
         if row.get("type") == "user" and interrupted(row):
@@ -192,6 +194,8 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
         if exact != f"{found['body']}.{found['sig']}" or not signed(body, signature, key):
             return None
         ticket: dict[str, Any] = json.loads(body)
+        if not (isinstance(ticket["hosts"], list) and isinstance(ticket["nonce"], str) and ticket["nonce"]):
+            return None  # a number would come back from the ledger as text, and pass again
         here, repo = socket.gethostname().split(".")[0].lower(), repo_of(cwd)
         fits = here in ticket["hosts"] and repo != "" and repo == ticket["repo"] and found["kind"] == ticket["kind"]
         fits = fits and ticket["kind"] in KINDS
@@ -199,7 +203,7 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
         # is tied to the session its task was started in
         fits = fits and (ticket["kind"] in FOLLOW_UPS or len(ticket["hosts"]) == 1)
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
-        if not fits or document != ticket["doc"] or time.time() >= ticket["exp"]:
+        if not fits or document != ticket["doc"] or not time.time() < ticket["exp"]:  # NaN too
             return None
         return str(ticket["kind"]) if spend(ticket, session) else None
     except (

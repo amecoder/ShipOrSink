@@ -57,6 +57,10 @@ is "첫 글로 온 맞는 기록" "$(gate "$(ticket start)")" unlocked
 is "문서를 고친 기록" "$(gate "$(ticket start | sed 's/typo/bug/')")" locked
 is "다른 키로 서명한 기록" "$(gate "$(KEYFILE="$R/other" ticket start)")" locked
 is "만료된 기록" "$(gate "$(ticket start exp=1)")" locked
+is "만료 시각이 숫자가 아닌 기록" "$(gate "$(ticket start exp=NaN)")" locked
+is "번호가 글자가 아닌 기록" "$(gate "$(ticket start nonce=42)")" locked
+is "번호가 빈 기록" "$(gate "$(ticket start 'nonce=""')")" locked
+is "기기 목록이 글자열인 기록" "$(gate "$(ticket start "hosts=\"$(hostname -s | tr '[:upper:]' '[:lower:]')\"")")" locked
 is "다른 저장소의 기록" "$(gate "$(ticket start 'repo="me/other"')")" locked
 is "다른 기기의 기록" "$(gate "$(ticket start 'hosts=["elsewhere"]')")" locked
 is "서명한 것과 다른 종류" "$(gate "$(ticket start 'kind="revive"')")" locked
@@ -146,6 +150,12 @@ turn "$WORKING" '{"type":"user","message":{"content":[{"type":"tool_result","con
 is "멈췄다는 글이 도구 결과에 들어 있을 때" "$(gate "$(wrap "참고해")")" unlocked
 turn "$WORKING" "$WORKING"
 is "두 세션 메시지 사이에 낀 사람의 글" "$(gate "$(wrap "a")"$'\n잠깐 멈춰\n'"$(wrap "b")")" locked
+turn "$WORKING" "$(printf '{"type":"assistant","message":{"stop_reason":"end_turn","content":"a\342\200\250b"}}')"
+is "마친 답에 줄바꿈 글자 U+2028 이 있을 때" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING" '{"type":"assistant","message":{"stop_rea'
+is "마지막 줄을 읽을 수 없을 때" "$(gate "$(wrap "참고해")")" locked
+turn "$WORKING"; python3 -c 'import json; print(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "x" * 900000}]}}))' >>"$TRANSCRIPT"
+is "큰 도구 결과 뒤에도 일하는 도중으로 본다" "$(gate "$(wrap "참고해")")" unlocked
 # ssh-keygen runs while the prompt is judged: the state it sees is what a tool call of that moment would see
 mkdir "$R/bin"
 printf '#!/bin/sh\ncp "%s" "%s"\nexec "%s" "$@"\n' "$R/data/restate-gate/s1.json" "$R/seen" "$(command -v ssh-keygen)" >"$R/bin/ssh-keygen"
