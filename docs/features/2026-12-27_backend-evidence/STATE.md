@@ -26,7 +26,7 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ t
 | T2 의존 그래프 | AC-09 | 머지 | #128 |
 | T3 트레이스 그림 | AC-10 | 머지 | #129 |
 | T4 예시 템플릿 | AC-11 | 머지 | #130 |
-| T5 연결 | AC-12~16 (AC-15 수동) | build | |
+| T5 연결 | AC-12~16 (AC-15 수동, 실제 확인 끝) | done | |
 
 ## 기준선 (2026-12-27, 구현 전)
 
@@ -56,3 +56,5 @@ T5 RED(2026-12-27): `bash tests/test-ship-effects-wiring.sh TC-012` → PASS=26 
 - 2026-12-27 T5 리뷰 반영: 넷 다 고쳤다(D12). `run` 이 결과에 기록 표시 `recorder`(결과의 sha256)를 남기고, 본문·`verify`·관문은 표시가 맞는 `PASS`·`SKIP` 만 쓴다. AC 없는 `PASS` 는 막는다. `effects.script` 는 `posixpath.normpath` 로 맞춘다. 표 칸은 공백을 줄이지 않고(`&nbsp;`, 보이지 않는 글자 `\uXXXX`, 자른 값에 sha256 앞 8자), `status` 가 글이 아니면 「효과 결과 형식이 맞지 않아」. r1 PASS=22 FAIL=0
 - 2026-12-27 T5 2차 리뷰(codex, cbdb674..ee21e2d, 마지막 리뷰 — 더 받지 않는다): [필수] 1건, [제안] 2건. ① 기록 표시가 있는 결과의 글에 짝 없는 서로게이트(`\ud800`)가 있으면 해시 계산에서 UnicodeEncodeError 로 관문이 멈춤(`run` 이 쓸 때도 같다) ②[제안] U+E0001 과 U+E000+`1` 이 둘 다 `\ue0001` 로 보임 ③[제안] r1_2 의 `scripts//effects.sh` 경우가 기록 표시 없는 SKIP 이라 경로 맞춤을 빼도 잡지 못함. 회귀 시험 r2_1~r2_3 을 같은 파일에 더했다. 고치기 전 코드에서 r2 PASS=11 FAIL=6(r2_3 은 이미 고친 경로 맞춤을 재는 것이라 통과 — 고친 뒤 맞춤을 빼 보면 실패하는지 따로 확인한다)
 - 2026-12-27 T5 2차 리뷰 반영: 셋 다 고쳤다(D12 「2차 리뷰 반영」). r2_3 은 경로 맞춤(`load_settings`·`blob_at` 의 `normpath`)을 잠깐 빼 보니 3건 실패해 맞춤을 재는 것을 확인했다. wiring-review PASS=39 FAIL=0. **T5 의 리뷰는 이것으로 끝이다** — 더 받지 않는다(코디네이터 결정)
+
+AC-15 실제 확인(2026-12-27): PR https://github.com/amecoder/sos-effects-trial-20261227/pull/1 에서 `verify` exit 0, 차이 7줄(response·db_rows·events·outbound_http), 재기록 차이 0, Mermaid 그려짐. 자세한 값은 MEASURE.md 「결과」. `done.sh` 의 AC-15 는 그대로 MANUAL 이다. 일회용 저장소 `amecoder/sos-effects-trial-20261227` 는 지우지 않았다 — 지우는 일은 사용자가 한다
