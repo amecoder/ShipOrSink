@@ -73,7 +73,7 @@ from sos_effects_diff import (  # noqa: E402  # pyright: ignore[reportMissingImp
     prepare,
 )
 from sos_effects_deps import compare  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
-from sos_effects_pr import NO_SCRIPT, gate, recorder_mark  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_effects_pr import NO_SCRIPT, gate, recorder_mark, utf8_safe, utf8_text  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_effects_trace import trace_of  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     BROWSER_EXT,
@@ -506,14 +506,15 @@ def effects(ctx: Ctx, s: Settings) -> Outcome:
 
 def finish(ctx: Ctx | None, out: Outcome) -> int:
     if ctx is not None:
-        details = list(out.details) if out.details else [out.summary]
-        extra = dict(out.extra or {})
+        # a lone surrogate from a recorder's JSON escape cannot be written as UTF-8
+        details = utf8_safe(list(out.details) if out.details else [out.summary])
+        extra = utf8_safe(dict(out.extra or {}))
         # what only run writes: the gate and the PR section want it (sos_effects_pr)
         whole: dict[str, Any] = {"check": CHECK, "head": ctx.head, "base": ctx.base}
         whole |= {"status": out.status, "details": details, **extra}
         extra["recorder"] = recorder_mark(whole)
         write_result(ctx.store, CHECK, ctx.head, ctx.base, out.status, details, extra)
-    print(f"EFFECTS {out.status} {out.summary}")
+    print(utf8_text(f"EFFECTS {out.status} {out.summary}"))
     return EXIT[out.status]
 
 

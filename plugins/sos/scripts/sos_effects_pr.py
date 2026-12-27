@@ -21,8 +21,11 @@ from __future__ import annotations
 # Mermaid text cannot close its fence or carry a region marker. A result that
 # does not have the shape run writes is refused, never half drawn. Whitespace
 # stays visible in values (runs of spaces as &nbsp;, invisible characters as
-# \uXXXX, a cut value with the sha256 of the whole), so two different values
-# never draw the same cell.
+# \uXXXX or \UXXXXXXXX at a fixed width, a backslash of the text itself
+# doubled, a cut value with the sha256 of the whole), so two different values
+# never draw the same cell. A lone surrogate (a JSON \ud800 escape) can never
+# be written as UTF-8: utf8_safe turns it into that escape as text before run
+# writes the result, and the digest hashes ASCII JSON.
 #
 # A PASS or SKIP counts only when `sos_effects.py run` wrote it: run stores
 # "recorder": {"by": "sos_effects.py run", "digest": <sha256 of the result
@@ -87,22 +90,47 @@ class ResultError(ValueError):
 
 def esc(text: str) -> str:
     """One line of inert text: control characters become a space, markup an entity."""
-    return " ".join(CONTROL_RE.sub(" ", text).split()).translate(ESCAPES)
+    return visible(" ".join(CONTROL_RE.sub(" ", text).split())).translate(ESCAPES)
+
+
+def utf8_text(text: str) -> str:
+    """text that UTF-8 can hold: a lone surrogate becomes its escape as text."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def utf8_safe(v: Any) -> Any:
+    """v (from JSON) with every string, keys too, made UTF-8 safe (utf8_text)."""
+    if isinstance(v, str):
+        return utf8_text(v)
+    if isinstance(v, dict):
+        return {utf8_safe(k): utf8_safe(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [utf8_safe(x) for x in v]
+    return v
 
 
 INVISIBLE = frozenset({"Zs", "Zl", "Zp", "Cc", "Cf", "Co", "Cs", "Cn"})
 SPACES_RE = re.compile(r"^ +| +$| {2,}")
 
 
-def _visible(ch: str) -> str:
+def _visible(ch: str, raw: bool) -> str:
+    if raw and ch == "\\":
+        return "\\\\"
     if ch != " " and unicodedata.category(ch) in INVISIBLE:
-        return f"\\u{ord(ch):04x}"
+        code = ord(ch)
+        return f"\\u{code:04x}" if code <= 0xFFFF else f"\\U{code:08x}"
     return ch
 
 
-def shown(text: str) -> str:
+def visible(text: str, raw: bool = True) -> str:
+    """Invisible characters as fixed-width escapes; with raw, the text's own
+    backslashes doubled (JSON text has them doubled already)."""
+    return "".join(_visible(ch, raw) for ch in text)
+
+
+def shown(text: str, raw: bool = True) -> str:
     """text as one cell that keeps every difference: no space collapsed, nothing invisible."""
-    text = "".join(_visible(ch) for ch in text)
+    text = visible(text, raw)
     if len(text) > CELL_MAX:
         whole = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
         text = f"{text[: CELL_MAX - 1]}… (sha256 {whole})"
@@ -111,13 +139,14 @@ def shown(text: str) -> str:
 
 
 def cell(value: Any) -> str:
-    return shown(json.dumps(value, ensure_ascii=False))
+    return shown(json.dumps(value, ensure_ascii=False), raw=False)
 
 
 def digest(result: dict[str, Any]) -> str:
     """sha256 of the result without its time and its recorder mark."""
     kept = {k: v for k, v in result.items() if k not in ("at", "recorder")}
-    text = json.dumps(kept, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    # ASCII JSON: a lone surrogate is hashed as its escape, never encoded
+    text = json.dumps(kept, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -136,7 +165,11 @@ def shape_problem(result: dict[str, Any]) -> str | None:
     if status not in SHOWN:
         return None
     mark = result.get("recorder")
-    if not isinstance(mark, dict) or mark != recorder_mark(result):
+    try:
+        want = recorder_mark(result)
+    except (TypeError, ValueError, RecursionError):
+        return f"{SHAPE}(해시를 낼 수 없는 값). sos_effects.py run 으로 다시 기록해."
+    if not isinstance(mark, dict) or mark != want:
         return "이 효과 결과는 sos_effects.py run 이 쓴 것이 아니야(기록 표시가 없거나 맞지 않아). sos_effects.py run 으로 다시 기록해."
     acs = result.get("acs")
     if status == "PASS" and (not isinstance(acs, list) or not acs):
@@ -271,7 +304,7 @@ def render_section(result: dict[str, Any]) -> str | None:
             f"효과 결과가 {status} 야. sos:done 으로 돌아가 고친 뒤 sos_effects.py run 으로 다시 기록해."
         )
     try:
-        return _draw(result)
+        return utf8_text(_draw(result))
     except ResultError:
         raise
     except (KeyError, TypeError, AttributeError, ValueError, IndexError) as e:
@@ -390,11 +423,11 @@ def gate(
     if why is None and pr is None:
         why = "백엔드 파일을 바꿨는데 PR 번호가 없어 백엔드 증거 절을 대조할 수 없어."
     if why is not None or pr is None:
-        print(f"effects: {why}")
+        print(utf8_text(f"effects: {why}"))
         return 1
     state = pr_state(root, pr)
     if isinstance(state, str):
-        print(f"effects: {state}")
+        print(utf8_text(f"effects: {state}"))
         return 2
     body, pr_head = state
     problems = section_problems(store, head, base, body)
@@ -404,5 +437,5 @@ def gate(
             f"PR 머리({pr_head[:12] or '?'})가 효과를 기록한 커밋({head[:12]})과 달라.",
         )
     for p in problems:
-        print(f"effects: {p}")
+        print(utf8_text(f"effects: {p}"))
     return 1 if problems else 0
