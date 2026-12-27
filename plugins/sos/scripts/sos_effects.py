@@ -21,6 +21,9 @@ from __future__ import annotations
 # The result also carries "deps" (sos_effects_deps): the import edges between
 # in-repo modules that HEAD adds to the merge-base, drawn as a Mermaid
 # flowchart — kept for every status after both copies are exported, SKIP too.
+# Every AC carries "trace" (sos_effects_trace): the spans its HEAD run wrote to
+# SOS_EFFECTS_SPANS as a Mermaid sequenceDiagram, or why there is none; a
+# broken span file is noted there and never changes the status.
 # Raw output is never written: sos_effects_diff masks and fixes it first.
 # The result is <sos>/results/<HEAD>/effects@<base>.json (sos_results). The
 # last stdout line is `EFFECTS <STATUS> <one-line summary>`:
@@ -62,6 +65,7 @@ from sos_effects_diff import (  # noqa: E402  # pyright: ignore[reportMissingImp
     prepare,
 )
 from sos_effects_deps import compare  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_effects_trace import trace_of  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     BROWSER_EXT,
     NATIVE,
@@ -345,9 +349,12 @@ def fail(summary: str) -> Outcome:
     return Outcome("FAIL", f"{summary} — sos:done 으로 돌아가 고쳐.")
 
 
+def spans_file(rec: Recorder, n: int) -> Path:
+    return rec.tmp / f"spans-head-{n}.json"
+
+
 def run_head(rec: Recorder, name: str, n: int, s: Settings) -> Prepared | Outcome:
-    spans = rec.tmp / f"spans-head-{n}.json"
-    proc = rec.call([name], spans)
+    proc = rec.call([name], spans_file(rec, n))
     if proc.timed_out:
         return fail(f"시간 한도 {timeout_budget():g}초를 넘겼어({name})")
     if proc.overflow:
@@ -408,6 +415,7 @@ def record(
         got = run_head(head, name, n, s)
         if isinstance(got, Outcome):
             return got
+        trace = trace_of(spans_file(head, n), s.mask, s.volatile)
         state, before = run_base(base, base_names, name, s)
         rows = diff_rows(before, got)
         effects = {"base": before.effects if before else None, "head": got.effects}
@@ -417,6 +425,7 @@ def record(
                 "scenario": name,
                 "base_state": state,
                 "rows": rows,
+                "trace": trace,
                 "effects": effects,
             }
             for a in ids
