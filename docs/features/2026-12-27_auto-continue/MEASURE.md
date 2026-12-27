@@ -67,4 +67,28 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K19 | 새 시험과 done.sh 가 shellcheck 를 통과 | `shellcheck tests/test-resume-save.sh tests/test-resume-start.sh tests/test-auto-continue.sh tests/test-continue-mod.sh docs/features/2026-12-27_auto-continue/done.sh` | exit 0 | |
 | K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
 | K21 | mod 가 validate 를 통과 | `claude plugin validate plugins/sos-continue` | exit 0 | |
-| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | |
+| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 아직 — 맥에서 확인할 것(아래 「확인하지 못한 것」) |
+
+## 결과
+
+GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, 샌드박스 밖).
+
+- 완료 검사: `bash docs/features/2026-12-27_auto-continue/done.sh` → `DONE 0/17` 에서 `DONE 17/17`, exit 0 (237초)
+- AC 별(PASS/FAIL, RED → GREEN): AC-01 2/12 → 14/0, AC-02~04 27/58 → 51/0·19/0·15/0, AC-05~08 15/76 → 36/0·36/0·11/0·8/0, AC-09 4/10 → 14/0, AC-10 1/30 → 31/0, AC-11 17/6 → 23/0, AC-12·13 1/2 → 3/0·3/0(mod 시험 19개 모두 통과), AC-14 8/4 → 12/0, AC-15 1/4 → 5/0, AC-16 1/6 → 7/0, AC-17 → 18/0
+- 이 문서: `python3 plugins/sos/scripts/measure-check.py criteria docs/features/2026-12-27_auto-continue/MEASURE.md --run` → `CRITERIA 21/21 (수동 1)`, exit 0. K22(맥 확인)는 MANUAL
+- 재현 표(요청 9~11): 시작 전에 저장됐지만 뒤에 들어온 목록 — 사라짐 → 남음(TC-003-2). 첫 글 훅으로 받은 세션이 끝남 — 겹침 → 이 세션 목록으로 바뀜(TC-003-6). 리눅스 표식 목록이 있는 맥 세션 — 섞여 보임 → 깨우기 글에 없고 그대로 남음(TC-004-1). 기록을 못 읽음 — 다른 목록을 지우지 않음(TC-003-4)
+- 재현 표(요청 13): 일곱 줄 모두 「고친 뒤」 칸대로 — 범위 있는 답 뒤 「리눅스」·「빼기」 잠김 → 풀림, 나머지 다섯 줄은 그대로(TC-014)
+- 요청 4: 다른 세션·팀원 메시지가 풀린 턴을 다시 잠그던 것(FAIL 3) → 상태 그대로(TC-011-3). 잠긴 턴의 요청 명령 막힘 → 통과, 다른 인자·다른 경로·`clear_session` 은 막힘(TC-011-1·2)
+- 기존 시험: TC-017 의 18개 모두 FAIL=0. 그 밖에 바뀐 파일과 관련된 `test-live-options.sh` 89/0, `test-chat-hooks.sh` 185/0, `test-skill-frontmatter.sh` 27/0, `test-doctor.sh` 24/0, `test-update-check.sh` 17/0, `test-test-changed.sh` 46/0, `bats tests/hooks.bats` 62/62, `bats tests/templates.bats tests/lint.bats tests/release.bats tests/pins.bats` 42/42
+- 린트: shellcheck(K19), ruff 0.15.4 check(K20), 새 Python 파일의 `ruff format --check`, `mypy --strict`(새·바꾼 파일에 오류 0, 기존 `sos_evidence_*`·`sos_effects.py` 의 오류 10건은 이 기능과 무관), markdownlint-cli2 0.23.2 로 바꾼 문서 12개 0건, `claude plugin validate plugins/sos-continue` 통과(아이콘 없음 경고만)
+- 크기: `restate_gate.py` 895줄 → 800줄. 새 파일 모두 400줄 이하, 50줄 넘는 함수 없음
+
+판정: 채택. 반증 조건(보여 주지 않은 목록·다른 기기 목록 삭제, 개인 훅과 이중 동작, 다른 세션·하위 에이전트 요청으로 비움, 한 요청에 두 번 비움, 잠긴 턴의 다른 쓰기 통과)은 시험에서 하나도 일어나지 않았다.
+
+## 확인하지 못한 것
+
+- 맥 앱에서 실제로 비우고 이어 가는지(K22): mod 시험 도구는 엔진의 `/clear` 를 흉내만 낸다. 맥에서 `auto_continue` 를 켜고 `/sos:mods install continue` 뒤, 가드가 알릴 때 요청 → 「mod 접수」 → 턴 뒤 `/clear` → 새 대화 첫 글이 `[clear-resume]` 인지, 앱 로그에 `Stopping session` 이 없는지 본다
+- `[clear-keepalive]` 예약 없이도 앱이 세션을 끄지 않는지(요청 8번, D11), 허락을 묻는 모드에서 `$.command.run` 이 묻는지
+- 실제 엔진에서 `prompt.submit` 의 `origin.kind` 가 원격 접속 글에 `bridge` 로 오는지(D9), 다른 세션 메시지가 `prompt.submit` 을 일으켜 대기 중인 비우기를 취소하는지
+- 리눅스·터미널: 터미널은 접수하지 않으므로(D12) 동작이 바뀌지 않는다. 리눅스 데스크톱 앱은 시험하지 않았다
+

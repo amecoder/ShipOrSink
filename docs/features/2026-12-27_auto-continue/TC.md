@@ -20,7 +20,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | TC-001-1 | AC-01 | N | `plugin.json`, README | `auto_continue` boolean 기본 false, `resume_hooks` boolean 기본 true, README 표에 두 줄 | `auto::tc_001_1` |
 | TC-001-2 | AC-01 | N | `hooks.json` | 저장 SessionEnd(빈 matcher), 깨우기 SessionStart clear asyncRewake, 첫 글 UserPromptSubmit, 복구 SessionStart compact\|clear 각 한 번 | `auto::tc_001_2` |
 | TC-001-3 | AC-01 | B | `resume_hooks=false` 로 네 훅 | 모두 exit 0, 출력 없음, HANDOFF·데이터 폴더 그대로 | `auto::tc_001_3` |
-| TC-002-1 | AC-02 | R | H1: 블록 둘이 있는 기록, clear 종료 | 마지막 블록만, 첫 `## ` 앞, 세션 앞 8자, 본문 보존 | `save::tc_002_1` |
+| TC-002-1 | AC-02 | R | H1: 블록 둘이 있는 기록, clear 종료 | 마지막 블록만, 첫 `##` 제목 앞, 세션 앞 8자, 본문 보존 | `save::tc_002_1` |
 | TC-002-2 | AC-02 | R | H2·H3: 다시 clear, logout·other 종료 | 표식 1쌍, 새 내용, 다른 종료도 저장 | `save::tc_002_2` |
 | TC-002-3 | AC-02 | R | H4·H5: 블록 없음, 코드 블록·하위 에이전트 | 파일 그대로, 실제 블록만 | `save::tc_002_3` |
 | TC-002-4 | AC-02 | R | H6·H7·H9: `없음`, 파일 없음, 깨진 입력 | 없음으로 교체, 새로 만듦, exit 0·Traceback 없음 | `save::tc_002_4` |

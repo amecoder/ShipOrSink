@@ -49,7 +49,7 @@ AC 는 [SPEC.md](SPEC.md), 테스트 케이스는 [TC.md](TC.md), 결정은 [DEC
 | `hooks/resume_save.py` | SessionEnd: 남길 절 고르기(자기 절·보여 준 절만 바꿈, 다른 기기 절은 남김), 렌더, 잠금, 원자적 쓰기 | ≤ 300 |
 | `hooks/resume_wake.py` | SessionStart clear: 목록 + 규칙을 stderr, exit 2 | ≤ 100 |
 | `hooks/resume_first.py` | UserPromptSubmit: 두 길(기록 파일 있음/없음), additionalContext | ≤ 200 |
-| `hooks/resume_recover.py` | SessionStart compact\|clear: 앞부분 발췌(두 번째 `## ` 전, 60줄), 핵심 절, git | ≤ 150 |
+| `hooks/resume_recover.py` | SessionStart compact\|clear: 앞부분 발췌(두 번째 `##` 제목 전, 60줄), 핵심 절, git | ≤ 150 |
 | `hooks/restate_app.py` | 앱이 보낸 글 판정(`<task-notification>`, 세션 사이 알림, CI, 다른 세션·팀원 메시지) — `restate_gate.py` 에서 옮김 | ≤ 80 |
 | `hooks/restate_continue.py` | 잠긴 턴에 통과시킬 비우기 요청 명령인지 | ≤ 60 |
 | `hooks/restate_choice.py` | 기존 「둘다 ~자」 + 새 「선택지 하나」 판정 | ≤ 200 |

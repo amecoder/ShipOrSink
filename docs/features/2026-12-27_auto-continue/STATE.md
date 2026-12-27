@@ -10,7 +10,7 @@ date: 2026-12-27
 
 ```yaml
 mode: tdd
-stage: green  # GREEN committed; verify and measure next
+stage: done  # GREEN cac1534, measured; PR not opened (coordinator's scope)
 done:
   script: docs/features/2026-12-27_auto-continue/done.sh
   frozen: docs/features/2026-12-27_auto-continue/done.sh.frozen
@@ -34,6 +34,12 @@ branch: feat/auto-continue
 - `bash tests/test-continue-mod.sh` → 1/2 (mod 모듈 없음)
 - `bash tests/test-auto-continue.sh TC-001`·`TC-009`·`TC-010`·`TC-011`·`TC-014`·`TC-015`·`TC-016` → 2/12, 4/10, 1/30, 17/6, 8/4, 1/4, 1/6
 - 되짚기 장치 기준선(요청 13번 표): 범위 있는 답 뒤 「리눅스」·「빼기」·앞부분 「원래 기기로」는 지금 잠김(FAIL 4), 나머지 다섯 줄(잠김 넷·「둘다 고치자」 풀림)은 지금도 기대대로다. 다른 세션·팀원 메시지는 풀린 턴을 다시 잠근다(FAIL 3, 요청 4번 재현). 잠긴 턴에서 요청 명령은 막힌다(FAIL 3)
+
+## 검증 (2026-12-27)
+
+`DONE 17/17` exit 0(샌드박스 밖, 237초), `CRITERIA 21/21 (수동 1)` exit 0. 자세한 수치는 `MEASURE.md` 「결과」.
+
+작업 중 한 번, 이 세션의 되짚기 장치가 턴을 잠가 `tests/test-sos-mods.sh` Edit 하나가 막혔다(22:10 무렵). 우회하지 않고 멈췄고, 코디네이터가 사용자 승인으로 풀렸다고 알린 뒤 같은 Edit 을 다시 했다.
 
 ## 잠금을 푼 기록
 
