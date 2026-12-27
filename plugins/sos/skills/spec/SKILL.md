@@ -17,6 +17,8 @@ description: >-
 3. **AC 쓰기**: SPEC.md 의 AC 는 `AC-01` 부터 번호를 붙이고, 관찰 가능한 결과로 쓴다. 예: "틀린 비밀번호로 로그인하면 401 과 `invalid_credentials` 를 돌려준다". 구현 방법은 쓰지 않는다. 번호는 다시 쓰지 않는다.
 4. **측정 설계**: [measure.md](../../references/measure.md) 의 틀로 기능 폴더에 `MEASURE.md` 를 쓰고 가설·기준선·판정 기준·측정 방법 네 절을 채운다. 기준선은 지금 트리에서 명령을 실제로 돌려 잰 값이다. 새 시험의 FAIL 수는 `sos:build` 의 RED 커밋 때 더한다. 측정 방법의 명령마다 맡는 AC 번호를 붙인다.
    SPEC 승인을 구하기 전에 `python3 "<sos>/scripts/measure-check.py" design docs/features/<기능>/MEASURE.md` 가 exit 0 인지 확인한다(`<sos>` 는 이 스킬의 Base directory 에서 두 단계 위). exit 1 이면 stderr 의 빠진 절을 채우고 다시 돌린다. 결과 절은 비워 두고 `sos:ship` 전에 채운다.
+5. **완료 기준요건**: AC 를 정하면서 같은 `MEASURE.md` 에 「완료 기준요건」 표를 쓴다([measure.md](../../references/measure.md#완료-기준요건)). 기준요건마다 확인 명령 하나와 통과 기준(`exit N`, `출력에 「글」`, ` · ` 로 이은 것, 또는 `수동`)을 적고, 맡는 AC 번호를 `K3 (AC-05)` 처럼 붙인다. AC 밖의 완료 조건(전체 `done.sh`, 린트, 리뷰 [필수] 0건)도 줄로 넣는다. 명령은 셸 없이 저장소 루트에서 돈다.
+   SPEC 승인을 구하기 전에 `python3 "<sos>/scripts/measure-check.py" criteria docs/features/<기능>/MEASURE.md` 가 exit 0 인지 확인하고, 그 출력 표를 사용자에게 보이는 승인 묶음에 그대로 넣는다 — 무엇을 보고 끝났다고 할지를 승인받는 것이다.
 
 ## 기존 스펙이 바뀔 때 — 변경 델타
 
@@ -31,4 +33,4 @@ description: >-
 
 ## 끝나는 조건
 
-SPEC.md 의 모든 AC 가 관찰 가능한 결과로 적혔고, `MEASURE.md` 가 `measure-check.py design` 을 통과했고, 사용자가 SPEC 을 승인했다. 델타가 있으면 `sos:regress` 충돌 점검까지 끝났다.
+SPEC.md 의 모든 AC 가 관찰 가능한 결과로 적혔고, `MEASURE.md` 가 `measure-check.py design` 과 `criteria` 를 통과했고, 기준요건 표를 승인 묶음에 보였고, 사용자가 SPEC 을 승인했다. 델타가 있으면 `sos:regress` 충돌 점검까지 끝났다.

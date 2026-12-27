@@ -24,7 +24,11 @@ from __future__ import annotations
 #   changed, else a PASS result (or 「건너뜀: effects.sh 없음」 when HEAD has no
 #   recorder) whose section in the PR body matches; it never records again,
 # - the feature's MEASURE.md passes `measure-check.py result`: the re-measured
-#   value and a 판정 line are written (measure_problems; start checks design).
+#   value and a 판정 line are written (measure_problems; start checks design
+#   and that the 「완료 기준요건」 table is readable),
+# - `measure-check.py criteria --run` passes: every check command of the
+#   criteria table, run here on that HEAD, meets its 통과 기준; rows of later
+#   tasks (their ACs not yet required) are left out (criteria_gate_problems).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
 # (`sos_stealth.py review-path --pr N`), so saving one changes no commit. The
 # file name carries the reviewed HEAD: after a new push the old review no longer
@@ -93,8 +97,11 @@ def review_problem(review: Path) -> str | None:
     return None
 
 
+MEASURE_WHAT = {"design": "측정 설계", "result": "측정 결과", "criteria": "완료 기준요건"}
+
+
 def measure_problems(fd: Path, mode: str) -> list[str]:
-    """Why `measure-check.py <mode>` refuses the feature's MEASURE.md (design at start, result at merge)."""
+    """Why `measure-check.py <mode>` refuses the feature's MEASURE.md (design and criteria at start, result at merge)."""
     measure = fd / "MEASURE.md"
     try:
         proc = subprocess.run(
@@ -112,9 +119,30 @@ def measure_problems(fd: Path, mode: str) -> list[str]:
         x for x in proc.stderr.splitlines() if x.strip() and not x.startswith("[sos")
     ]
     return [
-        f"MEASURE.md 측정 {'설계' if mode == 'design' else '결과'} 검사(measure-check.py {mode}) 실패: "
+        f"MEASURE.md {MEASURE_WHAT[mode]} 검사(measure-check.py {mode}) 실패: "
         + ("; ".join(why) or f"exit {proc.returncode}")
     ]
+
+
+def criteria_gate_problems(
+    root: Path, fd: Path, required: set[str] | None, spent: float
+) -> tuple[list[str], float]:
+    """(why `measure-check.py criteria --run` does not pass, seconds spent so far including it)."""
+    started = time.monotonic()
+    budget = max(30, int(BASH_BUDGET - spent))
+    argv = [sys.executable, str(HERE / "measure-check.py"), "criteria", str(fd / "MEASURE.md"),
+            "--run", "--total", str(budget)]
+    if required:
+        argv += ["--acs", ",".join(sorted(required))]
+    rc, out = run(argv, root, budget + 30, tail=None)
+    spent += time.monotonic() - started
+    if rc == 0:
+        return [], spent
+    lines = out.splitlines()
+    failed = [ln.split("|")[1].strip() for ln in lines if ln.startswith("| K") and "| FAIL" in ln]
+    total = next((ln for ln in reversed(lines) if ln.startswith("CRITERIA ")), "")
+    why = (f"{total}, 실패한 줄: {', '.join(failed)}" if total else (lines[-1:] or [f"exit {rc}"])[0])
+    return [f"MEASURE.md 완료 기준요건 검사(measure-check.py criteria --run) 실패: {why}"], spent
 
 
 def check_problems(
@@ -331,6 +359,8 @@ def gate(
         code, why_done, _ = judge(rc, out, required, checks)
         if code:
             problems.append(" ".join(why_done) + f" 끝부분:\n{out[-800:]}")
+    found, spent = criteria_gate_problems(root, fd, required, spent)
+    problems += found
     no_ci = False
     if not wait:
         why, no_ci = ci_problem(root, pr, False)

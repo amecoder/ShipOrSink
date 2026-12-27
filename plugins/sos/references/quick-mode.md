@@ -59,7 +59,7 @@ spec.md, design doc, CLAUDE.md 등 프로젝트 맥락이 있으면 읽는다 (�
 
 **done.sh 작성 (구현 전)**: `$ARGUMENTS` 에서 완료 조건을 AC-01.. 로 뽑아 하나에 `check` 한 줄씩 `done.sh` 로 쓴다. 위치는 커밋되지 않는 `$DONE_DIR/done.sh` 다 — `DONE_DIR` 계산(절대 git dir, 브랜치 이름 퍼센트 인코딩, detached HEAD 면 중단)은 [done-loop.md 계약](done-loop.md#donesh-계약)의 스니펫을 그대로 쓴다. 한 번 돌려 `baseline.txt` 에 남기고(새 동작 AC 는 FAIL 이어야 한다) `cp done.sh done.sh.frozen` 으로 동결한다. quick 은 시안 컨펌 말고는 승인 단계가 없으므로 **구현 시작 시점이 동결 시점**이고, 진행 메모에 AC 목록을 한 번 보여 준다. 명령으로 확인할 수 없는 AC 는 MANUAL 로 두지 않고 사용자에게 묻는다.
 
-**측정 설계 (구현 전)**: [measure.md](measure.md) 의 틀로 `$DONE_DIR/MEASURE.md` 를 쓴다. 가설과 판정 기준을 채우고, 측정 방법에는 done.sh 의 AC 번호와 그 명령을 적는다. 기준선은 구현 전에 재서 적는다 — 방금 남긴 `baseline.txt` 의 done.sh 출력(새 동작 AC 의 FAIL 수)과 그 명령이 기준선이다. `python3 "<sos>/scripts/measure-check.py" design "$DONE_DIR/MEASURE.md"` 가 exit 0 이어야 Step 1 로 간다(`<sos>` 는 sos 설치본, cycle 스킬 Base directory 에서 두 단계 위). 이 파일도 커밋되지 않는 `$DONE_DIR` 에 두고, 내용은 PR 본문 「가설·검증」 표로 옮긴다.
+**측정 설계 (구현 전)**: [measure.md](measure.md) 의 틀로 `$DONE_DIR/MEASURE.md` 를 쓴다. 가설과 판정 기준을 채우고, 측정 방법에는 done.sh 의 AC 번호와 그 명령을 적는다. 기준선은 구현 전에 재서 적는다 — 방금 남긴 `baseline.txt` 의 done.sh 출력(새 동작 AC 의 FAIL 수)과 그 명령이 기준선이다. 측정 방법 뒤에는 「완료 기준요건」 표([measure.md](measure.md#완료-기준요건))를 쓴다 — 기준요건마다 확인 명령과 통과 기준. `python3 "<sos>/scripts/measure-check.py" design "$DONE_DIR/MEASURE.md"` 와 `criteria "$DONE_DIR/MEASURE.md"` 가 exit 0 이어야 Step 1 로 간다(`<sos>` 는 sos 설치본, cycle 스킬 Base directory 에서 두 단계 위). 이 파일도 커밋되지 않는 `$DONE_DIR` 에 두고, 내용은 PR 본문 「가설·검증」 표로 옮긴다.
 
 quick 은 가볍게 유지한다. `STATE.md` 와 Done Loop 표는 **첫 실패 반복이 나온 뒤에야** `$DONE_DIR/STATE.md` 로 만든다 — 첫 반복에 통과하면 남길 기록이 `baseline.txt` 와 마지막 done.sh 출력뿐이다.
 
@@ -279,7 +279,7 @@ bash "$DONE_DIR/done.sh"; echo "exit=$?"
 
 F 를 확정한다. 종료 코드가 0·1 이 아니거나 `DONE` 줄이 없거나 파일이 없으면 F 에 `DONESH` 를 넣고 곧바로 BLOCKED 다(fail-closed). F 가 비고 exit 0 이면, 마지막 Co-Review 를 하고 수정이 없으면 루프를 끝낸다. 수정이 있었으면 다음 반복에서 Step 3·3b 를 다시 돈다. 그 밖에는 Done Loop 표에 한 줄 남기고 멈춤 조건을 검사한 뒤 Step 1 로 돌아간다. 동결본과 다르면 [done-loop.md 「약하게 만들지 않는다」](done-loop.md#donesh-를-약하게-만들지-않는다)를 따른다.
 
-**측정 결과 (ship 전)**: 루프가 끝나면 측정 방법의 명령을 다시 돌려 `$DONE_DIR/MEASURE.md` 「결과」 절에 다시 잰 값과 `판정: 채택` 또는 `판정: 기각` 한 줄을 적는다. 그다음 `python3 "<sos>/scripts/measure-check.py" result "$DONE_DIR/MEASURE.md"` 를 돌린다. exit 1 이면 Step 4 로 가지 않고 빠진 칸을 채운다. `기각` 도 통과이고 그대로 보고한다.
+**측정 결과 (ship 전)**: 루프가 끝나면 측정 방법의 명령을 다시 돌려 `$DONE_DIR/MEASURE.md` 「결과」 절에 다시 잰 값과 `판정: 채택` 또는 `판정: 기각` 한 줄을 적는다. 그다음 `python3 "<sos>/scripts/measure-check.py" result "$DONE_DIR/MEASURE.md"` 를 돌린다. exit 1 이면 Step 4 로 가지 않고 빠진 칸을 채운다. `기각` 도 통과이고 그대로 보고한다. 이어서 완료 기준요건(`criteria --run`)을 `python3 "<sos>/scripts/measure-check.py" criteria "$DONE_DIR/MEASURE.md" --run` 으로 돌린다. exit 0 이 아니면 Step 4 로 가지 않고 FAIL 줄을 고친다. 출력 표는 PR 본문 「가설·검증」 아래와 완료 보고에 그대로 붙인다.
 
 > **[확인 게이트 — 유지]** → 평문 질문: "done.sh exit 0 (DONE N/N). Step 4(Ship/PR 생성)를 진행할까요? (커밋·푸시·PR이 생성됩니다)" — 밖으로 나가는 행동이라 묻는다. 질문에 마지막 done.sh 출력 전문과 측정 결과(채택·기각과 전후 수치)를 붙인다
 

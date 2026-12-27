@@ -4,20 +4,35 @@
   measure-check.py design <MEASURE.md>   the four design sections are filled
   measure-check.py result <MEASURE.md>   design, and the result section has a re-measured value and one verdict
   measure-check.py table  <MEASURE.md>   print the PR 「가설·검증」 table (exit 1 when the design check fails)
+  measure-check.py criteria <MEASURE.md> [--run] [--timeout S] [--total S] [--acs AC-01,AC-02]
+                                         print the 「완료 기준요건」 table; with --run run each check command
+                                         (no shell, from the git root) and fill the result column
 
 Exit 0 passes; exit 1 means incomplete or unreadable (fail-closed), one reason per stderr line.
-The file is only read. The spec, tc, ship skills, quick mode and the stealth gates all call this one script,
+criteria: 0 passes, 1 a row failed or is malformed, 2 the table, the file or the arguments cannot be read.
+design also checks the 「완료 기준요건」 rows when that section exists; a document without it only gets a
+notice (documents merged before the section existed). The file is only read. The spec, tc, ship skills, quick mode and the stealth gates all call this one script,
 so their judgements cannot drift apart.
 """
 
 from __future__ import annotations
 
+import argparse
+import os
 import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import measure_criteria as crit  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+
 DESIGN = ("가설", "기준선", "판정 기준", "측정 방법")
 RESULT = "결과"
+CRITERIA = "완료 기준요건"
+CRITERIA_NOTICE = (
+    "알림: 「완료 기준요건」 절이 없다 — 새 기능은 이 절에 기준요건 표를 쓴다(references/measure.md). "
+    "이 절이 생기기 전의 문서라 실패로 보지 않는다"
+)
 HEADING = re.compile(r"^##\s+(.+?)\s*$")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 PLACEHOLDER = re.compile(r"^\s*(?:[-*]\s*)?(?:<[^<>\n]*>\s*)+$")
@@ -99,7 +114,22 @@ def design_problems(secs: dict[str, str]) -> list[str]:
                 out.append("빠진 절: 기준선(값 없음 — 명령 밖에 잰 숫자를 적는다)")
         elif name == "측정 방법" and not AC_ID.search("\n".join(lines)):
             out.append("빠진 절: 측정 방법(AC 번호 없음 — done.sh 의 AC-NN 을 적는다)")
-    return out
+    return out + criteria_problems(secs)
+
+
+def criteria_problems(secs: dict[str, str]) -> list[str]:
+    """Row problems of the 「완료 기준요건」 section; none when the section is absent (see CRITERIA_NOTICE)."""
+    if CRITERIA not in secs:
+        return []
+    try:
+        rows = crit.parse(secs[CRITERIA])
+    except crit.TableError as e:
+        return [f"{CRITERIA}: {e}"]
+    return [
+        f"{CRITERIA}: {r.rid or r.cells[0]} 줄 오류 — {r.problem}"
+        for r in rows
+        if r.problem
+    ]
 
 
 def result_problems(secs: dict[str, str]) -> list[str]:
@@ -129,22 +159,111 @@ def table(secs: dict[str, str]) -> str:
     return "\n".join(rows)
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in ("design", "result", "table"):
-        print(
-            "쓰는 법: measure-check.py design|result|table <MEASURE.md>",
-            file=sys.stderr,
-        )
-        return 1
-    cmd, path = argv
+def read(path: str) -> str | None:
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        return Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
         print(
             f"MEASURE.md 를 읽을 수 없어: {path} ({type(e).__name__})", file=sys.stderr
         )
+        return None
+
+
+def seconds(text: str) -> float:
+    value = float(text)
+    if not 0 < value <= 86400:
+        raise argparse.ArgumentTypeError("0 보다 크고 86400 이하의 초")
+    return value
+
+
+def ac_list(text: str) -> set[str]:
+    items = {x.strip() for x in text.split(",") if x.strip()}
+    if not items or any(not re.fullmatch(r"AC-\d\d", x) for x in items):
+        raise argparse.ArgumentTypeError("AC-01,AC-02 꼴")
+    return items
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:  # usage errors exit 2 with one Korean line
+        print(
+            f"쓰는 법: measure-check.py criteria <MEASURE.md> [--run] [--timeout S] [--total S] "
+            f"[--acs AC-01,AC-02] ({message})",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+
+def criteria_main(argv: list[str]) -> int:
+    ap = Parser(prog="measure-check.py criteria", add_help=False)
+    ap.add_argument("path")
+    ap.add_argument("--run", action="store_true")
+    ap.add_argument("--timeout", type=seconds, default=600.0)
+    ap.add_argument("--total", type=seconds, default=None)
+    ap.add_argument("--acs", type=ac_list, default=None)
+    a = ap.parse_args(argv)
+    head = f"[sos 기준요건 검사] {a.path}"
+    text = read(a.path)
+    if text is None:
+        return 2
+    secs = sections(text)
+    if CRITERIA not in secs:
+        print(
+            head + "\n「완료 기준요건」 절이 없어 — references/measure.md 의 틀로 쓴다",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        rows = crit.parse(secs[CRITERIA])
+    except crit.TableError as e:
+        print(f"{head}\n{e}", file=sys.stderr)
+        return 2
+    bad = [f"{r.rid or r.cells[0]} 줄 오류 — {r.problem}" for r in rows if r.problem]
+    if bad:
+        print(head + "".join(f"\n{b}" for b in bad), file=sys.stderr)
+    if not a.run:
+        print(crit.render(rows, [crit.static_result(r) for r in rows]))
+        return 1 if bad else 0
+    return criteria_run(a, rows)
+
+
+def criteria_run(a: argparse.Namespace, rows: list[crit.Row]) -> int:
+    root = crit.git_root(Path(a.path).resolve())
+    if root is None:
+        print(
+            f"[sos 기준요건 검사] {a.path} 는 git 저장소 밖이야 — 저장소의 문서만 돌린다",
+            file=sys.stderr,
+        )
+        return 2
+    count = sum(1 for r in rows if r.argv and not crit.later(r, a.acs))
+    print(
+        f"[sos 기준요건] {a.path} 의 명령 {count}개를 저장소 루트 {root} 에서 셸 없이 돌린다",
+        file=sys.stderr,
+        flush=True,
+    )
+    results, passed, judged, manual = crit.run_all(
+        rows, root, a.timeout, a.total, a.acs
+    )
+    print(crit.render(rows, results))
+    print(f"\nCRITERIA {passed}/{judged} (수동 {manual})")
+    return 0 if judged and passed == judged else 1
+
+
+def main(argv: list[str]) -> int:
+    if argv and argv[0] == "criteria":
+        return criteria_main(argv[1:])
+    if len(argv) != 2 or argv[0] not in ("design", "result", "table"):
+        print(
+            "쓰는 법: measure-check.py design|result|table|criteria <MEASURE.md>",
+            file=sys.stderr,
+        )
+        return 1
+    cmd, path = argv
+    text = read(path)
+    if text is None:
         return 1
     secs = sections(text)
+    if CRITERIA not in secs:
+        print(CRITERIA_NOTICE, file=sys.stderr)
     problems = design_problems(secs)
     if cmd == "result":
         problems += result_problems(secs)
