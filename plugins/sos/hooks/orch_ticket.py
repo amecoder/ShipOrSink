@@ -2,7 +2,7 @@
 """Signed approval tickets: work the user approved on another machine.
 
 The user approves a task document once, on the machine that hands out work. That machine signs a ticket
-holding the document's hash, the repository, the allowed machines, an expiry and how often it may be used.
+holding the document's hash, the repository, the allowed machines, an expiry and what it is for; it works once.
 A prompt that carries a good ticket is then as good as the user's approval for that one document, so the
 restate gate unlocks the turn (restate_gate.py) and a paused stealth run may go on (stealth_loop.py).
 
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import fcntl
 import hashlib
 import json
 import os
@@ -30,7 +29,8 @@ from typing import Any
 
 TAIL_BYTES = 400_000
 INTERRUPTED = "[Request interrupted by user"
-CROSS_SESSION = "<cross-session-message"
+FOLLOW_UPS = ("say", "revive")
+SAME_PROMPT = 30  # seconds between two hooks reading one prompt, at most
 NAMESPACE = "orch-ticket"
 SIGNER = "orchestrator"
 FORM = re.compile(
@@ -39,10 +39,10 @@ FORM = re.compile(
     re.S,
 )
 # What Claude Code puts around a message from another session. Any other text next to the ticket was not
-# signed, so it must not ride in on the approval.
-WRAPPER = re.compile(
-    r"\s*(?:<cross-session-message\b[^<>]*>\s*\0\s*</cross-session-message>|\0)\s*"
-)
+# signed, so it must not ride in on the approval; the attributes are the known three, short, on one line.
+OPENING = r'<cross-session-message(?: from(?:-name|-mode)?="[^"<>\n]{0,120}")+>'
+WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
+PEER = re.compile(rf"\s*{OPENING}.*</cross-session-message>\s*", re.S)
 REMOTE = re.compile(r"[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 
 
@@ -52,7 +52,7 @@ def public_key() -> str:
 
 def from_session(prompt: str) -> bool:
     """True when another session, not the user, wrote this prompt."""
-    return prompt.lstrip().startswith(CROSS_SESSION)
+    return PEER.fullmatch(prompt) is not None
 
 
 def armor(signature: bytes) -> str:
@@ -89,12 +89,6 @@ def repo_of(cwd: str) -> str:
     return found[1] if found else ""
 
 
-def spent(user: str, key: str) -> bool:
-    """Whether this reader has counted a use of this ticket."""
-    ledger = Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", f"{user}.json")
-    return ledger.exists() and int(json.loads(ledger.read_text(encoding="utf-8")).get(key, 0)) > 0
-
-
 def mid_turn(transcript: str) -> bool:
     """Whether the session is in the middle of a turn: its last reply called a tool, and nobody stopped it
     since. A transcript that cannot be read counts as idle."""
@@ -118,27 +112,38 @@ def mid_turn(transcript: str) -> bool:
     return False
 
 
-def spend(user: str, key: str, limit: int) -> bool:
-    """Count one use for this reader (the gate and stealth see the same prompt, so each counts its own)."""
-    ledger = Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", f"{user}.json")
+def spend(user: str, ticket: dict[str, Any], session: str) -> bool:
+    """Use the ticket up. The gate and stealth see the same prompt, each in its own process, so both may
+    take it, but the second only right after the first: a ticket one of them missed cannot come back later.
+    A follow-up (say, revive) counts only in the session its task was started in."""
+    import fcntl  # not on Windows: accept() then refuses, and nothing changes for a user without the option
+
+    ledger = Path(os.environ["CLAUDE_PLUGIN_DATA"], "orch", "used.json")
     ledger.parent.mkdir(parents=True, exist_ok=True)
     with open(ledger.with_suffix(".lock"), "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         used = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {}
-        count = int(used.get(key, 0))
-        if count >= limit:
+        if ticket["kind"] in FOLLOW_UPS:
+            start = used.get(ticket["parent"], {})
+            if start.get("kind") != "start" or start.get("session") != session:
+                return False
+        now = time.time()
+        fresh = {"kind": ticket["kind"], "session": session, "at": now, "by": []}
+        entry = used.get(ticket["nonce"], fresh)
+        if user in entry["by"] or entry["session"] != session or now - entry["at"] > SAME_PROMPT:
             return False
         tmp = ledger.with_suffix(".tmp")
-        tmp.write_text(json.dumps({**used, key: count + 1}), encoding="utf-8")
+        entry = {**entry, "by": [*entry["by"], user]}
+        tmp.write_text(json.dumps({**used, ticket["nonce"]: entry}), encoding="utf-8")
         os.replace(tmp, ledger)
     return True
 
 
-def accept(prompt: str, cwd: str, user: str) -> str | None:
-    """The ticket's kind (start, revive, event, say) when the prompt carries a good one, else None."""
+def accept(prompt: str, cwd: str, user: str, session: str) -> str | None:
+    """The ticket's kind (start, say, revive, event) when the prompt carries a good one, else None."""
     key = public_key()
     found = FORM.search(prompt) if key else None
-    if found is None:
+    if found is None or not session:
         return None
     if WRAPPER.fullmatch(f"{prompt[: found.start()]}\0{prompt[found.end() :]}") is None:
         return None
@@ -149,19 +154,20 @@ def accept(prompt: str, cwd: str, user: str) -> str | None:
         if exact != f"{found['body']}.{found['sig']}" or not signed(body, signature, key):
             return None
         ticket: dict[str, Any] = json.loads(body)
-        kind = found["kind"]
         here = socket.gethostname().split(".")[0].lower()
-        if kind == "event":
-            fits = here == ticket["home"]
-        else:
-            fits = here in ticket["hosts"] and repo_of(cwd) == ticket["repo"]
+        fits = here in ticket["hosts"] and repo_of(cwd) == ticket["repo"] and found["kind"] == ticket["kind"]
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
         if not fits or document != ticket["doc"] or time.time() >= ticket["exp"]:
             return None
-        # a follow-up only counts where its task was started
-        if kind == "say" and not spent(user, f"{ticket['parent']}:start"):
-            return None
-        limit = int(ticket["uses"].get(kind, 0))
-        return kind if spend(user, f"{ticket['nonce']}:{kind}", limit) else None
-    except (OSError, ValueError, LookupError, TypeError, AttributeError, binascii.Error, subprocess.SubprocessError):
+        return str(ticket["kind"]) if spend(user, ticket, session) else None
+    except (
+        ImportError,
+        OSError,
+        ValueError,
+        LookupError,
+        TypeError,
+        AttributeError,
+        binascii.Error,
+        subprocess.SubprocessError,
+    ):
         return None

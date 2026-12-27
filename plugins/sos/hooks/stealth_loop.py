@@ -155,13 +155,15 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
+    sid, kind = str(data.get("session_id") or ""), None
     if public_key():
-        if accept(prompt, str(cwd), "stealth") == "revive":
+        kind = accept(prompt, str(cwd), "stealth", sid)
+        if kind == "revive":
             prompt = REVIVE
-        elif from_session(prompt):
-            return None  # another session's words do not pause a run
+        elif kind or from_session(prompt):
+            return None  # work handed over, or another session's words: neither pauses a run
     with locked(cwd):
-        note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))
+        note = prompt_locked(cwd, prompt, sid, own_only=kind == "revive")
     if note is None:
         return None
     return {
@@ -172,7 +174,8 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
+def prompt_locked(cwd: Path, prompt: str, sid: str, own_only: bool = False) -> str | None:
+    """own_only: a signed revive goes on with the run this very session drove, never with another one."""
     found = load(cwd)
     if found is None:
         return None
@@ -180,6 +183,8 @@ def prompt_locked(cwd: Path, prompt: str, sid: str) -> str | None:
     if state.get("status") != "running":
         return None
     owner = owns(cwd, state, sid)
+    if own_only and state.get("session_id") != sid:
+        return None
     # A person's resume words in a new session where the run lives take the run
     # over, paused or not (a closed terminal leaves it running and bound to a
     # dead session); a session elsewhere cannot take it.

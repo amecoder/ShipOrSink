@@ -544,6 +544,21 @@ JUDGING = {"tool_locked": False, "prompt_locked": False}
 
 
 def run_prompt(data: dict[str, Any]) -> None:
+    """With orch_public_key set, one prompt of a session at a time: a message from another session may keep
+    the state it read, and must not write that over the lock of a user's prompt that came in meanwhile."""
+    if not (public_key() and os.environ.get("CLAUDE_PLUGIN_DATA")):
+        judge_prompt(data)
+        return
+    import fcntl
+
+    path = f"{state_path(session_of(data))}.lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        judge_prompt(data)
+
+
+def judge_prompt(data: dict[str, Any]) -> None:
     """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
     leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
     prompt = str(data.get("prompt") or "")
@@ -570,7 +585,7 @@ def run_prompt(data: dict[str, Any]) -> None:
     JUDGING["prompt_locked"] = True
     custom = custom_words()
     try:
-        if accept(prompt, str(data.get("cwd") or ""), "gate"):
+        if accept(prompt, str(data.get("cwd") or ""), "gate", session_of(data)):
             verdict = ("unlocked", "ticket")
         elif keeps:
             verdict = ("unlocked", "peer-message")
