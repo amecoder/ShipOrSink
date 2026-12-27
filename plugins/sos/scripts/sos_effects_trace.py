@@ -21,9 +21,10 @@ from __future__ import annotations
 #     not JSON, an unknown shape, a wrong type, a duplicate span_id, too deep,
 #     or more than MAX_BYTES / MAX_SPANS
 # Only service and span names reach the picture, masked by construction
-# (scrub): span names may end up in a public PR body, so a masked key or an
-# auth scheme word hides the whole rest of its part of the name, a header key
-# the whole rest of the name, long letter+digit runs are masked anywhere, and
+# (scrub): span names may end up in a public PR body, so from the first masked
+# key or auth scheme word (matched literally, case ignored, after NFKC and
+# without invisible characters) everything to the end of the name is hidden,
+# whatever separates it; long letter+digit runs are masked anywhere, and
 # markers already in the input are never trusted; times become <시각>, UUIDs
 # <ID>. Attributes and ids are never written. The span file is read once and
 # deleted.
@@ -37,6 +38,7 @@ import math
 import os
 import re
 import stat
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -54,12 +56,8 @@ MAX_BYTES = 8 * 1024 * 1024  # a span file larger than this is not read
 MAX_SPANS = 20000
 MAX_ARROWS = 200  # arrows drawn; the rest is counted in "hidden"
 MAX_LABEL = 120  # characters of a name before it is cut
-# header names whose whole value is a credential, and auth schemes followed by one
-HEADER_KEYS = frozenset(
-    {"authorization", "proxy-authorization", "cookie", "set-cookie"}
-)
-SCHEMES = "bearer|basic|token|digest|negotiate|apikey"
-SEGMENT = re.compile(r"([,;|&\n])")  # kept by split: odd items are the separators
+# auth scheme words: like a masked key, they hide the rest of the name
+SCHEMES = frozenset({"bearer", "basic", "token", "digest", "negotiate", "apikey"})
 SECRET_LEN = 20
 SECRET_RUN = re.compile(r"[A-Za-z0-9+/_=.-]{%d,}" % SECRET_LEN)
 NONE_NOTE = "N/A: OpenTelemetry 없음"
@@ -314,44 +312,35 @@ def _secret_part(p: str) -> str:
     return MASKED if looks and any(c.isdigit() for c in p) else p
 
 
-def _segment(seg: str, keys: frozenset[str]) -> str:
-    """One part of a name between , ; | & or line ends: after a masked key or an
-    auth scheme word, the whole rest of the part is masked, whatever it holds."""
-    names = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
-    cuts = [
-        m.end()
-        for m in (
-            re.search(rf"(?i)(?:{names})\s*[=:]\s*", seg),
-            re.search(rf"(?i)\b(?:{SCHEMES})\b[\s:=]+(?=\S)", seg),
-        )
-        if m
-    ]
-    if not cuts:
-        return SECRET_RUN.sub(_secret, seg)
-    return SECRET_RUN.sub(_secret, seg[: min(cuts)]) + MASKED
+def _normal(text: str) -> str:
+    """NFKC form without invisible format characters (zero-width, soft hyphen)."""
+    text = unicodedata.normalize("NFKC", text)
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
 
 
 def scrub(text: str, mask: frozenset[str], volatile: frozenset[str], key: str) -> str:
     """A name as it may be written: masked by construction, markers in it untrusted.
 
-    A masked or volatile key name (service, name) hides the whole name. Times
-    become <시각> and UUIDs <ID>. A header key (authorization, cookie) hides
-    the rest of the name; any other masked key and any auth scheme word hide
-    the rest of their part; long letter+digit runs are masked anywhere."""
-    keys = DEFAULT_MASK | {m.lower() for m in mask}
+    A masked or volatile key name (service, name) hides the whole name. From
+    the first masked key or auth scheme word anywhere in the name, everything
+    after it (past a few spaces, = or :) to the end of the name is <가림>; no
+    separator can end that. Long letter+digit runs before it are masked too.
+    Times become <시각> and UUIDs <ID>."""
+    keys = DEFAULT_MASK | {_normal(m).lower() for m in mask}
     if key in keys:
         return MASKED
     if key in {v.lower() for v in volatile}:
         return VOLATILE
-    text = UUID_RE.sub("<ID>", ISO_RE.sub(TIME, text))
-    headers = "|".join(re.escape(k) for k in sorted(keys & HEADER_KEYS))
-    m = re.search(rf"(?i)(?:{headers})\s*[=:]", text) if headers else None
-    tail = ""
-    if m:  # the header key is kept, everything after it goes
-        text, tail = text[: m.start()], f"{m.group(0)} {MASKED}"
-    parts = SEGMENT.split(text)
-    out = "".join(p if i % 2 else _segment(p, keys) for i, p in enumerate(parts))
-    return out + tail
+    text = UUID_RE.sub("<ID>", ISO_RE.sub(TIME, _normal(text)))
+    words = sorted(keys | SCHEMES, key=len, reverse=True)
+    m = re.search("|".join(re.escape(w) for w in words), text, re.IGNORECASE)
+    if m is None:
+        return SECRET_RUN.sub(_secret, text)
+    rest = text[m.end() :]
+    sep = re.match(r"[ =:]{0,3}", rest)
+    gap = sep.group(0) if sep else ""
+    head = SECRET_RUN.sub(_secret, text[: m.start()]) + m.group(0) + gap
+    return head + MASKED if rest[len(gap) :] else head
 
 
 def escape(text: str) -> str:
