@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Backend evidence: regression tests of the review findings on the T2 branch
-# (sos_effects_deps.py). r1_<n> is the test of [필수] n (review of 2026-12-27).
+# (sos_effects_deps.py). r1_<n> is the test of [필수] n of the first review,
+# r2_<n> of the second one (both 2026-12-27).
 # Usage: test-ship-effects-deps-review.sh [prefix]   e.g. r1_3 runs only that case.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
@@ -89,12 +90,55 @@ r1_5_python_too_deep() {  # one file ast cannot parse does not stop the run
   chk "EFFECTS SKIP" last_starts "EFFECTS SKIP"
   chk "status SKIP recorded" status_is SKIP
   new_is '[["app/orders.py", "app/payments.py"]]'
+  is "deps.unread names the file" '["app/big.py"]' "$(rq 'r.get("deps", {}).get("unread")')"
+}
+
+# --- second review ----------------------------------------------------------------
+
+# js_case BODY: HEAD's server/app.ts is BODY; its one real edge is ./util
+js_case() {
+  base_tree ts_files
+  printf '%s\n' "$1" > "$R/server/app.ts"
+  fx_commit; fx_run run main
+  new_is '[["server/app.ts", "server/util.ts"]]'
+}
+r2_1_js_spread_require() {  # require after a spread operator
+  js_case "const obj = {...require('./util')};
+export const app = obj;"
+}
+r2_2_js_template_code() {  # require inside a template literal's ${ … }
+  # shellcheck disable=SC2016  # the JS template literal, not a shell expansion
+  js_case 'const s = `v${require('"'"'./util'"'"').x}`;
+export const app = s;'
+}
+r2_3_js_regex_literal() {  # a quote inside a regex literal opens no string
+  js_case "const re = /'/; const x = require('./util');
+export const app = [re, x];"
+}
+
+kt_base() {  # the base of kt_case: package a, and package b holding $KT_FILE
+  mkdir -p "$R/k/a" "$R/k/b"
+  printf 'package a\n\nclass A\n' > "$R/k/a/A.kt"
+  printf 'package b\n\n%s\n' "$KT_BODY" > "$R/k/b/$KT_FILE"
+}
+# kt_case FILE BODY IMPORT: package b has FILE (BODY); HEAD's a/A.kt imports IMPORT
+kt_case() {
+  KT_FILE=$1 KT_BODY=$2 base_tree kt_base
+  printf 'package a\n\nimport %s\n\nclass A\n' "$3" > "$R/k/a/A.kt"
+  fx_commit; fx_run run main
+  new_is '[["a", "b"]]'
+}
+r2_4_kotlin_enum_class() {  # enum class Color in Colors.kt: the name is Color
+  kt_case Colors.kt 'enum class Color { RED }' b.Color
+}
+r2_5_kotlin_extension_fun() {  # generic extension function
+  kt_case Ext.kt 'fun <T> List<T>.firstOrNullCustom(): T? = firstOrNull()' b.firstOrNullCustom
 }
 
 main() {
   local pat fn n=0
   pat="${1:-}"
-  for fn in $(declare -F | awk '{print $3}' | grep -E '^r1_[0-9]' | sort); do
+  for fn in $(declare -F | awk '{print $3}' | grep -E '^r[12]_[0-9]' | sort); do
     case "$fn" in "$pat"*) ;; *) continue ;; esac
     n=$((n + 1)); CUR="$fn"; echo "$CUR"; "$fn"
   done
