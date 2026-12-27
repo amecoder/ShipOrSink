@@ -2,8 +2,10 @@
 # PR 4c: stealth run — debate (codex + agy, Claude fallback), merge gate
 # (done.sh + CI + review [필수] 0 -> gh pr merge only with the recorded head),
 # and the cycle/done-loop procedure text.
-# shellcheck source=SCRIPTDIR/_lib.sh
-. "$(dirname "$0")/_lib.sh"
+# Usage: test-stealth-run.sh [TC-prefix]. With TC-006 it runs only the measure gate cases (AC-06 of
+# docs/features/2026-12-26_measure-design); without a prefix it runs everything.
+# shellcheck source=SCRIPTDIR/_measure_lib.sh
+. "$(dirname "$0")/_measure_lib.sh"
 CLI="$PLUGIN/scripts/sos_stealth.py"
 DEBATE="$PLUGIN/scripts/sos-debate.py"
 GUARD="$PLUGIN/hooks/stealth_guard.py"
@@ -25,11 +27,67 @@ approved_repo() {
   local r; r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
   for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' > "$r/$F/$d.md"; done
+  measure_doc > "$r/$F/MEASURE.md"
   printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\necho "DONE 1/1"\nexit "${DONE_RC:-0}"\n' > "$r/$F/done.sh"; chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
   (cd "$r" && python3 "$CLI" start --feature-dir "$F" --task T1:one:AC-01 >/dev/null)
   echo "$r"
 }
+
+# measure_repo <result|design|none>: an approved repo on feat/demo with that MEASURE.md, not started
+measure_repo() {
+  local r; r="$(mk_repo)"; TMPS+=("$r")
+  mkdir -p "$r/$F" "$r/docs"
+  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' > "$r/$F/$d.md"; done
+  [ "$1" = none ] || measure_doc "$1" > "$r/$F/MEASURE.md"
+  printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\necho "DONE 1/1"\nexit 0\n' > "$r/$F/done.sh"; chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
+  git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
+  echo "$r"
+}
+mstart() { MOUT="$(cd "$1" && python3 "$CLI" start --feature-dir "$F" --task T1:one:AC-01 2>&1)"; MRC=$?; }
+# mmerge <repo>: merge-ok --pr 7 with every other gate passing (fake gh, a [필수] 0건 review of HEAD)
+mmerge() {
+  local g; g="$(tmpd)"
+  stub "$g" gh 'case "$*" in *"pr checks"*) exit 0;; *statusCheckRollup*) echo 1;; *"pr view"*) git rev-parse HEAD;; esac'
+  printf '[필수] 0건\n' > "$(python3 "$CLI" --cwd "$1" review-path --pr 7)"
+  MOUT="$(cd "$1" && PATH="$g:$PATH" python3 "$CLI" merge-ok --pr 7 2>&1)"; MRC=$?
+}
+tc_006_1() {
+  local r; r="$(measure_repo none)"; mstart "$r"
+  is "no MEASURE.md: start exit 1" 1 "$MRC"
+  chk "names MEASURE.md" contains "$MOUT" "MEASURE.md"
+}
+tc_006_2() {
+  local r; r="$(measure_repo design)"
+  python3 - "$r/$F/MEASURE.md" <<'EOF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read().replace("- `bash tests/x.sh` → FAIL=3", "- 지금 FAIL=3 이다")
+open(p, "w", encoding="utf-8").write(s)
+EOF
+  git -C "$r" commit -qam "baseline without a command"; mstart "$r"
+  is "baseline without a command: start exit 1" 1 "$MRC"
+  chk "names 기준선" contains "$MOUT" "기준선"
+}
+tc_006_3() {
+  local r; r="$(measure_repo design)"; mstart "$r"
+  is "design complete, result empty: start exit 0" 0 "$MRC"
+}
+tc_006_4() {
+  local r; r="$(measure_repo design)"; mstart "$r"
+  mmerge "$r"
+  is "result empty: merge-ok exit 1" 1 "$MRC"
+  chk "names 결과" contains "$MOUT" "결과"
+  chk "no merge command" lacks "$MOUT" "gh pr merge"
+}
+tc_006_5() {
+  local r; r="$(measure_repo design)"; mstart "$r"
+  measure_doc result > "$r/$F/MEASURE.md"; git -C "$r" commit -qam "result measured"
+  mmerge "$r"
+  is "result filled: merge-ok exit 0" 0 "$MRC"
+  chk "prints the merge command" contains "$MOUT" "--match-head-commit $(git -C "$r" rev-parse HEAD)"
+}
+if [ -n "${1:-}" ]; then run_cases 'tc_006_' "$1"; exit $?; fi
 
 echo "R1 debate asks codex and agy, falls back to Claude sub-agents"
 Q="$(tmpd)/q.md"; echo "Retry T1 with approach A or B?" > "$Q"
@@ -291,5 +349,8 @@ grep -rnE "$HOMECACHE" "$PLUGIN" | grep -v 'CLAUDE_CONFIG_DIR' && bad "a plugin 
 grep -q 'stealth\|스텔스' "$DL" && ok "done-loop points at stealth" || bad "done-loop lacks stealth"
 [ ! -e "$PLUGIN/references/ralph-prompt.md" ] && ok "ralph-prompt.md removed" || bad "ralph-prompt.md still there"
 grep -rq 'ralph-prompt\|무인-장시간-실행--ralph-loop' "$PLUGIN" && bad "a link to the removed section remains" || ok "no dead ralph links"
+
+echo "R5 measure gates: start needs the design, merge-ok needs the result"
+for fn in $(declare -F | awk '{print $3}' | grep '^tc_006_' | sort); do CUR="$(printf '%s' "$fn" | tr 'a-z_' 'A-Z-')"; "$fn"; done
 
 summary

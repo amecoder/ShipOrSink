@@ -18,6 +18,8 @@ description: >-
    ```
    지금 커밋의 파일을 임시 폴더로 꺼내 `ast-grep test --skip-snapshot-tests` 와 `ast-grep scan --error` 를 돌린다. 규칙 파일이 없으면 `N/A` 로 넘어간다. 규칙이 있는데 `ast-grep` 이 없거나 낮은 버전이면 FAIL 이고 출력의 설치 명령을 사용자에게 보인다. 걸린 줄마다 `note` 가 고치는 법을 말한다. 하나라도 실패하면 `sos:done` 루프로 돌아간다.
 2. **완료 조건**: `bash <done.sh 절대 경로>` 로 다시 돌려 exit 0 을 확인한다. 스텔스 중이면 대신 `python3 "$SOS_ROOT/scripts/sos_stealth.py" done-check` 를 돌려 exit 0 을 확인한다 — 이 작업과 이미 머지한 작업의 AC 만 보고, 아직 하지 않은 작업의 FAIL 은 뺀다.
+
+   **측정 결과**: 기능 폴더의 `MEASURE.md`(quick 은 `$DONE_DIR/MEASURE.md`) 「측정 방법」 명령을 다시 돌려 「결과」 절에 다시 잰 값과 `판정: 채택` 또는 `판정: 기각` 한 줄을 적는다. 그다음 `python3 "$SOS_ROOT/scripts/measure-check.py" result <MEASURE.md 절대 경로>` 를 돌린다. exit 1 이면 PR 을 만들지 않는다. stderr 의 빠진 칸을 채우고 다시 돌린다. `기각` 도 통과다 — 결과에 맞춰 가설이나 판정 기준을 고치지 않고 표에 그대로 적는다. exit 0 이 나오면 `MEASURE.md` 를 커밋한 뒤 3단계로 간다(quick 의 `$DONE_DIR` 는 커밋되지 않는 자리라 해당 없다). 커밋하지 않은 변경이 남으면 7단계 증거의 `run` 이 ERROR 를 낸다. 9단계 PR 본문의 「가설·검증」 절에는 `python3 "$SOS_ROOT/scripts/measure-check.py" table <MEASURE.md 절대 경로>` 가 낸 표를 붙인다([measure.md](../../references/measure.md)).
 3. **회귀**: `sos:regress` 묶음 모드를 부른다.
 4. **테스트 약화 검사**:
    ```bash
@@ -60,6 +62,7 @@ description: >-
    |---|---|---|
    | 테스트 | `pytest -q` | 42 passed |
    | 완료 조건 | `bash <done.sh 절대 경로>` | DONE 5/5, exit 0 |
+   | 측정 | `measure-check.py result <MEASURE.md>` | 채택 (FAIL 3 → 0) 또는 기각과 이유 |
    | 테스트 약화 | `test-diff-check.py origin/main` | OK |
    | 주석 검사 | `comment-check.py origin/main` | OK |
    | 린트 규칙 | `lint-rules-check.py origin/main` | PASS (규칙 8개) 또는 N/A |
@@ -74,4 +77,4 @@ description: >-
 
 ## 끝나는 조건
 
-PR 이 열렸고, 본문에 검사 결과 표가 있고, 약화 검사와 주석 검사가 OK 이고, 린트 규칙 검사가 PASS 나 N/A 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다). 증거는 푸시한 커밋의 결과가 `PASS` 이고 `verify` 가 exit 0 이거나, `N/A` 다. `SKIP` 이면 표의 증거 줄에 이유가 있다.
+PR 이 열렸고, 본문에 검사 결과 표와 「가설·검증」 표가 있고, `measure-check.py result` 가 exit 0 이고, 약화 검사와 주석 검사가 OK 이고, 린트 규칙 검사가 PASS 나 N/A 이고, 푸시한 커밋에서 겹침 검사가 exit 0 이다(건너뛰었으면 표에 「건너뜀」과 이유가 있다). 증거는 푸시한 커밋의 결과가 `PASS` 이고 `verify` 가 exit 0 이거나, `N/A` 다. `SKIP` 이면 표의 증거 줄에 이유가 있다.

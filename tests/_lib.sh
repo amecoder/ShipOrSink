@@ -33,3 +33,40 @@ summary() {
   echo "PASS=$PASS FAIL=$FAIL"
   [ "$FAIL" -eq 0 ]
 }
+
+# measure_doc [result|design]: a complete MEASURE.md (plugins/sos/references/measure.md) on stdout.
+# design leaves the result section to its placeholder: the design check passes, the result check does not.
+measure_doc() {
+  local result='- `bash tests/x.sh` → FAIL=0
+판정: 채택'
+  [ "${1:-result}" = design ] && result='<ship 전에 같은 명령으로 다시 재서 적는다>'
+  cat <<DOC
+---
+type: measure
+status: approved
+---
+
+# 데모 — 측정 문서
+
+## 가설
+
+검사를 넣으면 빠진 입력이 막힌다. 지금은 아무 말 없이 통과한다.
+
+## 기준선
+
+- \`bash tests/x.sh\` → FAIL=3
+
+## 판정 기준
+
+- 채택: FAIL=0
+- 기각: 빠진 입력 하나라도 통과하면
+
+## 측정 방법
+
+- AC-01: \`bash tests/x.sh\`
+
+## 결과
+
+$result
+DOC
+}

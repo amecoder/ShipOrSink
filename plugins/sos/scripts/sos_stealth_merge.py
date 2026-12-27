@@ -19,7 +19,9 @@ from __future__ import annotations
 #   HEAD and base (sos_results): a result file written by hand is overwritten,
 # - the screen evidence (sos_evidence.py gate): N/A when no screen changed,
 #   else a PASS result whose files are intact and whose PR region matches; it
-#   compares and never takes the evidence again (done.sh runs the tests).
+#   compares and never takes the evidence again (done.sh runs the tests),
+# - the feature's MEASURE.md passes `measure-check.py result`: the re-measured
+#   value and a 판정 line are written (measure_problems; start checks design).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
 # (`sos_stealth.py review-path --pr N`), so saving one changes no commit. The
 # file name carries the reviewed HEAD: after a new push the old review no longer
@@ -84,6 +86,30 @@ def review_problem(review: Path) -> str | None:
     if findings or count:
         return f"리뷰에 [필수] {max(findings, count)}건이 남았어."
     return None
+
+
+def measure_problems(fd: Path, mode: str) -> list[str]:
+    """Why `measure-check.py <mode>` refuses the feature's MEASURE.md (design at start, result at merge)."""
+    measure = fd / "MEASURE.md"
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "measure-check.py"), mode, str(measure)],
+            capture_output=True,
+            text=True,
+            timeout=CHECK_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        return [f"measure-check.py {mode} 를 돌리지 못했어({type(e).__name__})."]
+    if proc.returncode == 0:
+        return []
+    why = [
+        x for x in proc.stderr.splitlines() if x.strip() and not x.startswith("[sos")
+    ]
+    return [
+        f"MEASURE.md 측정 {'설계' if mode == 'design' else '결과'} 검사(measure-check.py {mode}) 실패: "
+        + ("; ".join(why) or f"exit {proc.returncode}")
+    ]
 
 
 def check_problems(
@@ -287,6 +313,7 @@ def gate(
         )
     found, spent = check_problems(root, head, git, pr)
     problems += found
+    problems += measure_problems(fd, "result")
     done = fd / "done.sh"
     if not copies_match(fd):
         problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")

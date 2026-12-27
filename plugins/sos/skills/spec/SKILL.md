@@ -15,6 +15,8 @@ description: >-
 2. **문서**: [brainstorm-design.md Phase 1](../../references/brainstorm-design.md#phase-1-design-문서-생성) 대로 `docs/features/<YYYY-MM-DD>_<기능>/` 에 BRIEF·PLAN·SPEC·DESIGN 을 쓰고 섹션별 승인을 받는다.
    화면, 사용자가 읽는 문구, CLI 출력, 보고서 모양처럼 사람이 눈으로 판단하는 것을 바꾸면 DESIGN 을 승인받기 전에 [design-preview.md](../../references/design-preview.md) 대로 as-is·to-be 시안을 보여 주고 컨펌받는다.
 3. **AC 쓰기**: SPEC.md 의 AC 는 `AC-01` 부터 번호를 붙이고, 관찰 가능한 결과로 쓴다. 예: "틀린 비밀번호로 로그인하면 401 과 `invalid_credentials` 를 돌려준다". 구현 방법은 쓰지 않는다. 번호는 다시 쓰지 않는다.
+4. **측정 설계**: [measure.md](../../references/measure.md) 의 틀로 기능 폴더에 `MEASURE.md` 를 쓰고 가설·기준선·판정 기준·측정 방법 네 절을 채운다. 기준선은 지금 트리에서 명령을 실제로 돌려 잰 값이다. 새 시험의 FAIL 수는 `sos:build` 의 RED 커밋 때 더한다. 측정 방법의 명령마다 맡는 AC 번호를 붙인다.
+   SPEC 승인을 구하기 전에 `python3 "<sos>/scripts/measure-check.py" design docs/features/<기능>/MEASURE.md` 가 exit 0 인지 확인한다(`<sos>` 는 이 스킬의 Base directory 에서 두 단계 위). exit 1 이면 stderr 의 빠진 절을 채우고 다시 돌린다. 결과 절은 비워 두고 `sos:ship` 전에 채운다.
 
 ## 기존 스펙이 바뀔 때 — 변경 델타
 
@@ -29,4 +31,4 @@ description: >-
 
 ## 끝나는 조건
 
-SPEC.md 의 모든 AC 가 관찰 가능한 결과로 적혔고, 사용자가 SPEC 을 승인했다. 델타가 있으면 `sos:regress` 충돌 점검까지 끝났다.
+SPEC.md 의 모든 AC 가 관찰 가능한 결과로 적혔고, `MEASURE.md` 가 `measure-check.py design` 을 통과했고, 사용자가 SPEC 을 승인했다. 델타가 있으면 `sos:regress` 충돌 점검까지 끝났다.
