@@ -244,6 +244,24 @@ test('RD-001 the switches for approved work and for /clear are saved as pressed'
   await ui.unmount()
 })
 
+test('OS-008 auto_continue is a switch of its own, off unless turned on, and stealth has none', async ($: any, on: any) => {
+  expect(optionsFrom(sosSettings({}))).toMatchObject({ auto_continue: false })
+  expect(optionsFrom(sosSettings({ auto_continue: true }))).toMatchObject({ auto_continue: true })
+  const opts: Opts = { set: [] }
+  world(on, opts)
+  await start($)
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'open:settings' })
+  const all = await texts(ui)
+  expect(all).toContain('대화가 차면 스스로 비우기')
+  expect(all).toContain('승인하면 문서에 적힌 데까지 묻지 않고 해')
+  expect(all).not.toContain('스텔스')
+  await ui.press({ key: 'set:auto_continue' })
+  await ui.press({ key: 'set:auto_continue' })
+  expect(opts.set).toEqual([{ key: 'sos.auto_continue', value: true }, { key: 'sos.auto_continue', value: false }])
+  await ui.unmount()
+})
+
 test('the danger guard is turned off only after a second press; on needs one', async ($: any, on: any) => {
   const opts: Opts = { set: [] }
   world(on, opts)

@@ -26,7 +26,7 @@ stub() { printf '#!/bin/sh\n%s\n' "$3" > "$1/$2"; chmod +x "$1/$2"; }
 approved_repo() {
   local r; r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
-  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' > "$r/$F/$d.md"; done
+  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\nuntil: merge\n---\n' > "$r/$F/$d.md"; done
   measure_doc > "$r/$F/MEASURE.md"
   printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\necho "DONE 1/1"\nexit "${DONE_RC:-0}"\n' > "$r/$F/done.sh"; chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
@@ -38,7 +38,7 @@ approved_repo() {
 measure_repo() {
   local r; r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
-  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' > "$r/$F/$d.md"; done
+  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\nuntil: merge\n---\n' > "$r/$F/$d.md"; done
   [ "$1" = none ] || measure_doc "$1" > "$r/$F/MEASURE.md"
   printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\necho "DONE 1/1"\nexit 0\n' > "$r/$F/done.sh"; chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
