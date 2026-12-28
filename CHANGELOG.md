@@ -18,6 +18,7 @@ claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 ```
 
+- **#135** `6bcf4f7` 빌드: sos 0.18.0
 - **#134** `78047c9` 기능: 위험 명령 가드가 디스크 지우기 명령을 막는다
   - `nvme sanitize`·`nvme format`·`blkdiscard`·`diskutil eraseDisk` 는 늘, `mkfs`·`wipefs`(지우는 옵션)·`shred`·`sgdisk --zap-all`·`dd of=` 는 대상이 디스크 장치일 때 막는다. `sudo` 나 `--dry-run` 이 있어도 같다
   - `sudo -nu root …` 처럼 옵션을 묶은 앞말 뒤의 명령도 본다. 폴더 재귀 삭제 같은 기존 판정에도 적용된다
