@@ -34,7 +34,7 @@ approved_by: 사용자 (2026-12-28 「이어 할 일이 있을 때만 붙잡기�
 
 | # | 기준요건 | 확인 명령 | 통과 기준 | 결과 |
 |---|---|---|---|---|
-| K1 | 켜면 `/clear` 뒤 이어 간다 (`Stopping session` 0건, `[clear-resume]` 로 시작) | — | 수동 | 재는 중 |
+| K1 | 켜면 `/clear` 뒤 이어 간다 (`Stopping session` 0건, `[clear-resume]` 로 시작) | — | 수동 | 통과: 21:37 `/clear` 에서 0건, 입력 없이 시작 |
 | K2 | 끄면 지금과 같다 | `bash tests/test-clear-keep.sh CK-002` | exit 0 | 통과 |
 | K3 | 이어 할 일이 없으면 붙잡지 않는다 | `bash tests/test-clear-keep.sh CK-003` | exit 0 | 통과 |
 | K4 | 세션마다 하나만 돈다 | `bash tests/test-clear-keep.sh CK-004` | exit 0 | 통과 |
@@ -65,4 +65,5 @@ approved_by: 사용자 (2026-12-28 「이어 할 일이 있을 때만 붙잡기�
 - 관련 시험: 셸 시험 44개 실패 0건, bats 173개 통과 0개 실패, markdownlint 지적 0건. mod 시험 107개 통과(기준선은 새 시험 15개 실패)
 - 리뷰: codex 다섯 번. [필수] 4·1·1·1·0. 첫 리뷰의 1건(잠긴 턴에서 mod 의 `TaskStop` 이 통과한다)은 반영하지 않았다. 이유는 DESIGN.md 「되짚기 장치」에 있다
 - 앱에서 본 것: 실제 `keep.ts` 가 `sleep 57600` 을 하나 띄웠고, 시험용으로 남긴 옛 작업은 끝냈다. 샌드박스 밖이라 빈 `.mcp.json` 도 남지 않았다
-- 남은 것: K1, K6(T3), T2, K8. 그때까지 판정하지 않는다
+- K1 통과 (2026-12-28 21:37:22, 리눅스 앱): `/clear` 만 쳤다. `Stopping session` 은 기준선 1건에서 0건이 됐고, 새 대화가 `[clear-resume]` 로 입력 없이 시작했다. `sleep 57600` 은 그대로 살아 있었고 예약은 없었다
+- 남은 것: K6(T3), T2, K8. 그때까지 판정하지 않는다
