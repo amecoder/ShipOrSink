@@ -19,7 +19,9 @@ DOCS = ("SPEC.md", "MEASURE.md")
 # a line of the frontmatter that starts at the margin: a plain key, a list item or a comment. Anything else (a flow
 # mapping's brace, a quoted key, `status :`) could say another status than a line reader sees, so it approves nothing.
 PLAIN = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
-OPENING = re.compile(r"^\s*(- +)*([^\W\d][\w-]*:(\s+|$))?")  # what stands before a line's value
+OPENING = re.compile(
+    r"^\s*(- +)*([^\W\d][\w-]*:(\s+|$))?"
+)  # what stands before a line's value
 COMMENT = re.compile(r"\s#.*$")
 STATUS = re.compile(r"^status:\s*(.*?)\s*$")
 APPROVED = frozenset({"approved", '"approved"', "'approved'"})
