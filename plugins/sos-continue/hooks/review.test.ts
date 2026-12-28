@@ -212,6 +212,9 @@ for (const [why, answer] of [
   ['work that names no feature', ANSWER],
   ['another feature beside it', `${APPROVED}\n  2. 지금 — 다른 일 (진행 중) — docs/features/2026-12-29_other`],
   ['a longer name that begins alike', `${HEAD}\n  1. 지금 — 일 (진행 중) — docs/features/2026-12-28_x-more/SPEC.md`],
+  ['other work planned for a new session', `${APPROVED}\n  2. 지금 — 새 세션에서 다른 일 구현 (예정)`],
+  ['other work whose detail says after /clear', `${APPROVED}\n  2. 지금 — 다른 일 (예정)\n     왜: /clear 뒤에 하기로 했어`],
+  ['another feature that only refers to the approved one', `${HEAD}\n  1. 지금 — docs/features/2026-12-29_y 구현 (진행 중)\n     왜: 참고 docs/features/2026-12-28_x/SPEC.md`],
 ] as const) {
   test(`RD-002 the clear is not run when the list would start ${why}`, async ($: any, on: any) => {
     const { w, clock, start } = world(on, false, true)

@@ -125,12 +125,21 @@ const names = (text: string, folder: string): boolean =>
     return !WORD.test(before.slice(-1)) && !WORD.test(after.slice(0, 1))
   })
 
-// The first item the next conversation would start that does not name the approved folder, or null. An item is its
-// numbered line and the keyword lines under it.
+// What the wake rules (plugins/sos/hooks/resume_lib.py RULES) have a new conversation start: (진행 중), and work said to
+// be for after /clear or for a new session, whatever its mark.
+const begins = (item: string): boolean => startable([item]) || /\/clear`?\s*뒤|새 세션/.test(item)
+
+// Every feature folder the text names is this one, and it names it.
+const FEATURE = /docs\/features\/([^\s/`'"),]+)/g
+const isAbout = (text: string, folder: string): boolean =>
+  names(text, folder) && [...text.matchAll(FEATURE)].every(m => m[1] === folder)
+
+// The first item the next conversation would start that is not the approved folder's, or null. An item is its numbered
+// line and the keyword lines under it.
 export const beyond = (answer: string, folder: string): string | null => {
   const items = listed(answer).reduce<string[]>(
     (all, line) => (ITEM.test(line) ? [...all, line] : all.length === 0 ? all : [...all.slice(0, -1), `${all[all.length - 1]}\n${line}`]), [])
-  const stray = items.find(i => startable([i.split('\n')[0] ?? '']) && (folder === '' || !names(i, folder)))
+  const stray = items.find(i => begins(i) && (folder === '' || !isAbout(i, folder)))
   return stray === undefined ? null : (stray.split('\n')[0] ?? '').trim()
 }
 
@@ -223,7 +232,7 @@ const notNow = async ($: EngineInterface, e: { answer: string; reason: string; i
   // run_to_done carries on approved work alone; with auto_continue on as well, any work may go on
   if (feature !== undefined && !isOn((await sosOptions($)).auto_continue)) {
     const stray = beyond(e.answer, feature)
-    if (stray) return `이어 할 일에 승인된 기능 ${feature} 을(를) 적지 않은 일이 있다(${stray.slice(0, 60)})`
+    if (stray) return `이어 할 일에 승인된 기능 ${feature} 의 것이 아닌 일이 있다(${stray.slice(0, 60)})`
   }
   if (DECISION.test(unfenced(e.answer).join('\n'))) return '답이 사용자의 결정을 묻는다'
   try {
