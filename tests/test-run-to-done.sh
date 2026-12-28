@@ -144,7 +144,7 @@ rd_003() {
     $'description: "파일: \\"SPEC.md\\" # 예시\nstatus: approved\n  끝"' $'a: &x "b\nstatus: approved\n  "' $'status: approved\n  아님' $'metadata:\n  사용 예시: "문서 상단에\nstatus: approved\n를 입력하세요"' $'a: !!str "b\nstatus: approved\n  "' $'status: approved\n"status": draft'; do
     n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "head ${head@Q}"
   done
-  feature korean; printf -- '---\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "이슈 #123"  # 설명\nrelated:\n  - "a: b"\nnote: |\n  "첫 줄\n  둘째 줄"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
+  feature korean; printf -- '---\ntitle: 검색 & 필터\n# "approved" 는 검토 뒤에만\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "이슈 #123"  # 설명\nrelated:\n  - "a: b"\nnote: |\n  "첫 줄\n  둘째 줄"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
   feature nodesign; { approved; printf '## 가설\n\n없다\n'; } >"$F/MEASURE.md"; req request --feature "$F"; refused feature-design "the design is not filled"
   feature nocrit approved approved none; req request --feature "$F"; refused feature-criteria "no criteria table"
   feature good; transcript 1000; req request --feature "$F"; refused below "below the threshold"
