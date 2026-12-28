@@ -6,6 +6,8 @@ Two modes, both called through the wrapper restate-gate.sh:
   prompt (UserPromptSubmit)  decides the state of the turn and stores it per session.
       unlocked: the prompt has "확인 생략" (or starts with "skip restate" / "skip approval", any case), or every line of it has an approval word AND the previous
                 reply asked for approval (it holds one of MARKERS).
+      unlocked too: the prompt carries a signed ticket for a document the user approved on the machine that
+                hands out work (orch_ticket.py; only when the plugin option orch_public_key is set).
       locked:   everything else, including an approval mixed with other lines, so a new instruction
                 cannot ride through next to "응". The model is told that only reading works.
       unchanged: prompts that start with <task-notification> (a background task finished). They are
@@ -48,11 +50,13 @@ from restate_runs import (  # noqa: E402
 )
 from restate_state import (  # noqa: E402
     emit,
+    is_unlocked,
     log_error,
     session_of,
     state_path,
     write_state,
 )
+from orch_ticket import accept, claims_session, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
 from restate_app import from_app  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
 from restate_continue import request_command  # noqa: E402  # sys.path above
@@ -65,6 +69,14 @@ from restate_tables import (  # noqa: E402  # sys.path above
     SYSTEM_BIN,
     VERSION_COMMANDS,
 )
+from restate_notice import (  # noqa: E402  # sys.path above
+    DENY_REASON,
+    LOCKED_NOTICE,
+    PROMPT_UNJUDGED,
+    STATE_WRITE_FAILED,
+    WHY,
+)
+from restate_reply import last_reply  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
     awk_reads,
@@ -85,7 +97,6 @@ from restate_shell import (  # noqa: E402
     xargs_command,
 )
 
-TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
 
 SKIP = "확인 생략"
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
@@ -217,11 +228,6 @@ MAX_COMMAND = (
 JUDGE_SECONDS = (
     3.0  # the hook's timeout is 5 s; a judgment still running at 3 s denies instead
 )
-PROMPT_UNJUDGED = "[되짚기 장치] 이 글을 판정하지 못해 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. 다시 보내 줘."
-STATE_WRITE_FAILED = (
-    "[되짚기 장치] 이 글의 잠금 상태를 저장하지 못해 글을 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. "
-    "{folder} 폴더에 쓸 수 있는지 확인한 뒤 다시 보내 줘."
-)
 # A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
 # plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
 ARG_VARS = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*|PWD")
@@ -232,58 +238,6 @@ LOOP_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # sos scripts that only read: claude-promote.py status | unowned [--strict]
 PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
 TEST_FILE = re.compile(r"(^|/)tests/test-[\w.-]+\.(sh|py)$")
-
-LOCKED_NOTICE = (
-    "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
-    "나머지 도구는 막힌다. 바꾸는 일이 필요하면 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
-    '그 답에 되짚는 문장("이해한"·"이해했어"), 정할 것 묶음의 "내 추천은", 번호 질문의 "추천:", "진행할까" 가운데 '
-    '하나가 답 앞 10줄이나 끝 20줄(열린 작업 목록은 빼고 세며, 목록에서는 "결정 대기" 줄과 그 아래 열쇠말 줄만 본다) 안에 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
-    '"Shall I proceed"). 사용자가 {words} 로 답하면 풀린다. '
-    '승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 "이해한 대로 진행할까?"라고 묻는다. '
-    "바꾸는 것이 없는 질문과 조회에는 바로 답한다."
-)
-WHY = {
-    "new-prompt": "사용자의 새 글이고 승인하는 말이 없다",
-    "mixed": "승인하는 말과 다른 내용이 한 글에 섞여 있다. 섞인 내용까지 되짚고 다시 승인받는다",
-    "no-marker": "승인하는 말은 있지만 직전 답이 승인을 구하는 답이 아니었다",
-}
-DENY_REASON = (
-    "[되짚기 장치] 막았다: {what}. 이 턴은 잠겨 있어서 사용자의 승인을 받기 전에는 읽는 일만 된다. "
-    "우회하지 않는다. 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
-    "사용자가 승인하는 말로 답하면 다음 턴에 풀린다. 읽기만 하는 명령이 막힌 것이면 그 사실을 알린다."
-)
-
-
-def last_reply(transcript: str) -> str:
-    """Text of the last assistant message that has text, joined across its streamed parts."""
-    if not transcript or not os.path.isfile(transcript):
-        return ""
-    size = os.path.getsize(transcript)
-    with open(transcript, "rb") as fh:
-        fh.seek(max(0, size - TAIL_BYTES))
-        raw = fh.read().decode("utf-8", errors="ignore")
-    last_id: Any = None
-    texts: list[str] = []
-    for line in raw.splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue  # the first line of the tail may be cut
-        if not isinstance(entry, dict) or entry.get("type") != "assistant":
-            continue
-        msg = entry.get("message") or {}
-        parts = [
-            c.get("text", "")
-            for c in msg.get("content") or []
-            if isinstance(c, dict) and c.get("type") == "text"
-        ]
-        if not any(p.strip() for p in parts):
-            continue
-        mid = msg.get("id")
-        if mid is None or mid != last_id:
-            last_id, texts = mid, []
-        texts = [*texts, *parts]
-    return "".join(texts)
 
 
 def marker_zone(reply: str) -> str:
@@ -443,25 +397,65 @@ JUDGING = {"tool_locked": False, "prompt_locked": False}
 
 
 def run_prompt(data: dict[str, Any]) -> None:
-    """Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
+    """With orch_public_key set, one prompt of a session at a time: a message from another session may keep
+    the state it read, and must not write that over the lock of a user's prompt that came in meanwhile."""
+    if not (public_key() and os.environ.get("CLAUDE_PLUGIN_DATA")):
+        judge_prompt(data)
+        return
+    try:
+        import fcntl
+    except ImportError:  # Windows: accept() refuses every ticket, and without a lock no state is kept
+        judge_prompt(data)
+        return
+
+    path = f"{state_path(session_of(data))}.lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        judge_prompt(data, alone=True)
+
+
+def judge_prompt(data: dict[str, Any], alone: bool = False) -> None:
+    """`alone`: no other prompt of the session is judged at the same time.
+    Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
     leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
     prompt = str(data.get("prompt") or "")
-    if from_app(prompt) or not os.environ.get(
-        "CLAUDE_PLUGIN_DATA"
-    ):
+    # With orch_public_key set, a session's message is judged here: it may carry a ticket, and to an idle
+    # session it locks, so that it cannot use an approval left over from the last turn.
+    judged = bool(public_key()) and claims_session(prompt)
+    if (from_app(prompt) and not judged) or not os.environ.get("CLAUDE_PLUGIN_DATA"):
         return  # a notification is not the user's words; with no data folder nothing is ever locked
     path = state_path(session_of(data))
+    # another session's message in the middle of an approved turn: not the user's words, so it neither
+    # approves nor takes the approval back. To an idle session it is a new prompt and locks.
+    keeps = (
+        alone
+        and bool(public_key())
+        and from_session(prompt)
+        and is_unlocked(path)
+        and mid_turn(data)
+    )
     try:
-        write_state(path, "locked", "new-prompt")
+        if not keeps:  # a tool of the approved turn may run right now, and must not meet a lock
+            write_state(path, "locked", "new-prompt")
     except OSError as exc:
         log_error("prompt", exc)
         reason = STATE_WRITE_FAILED.format(folder=os.path.dirname(path))
         emit({"decision": "block", "reason": reason})
         return
     JUDGING["prompt_locked"] = True
+    ticket = None
     custom = custom_words()
     try:
-        verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
+        ticket = accept(prompt, data)
+        if ticket:
+            verdict = ("unlocked", "ticket")
+        elif keeps:
+            verdict = ("unlocked", "peer-message")
+        elif public_key() and not_the_user(prompt):
+            verdict = ("locked", "new-prompt")  # approval words and 확인 생략 are the user's to say
+        else:
+            verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
     except Exception as exc:  # unjudgeable: the turn stays locked
         log_error("prompt", exc)
         verdict = ("locked", "new-prompt")
@@ -469,6 +463,9 @@ def run_prompt(data: dict[str, Any]) -> None:
         return
     state, reason = verdict
     write_state(path, state, reason)
+    if reason == "ticket" and ticket:
+        out = {"hookEventName": "UserPromptSubmit", "additionalContext": ticket_notice(ticket)}
+        emit({"hookSpecificOutput": out})
     if state == "locked":
         words = "·".join(" ".join(w) for w in custom) if custom else BUILTIN_WORDS
         notice = LOCKED_NOTICE.format(why=WHY[reason], words=words)

@@ -18,6 +18,10 @@ from __future__ import annotations
 #            over the same way: only a person's resume words on the run's branch
 #            move it, and the old session's Stop hook then lets go. Any other
 #            words in such a session only offer the choice, once per session.
+#            With the plugin option orch_public_key set, a message from another
+#            session that comes in the middle of a turn does not pause the run.
+#            To an idle session it is a new prompt and pauses: the gate leaves
+#            tools open while a run goes on, so the message would get them.
 # Fail-open: any error lets the turn stop and is logged to stderr.
 
 import hashlib
@@ -28,6 +32,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+sys.path.insert(1, str(Path(__file__).resolve().parent))
+from orch_ticket import from_session, mid_turn, public_key  # noqa: E402
 from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NOTIFICATION = "<task-notification>"
@@ -149,6 +155,8 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     if prompt.lstrip().startswith(NOTIFICATION):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
+    if public_key() and from_session(prompt) and mid_turn(data):
+        return None
     with locked(cwd):
         note = prompt_locked(cwd, prompt, str(data.get("session_id") or ""))
     if note is None:
