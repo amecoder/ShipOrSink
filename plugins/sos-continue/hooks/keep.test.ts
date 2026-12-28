@@ -10,7 +10,7 @@ const WAITING = '끝냈어.\n\n---\n\n열린 작업 (이 세션)\n  1. 12-30 10:
 const NONE = '끝냈어.\n\n---\n\n열린 작업: 없음'
 
 const world = (on: any, options: Record<string, unknown> = { keep_on_clear: true }) => {
-  const w = { options, starts: [] as any[], stops: [] as string[], entered: [] as string[], deny: false, clears: 0, gate: null as Promise<void> | null }
+  const w = { options, starts: [] as any[], stops: [] as string[], entered: [] as string[], deny: false, denyStop: false, clears: 0, gate: null as Promise<void> | null }
   mock.store(on, {})
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -25,7 +25,7 @@ const world = (on: any, options: Record<string, unknown> = { keep_on_clear: true
   on('classic.Stop', () => ({}))
   on('command.run', { command: 'clear' }, () => { w.clears += 1; return { text: '' } })
   on('tool.call', (_: any, e: any) => {
-    if (e.tool === 'TaskStop') { w.stops.push(e.task_id); return { result: {}, text: '' } }
+    if (e.tool === 'TaskStop') { w.stops.push(e.task_id); return w.denyStop ? { deny: 'locked' } : { result: {}, text: '' } }
     if (w.deny) return { deny: 'locked' }
     w.starts.push(e)
     return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: `task-${w.starts.length}` }, text: '' }
@@ -110,6 +110,21 @@ test('CK-003-4 the option turned off ends the hold at the next turn', async ($: 
   w.options = { keep_on_clear: false }
   await finish($)
   expect(w.stops).toEqual(['task-1'])
+})
+
+test('CK-003-5 a hold that ended but could not be stopped is stopped again, not taken up, after a short answer', async ($: any, on: any) => {
+  const { w, start } = world(on)
+  await start($)
+  await finish($)
+  w.denyStop = true
+  await finish($, WAITING)
+  w.denyStop = false
+  await $.classic.Stop({ background_tasks: [{ id: 'task-1', type: 'shell', status: 'running', description: DESCRIPTION }] })
+  await finish($, '알겠어.')
+  expect(w.starts.length).toBe(1)
+  expect(w.stops).toEqual(['task-1', 'task-1'])
+  await finish($)
+  expect(w.starts.length).toBe(2)
 })
 
 test('CK-004-1 many turns hold one task', async ($: any, on: any) => {
