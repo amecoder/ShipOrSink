@@ -91,13 +91,13 @@ def tagged(args: list[str], tag: str) -> str | None:
 
 
 def default_refs(at: Path, git: Callable[..., str | None]) -> list[str]:
-    """The remote's default branch: as recorded here, else as the remote says, else every usual name that exists."""
+    """The remote's default branch as recorded here, else every usual name that exists.
+
+    The remote is not asked: the guard has 10 seconds in all, and a hook that runs out of time blocks nothing.
+    """
     named = git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     if named:
         return [named]
-    said = (git(at, "ls-remote", "--symref", "origin", "HEAD") or "").split()
-    if said[:1] == ["ref:"] and said[1].startswith("refs/heads/"):
-        return ["refs/remotes/origin/" + said[1].removeprefix("refs/heads/")]
     refs = [f"refs/remotes/origin/{b}" for b in USUAL]
     return [r for r in refs if git(at, "rev-parse", "--verify", "-q", r)]
 
