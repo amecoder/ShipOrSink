@@ -21,6 +21,8 @@ claude plugin update sos@shiporsink
 claude plugin update sos-continue@shiporsink
 ```
 
+- **#139** `cf5a64a` 빌드: sos 0.19.0, sos-continue 0.2.0
+  - `orch_public_key` 를 켠 기기에서, 도구 호출 뒤에 읽을 수 없는 기록이 남은 세션을 쉬는 것으로 본다. 그래서 다른 세션의 메시지가 오면 잠근다
 - **#138** `bd08b55` 수정: 디스크 가드와 잠금 판정의 틈, 세 자리 AC 번호
   - 위험 명령 가드가 `//dev/sda` 처럼 슬래시 두 개로 시작하는 디스크 경로도 막는다. `sos:setup` 으로 표준을 적용한 저장소는 훅을 다시 적용해야 바뀐다
   - `orch_public_key` 를 켠 기기에서, 앱 알림과 함께 온 다른 세션의 메시지도 쉬는 세션을 잠그고 스텔스를 멈춘다. 일하는 도중이면 그대로 둔다. 키가 없으면 달라지지 않는다
