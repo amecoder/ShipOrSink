@@ -51,6 +51,13 @@ approved_by: 사용자 (2026-12-28 「이어 할 일이 있을 때만 붙잡기�
 - **T2 재는 중** (2026-12-28 21:13 시작): 8시간 뒤에 작업이 살아 있는지 본다
 - **T3 재는 중**: mod 가 띄운 작업이 있을 때 원격에서 새 세션을 연다
 
+## K1 재는 순서 (리눅스 앱)
+
+1. 이 창에 붙잡기 작업 `sleep 57600` 하나만 있고 다른 백그라운드 작업과 예약이 없을 때, 사용자가 `/clear` 를 친다(`/sos-clear` 가 아니다). 아무 글도 보내지 않는다
+2. 새 대화가 앱 로그를 본다: `grep -E "(Stopping|Clearing) session local_f2ff206d|CLI session ID changed" ~/.config/Claude/logs/main.log | tail`. 그 시각의 `Stopping session` 이 0건이고 `[clear-resume]` 로 저절로 시작했으면 통과다. 1건이면 기각이고 멈춘다
+3. `pgrep -xa sleep` 으로 작업이 남아 있는지 본다(샌드박스 밖에서)
+4. 치우기: T2 를 본 뒤 `pkill -x -f "sleep 57600"`, 세션 `fd1b0dcc-…` 의 dev-mods 폴더에 있는 시험용 mod `keep-probe` 를 지운다
+
 ## 결과
 
 2026-12-28, 커밋 `f70b8e8`, 리눅스.
