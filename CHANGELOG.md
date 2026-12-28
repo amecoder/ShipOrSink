@@ -7,11 +7,24 @@
 
 ## 다음 릴리스
 
+## 0.19.1 (2026-12-28)
+
+대화를 비운 뒤 다음 일거리가 안 보이던 두 가지를 고쳤다. 데스크톱 앱에서 자동 비우기(설정 `auto_continue`)가 늘 「데스크톱 앱이 아니다」로 거절되던 것과, 앱에서 `/clear` 를 친 뒤 `/reload-plugins` 같은 명령부터 치면 목록이 안 나오던 것이다.
+
+앱에서 `/clear` 만 치고 아무것도 입력하지 않으면 앱이 세션을 켜지 않아서 목록이 저절로 나오지 않는다. 그때는 `/sos-clear` 를 쓴다. 맥 앱의 자동 비우기는 이 판으로 다시 확인한다.
+
+터미널에서 아래를 차례로 치고 새 창을 연다. `sos-continue` 는 깔아 둔 사람만 셋째 줄을 친다. sos-board 와 sos-marks 는 바뀌지 않았다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-continue@shiporsink
+```
+
 - **#141** `b671e42` 문서: 자동 비우기의 맥 확인 상태
 - **#140** `3c86848` 수정: /sos-clear 가 없는 창에는 /clear 를 안내한다
   - `/sos-clear` 를 등록하지 못한 창에서 자동 비우기가 거절·취소·건너뛰어지면 `/clear` 를 알려 준다
   - 맥 앱에서도 `/sos-clear` 가 세션을 끄지 않는 것을 확인했다(2026-12-28, 0.19.0)
-  - 후속: 릴리스할 때 `sos-continue` 버전도 올린다(그대로면 이미 설치한 사람에게 안 들어간다)
 
 ## 0.19.0 (2026-12-28)
 

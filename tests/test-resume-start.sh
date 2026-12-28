@@ -158,6 +158,48 @@ tc_006_6() {  # F11
   chk "keyword line as is" grep -qxF '     정할 것: 5.6으로 올릴지 / 추천: 올린다' <<<"$CTX"
   chk "done line as is" grep -qxF '  - 리눅스 import 하기' <<<"$CTX"
 }
+# command_rows <command> [hours from now]: what a command typed as the first input leaves in the transcript
+command_rows() {
+  local ts; ts=$(python3 -c 'import sys; from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc) + timedelta(hours=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%S.000Z"))' "${2:-0}")
+  jq -nc --arg ts "$ts" '{type:"user",isMeta:true,timestamp:$ts,message:{role:"user",content:"<local-command-caveat>…</local-command-caveat>"}}'
+  jq -nc --arg ts "$ts" --arg c "$1" '{type:"user",timestamp:$ts,message:{role:"user",content:("<command-name>"+$c+"</command-name>\n<command-args></command-args>")}}'
+  jq -nc --arg ts "$ts" '{type:"system",subtype:"local_command",timestamp:$ts,content:"<local-command-stdout>ok</local-command-stdout>"}'
+}
+late() { closed_list "$FLIST"; rm -f "$SHOWN" "$LOG"; run_late "${1:-startup}"; }
+tc_006_7() {  # the app cleared, then a command came first (2026-12-28: /clear, /reload-plugins, and no list)
+  local s
+  for s in startup resume; do
+    transcript "$DERIVED" "$ROUTE" "$(command_rows /reload-plugins)"; late "$s"
+    is "$s: exit 2" 2 "$RC"
+    chk "$s: carries the list" contains "$ERR" '표지-진행-항목'
+    chk "$s: says why this turn started" contains "$ERR" '첫 입력이 명령'
+  done
+  chk "shown recorded" grep -q 'aaaa1111-2222' "$SHOWN"
+  chk "decision logged" grep -q 'late.*woke' "$LOG"
+  rm -f "$T"; closed_list "$FLIST"
+  { sleep 0.5; transcript "$DERIVED" "$ROUTE" "$(command_rows /reload-plugins)"; } & LATE_WAIT=5 run_late startup; wait
+  is "the transcript appears later: exit 2" 2 "$RC"
+}
+tc_006_8() {  # quiet whenever another hook or the person has it, or this is no cleared session
+  local cmd; cmd=$(command_rows /reload-plugins)
+  transcript "$DERIVED" "$ROUTE" "$HUMAN"; late; chk "a text came first: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$cmd" "$HUMAN"; late; chk "a text after the command: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$cmd" "$ASSIST"; late; chk "already answered: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$CLEARHOOK" "$cmd"; late; chk "/clear command session: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$(command_rows /sos-clear)"; late; chk "/sos-clear first: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$(command_rows /reload-plugins -2)"; late; chk "an old command, reopened: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$(command_rows /sos:cycle | head -2)"; late; chk "a command that is a prompt: quiet" quiet
+  transcript "$DERIVED" "$ROUTE"; late; chk "nothing typed: quiet" quiet
+  transcript "$ROUTE" "$cmd"; late; chk "not derived: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$cmd"
+  late clear; chk "source clear: quiet" quiet
+  ENTRY=cli late; chk "terminal: quiet" quiet
+  RESUME_OPT=false late; chk "option off: quiet" quiet
+  rm -f "$P/HANDOFF.md"; run_late startup; chk "no HANDOFF: quiet" quiet
+  closed_list '열린 작업: 없음'; run_late startup; chk "none: quiet" quiet
+  RC=0; printf 'not json' | hook_env "$LATE" >"$RT/out" 2>"$RT/err" || RC=$?; OUT=$(cat "$RT/out"); ERR=$(cat "$RT/err")
+  chk "broken input: quiet" quiet
+}
 tc_007_1() {  # R1, R2, R3
   mkdir -p "$H/.claude/compact-backups"; echo '{}' >"$H/.claude/compact-backups/20261124-000000-other.jsonl"
   reset_handoff; run_recover clear
@@ -204,6 +246,9 @@ tc_008_2() {
   personal_settings handoff-open-tasks.sh
   one_list "$LIST"; run_wake clear
   is "only the save steps back: wake still wakes" 2 "$RC"
+  personal_settings handoff-open-tasks.sh clear-resume-wake.sh clear-resume-first-prompt.sh session-compact-recover.sh
+  transcript "$DERIVED" "$ROUTE" "$(command_rows /reload-plugins)"; late
+  is "no personal hook does the late wake: it still wakes" 2 "$RC"
   printf '{ broken' >"$CONF/settings.json"
   run_wake clear; is "broken settings: sos runs" 2 "$RC"
   rm -f "$CONF/settings.json"

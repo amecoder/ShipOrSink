@@ -1,6 +1,6 @@
 {
   "name": "sos",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "description": "Ship Or Sink — 기획부터 PR 까지 단계별 개발 스킬. 완료는 done.sh 종료 코드로 판정하고, 잠긴 테스트는 사람이 승인한 TEST-LEDGER 줄로만 바꾼다",
   "author": {
     "name": "amecoder"
@@ -96,7 +96,7 @@
     "resume_hooks": {
       "type": "boolean",
       "title": "열린 작업 저장·이어 하기 훅",
-      "description": "세션이 끝날 때 마지막 답의 열린 작업을 HANDOFF.md 에 기기 표식과 함께 세션별로 저장하고, /clear 뒤 새 대화를 깨워 이 기기의 목록으로 이어 가게 한다(앱이 비운 세션은 첫 글에 목록을 붙인다). 사용자 settings.json 에 같은 일을 하는 개인 훅(handoff-open-tasks.sh 등)이 있으면 그 훅에 맡기고 물러난다. 기본 켜짐, 끄려면 false.",
+      "description": "세션이 끝날 때 마지막 답의 열린 작업을 HANDOFF.md 에 기기 표식과 함께 세션별로 저장하고, /clear 뒤 새 대화를 깨워 이 기기의 목록으로 이어 가게 한다(앱이 비운 세션은 첫 글에 목록을 붙이고, 첫 입력이 명령이면 바로 뒤에 깨운다). 사용자 settings.json 에 같은 일을 하는 개인 훅(handoff-open-tasks.sh 등)이 있으면 그 훅에 맡기고 물러난다. 기본 켜짐, 끄려면 false.",
       "default": true
     },
     "grill_mode": {

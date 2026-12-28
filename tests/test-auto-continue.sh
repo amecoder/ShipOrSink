@@ -26,6 +26,7 @@ reg() {
 tc_001_2() {
   chk "save on SessionEnd (all ends)" reg SessionEnd "" resume_save.py
   chk "wake on SessionStart clear, asyncRewake" reg SessionStart clear resume_wake.py '.asyncRewake == true'
+  chk "late wake on SessionStart startup|resume, asyncRewake" reg SessionStart "startup|resume" resume_late.py '.asyncRewake == true'
   chk "first prompt on UserPromptSubmit" reg UserPromptSubmit '*' resume_first.py
   chk "recover on SessionStart compact|clear" reg SessionStart 'compact|clear' resume_recover.py
 }

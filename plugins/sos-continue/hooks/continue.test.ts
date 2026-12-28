@@ -22,13 +22,15 @@ const ANSWER = [
 type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean; bash: (e: any) => unknown }
 
 // What the engine answers beneath the mod. The clock starts at noon and the test moves it.
-const world = (on: any, surface = 'desktop') => {
+const world = (on: any, surface: string | null = 'desktop', entry?: string) => {
   const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false,
     bash: () => { const t = fresh(REQUEST); return { result: { stdout: t, stderr: '', interrupted: false }, text: t } } }
   mock.store(on, {})
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SID }))
+  // the environment is the test's own: run from the app, the real one says claude-desktop
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'CLAUDE_CODE_ENTRYPOINT' ? entry : undefined }))
   // the sos option auto_continue on, as /plugin configure stores it (review 2026-12-27: the mod reads it itself)
   on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: true } } } } }))
   on('agent.list', () => ({ value: w.agents }))
@@ -76,6 +78,29 @@ for (const [why, setup, word] of [
     const r = await request($, why === 'a subagent' ? { agentId: 'a1' } : {})
     expect(ctx(r)).toContain('[sos-continue] mod 거절')
     expect(ctx(r)).toContain(word)
+    await finish($)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+  })
+}
+
+// Measured 2026-12-28 on Linux and Mac: a session the desktop app runs has surface null, at its start and later.
+test('TC-012-6 a desktop app session that names no surface is taken, and clears once', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, null, 'claude-desktop')
+  await start($)
+  expect(ctx(await request($))).toContain(ACCEPTED)
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+for (const [surface, entry] of [[null, 'cli'], [null, 'sdk-cli'], [null, undefined], ['terminal', 'claude-desktop'], ['vscode', 'claude-desktop']] as const) {
+  test(`TC-012-7 surface ${surface}, entry point ${entry}: not the app, and the refusal says what it read`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on, surface, entry)
+    await start($)
+    const said = ctx(await request($))
+    expect(said).toContain('데스크톱 앱이 아니다')
+    expect(said).toContain(`화면 ${surface ?? '없음'}, 실행 ${entry ?? '없음'}`)
     await finish($)
     await clock.advance(5_000)
     expect(w.clears).toBe(0)
