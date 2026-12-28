@@ -333,3 +333,14 @@ test('OS-007 after a prompt from a phone a run is cleared, other work is not', a
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
 })
+
+test('OS-006 a person writing while the mod checks pauses the run: the mod sends nothing', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, false, true)
+  await start($)
+  w.agents = async () => { await $.prompt.submit({ text: '잠깐', wait: false }); return [] }
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
+  await finish($, APPROVED)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+  expect(w.sent).toEqual(['잠깐'])
+})

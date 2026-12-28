@@ -5,35 +5,29 @@ from __future__ import annotations
 #   pr       the PR is opened and passes the merge gate; nothing is merged
 #   merge    every task is merged through the merge gate
 #   release  after that, the one tag named by `release_tag:` and its GitHub release
-# `releases` reads one simple command and says whether it is that release and
+# `releases` reads a Bash command and says whether it is that release and
 # nothing else. Everything it does not know stays blocked by sos_stealth_cmds.
 
+import os
 import re
+import shlex
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from sos_run_to_done import head_value  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
 UNTIL = ("pr", "merge", "release")
 TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 TAG_VALUES = frozenset({"-m", "--message", "-F", "--file"})
+SHELL_CHARS = frozenset(";&|<>`$()\n\r\\*?[]{}~#")
 RELEASE_OTHER = ("-R", "--repo", "--target")
-
-
-def head_values(spec: Path, key: str) -> list[str]:
-    """Values of `key:` lines at the margin of the frontmatter."""
-    try:
-        lines = spec.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return []
-    if not lines or lines[0].strip() != "---":
-        return []
-    end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
-    return [x.split(":", 1)[1].strip() for x in lines[1:end] if x.startswith(f"{key}:")]
 
 
 def read(spec: Path, tasks: int) -> tuple[str, str, list[str]]:
     """(until, release tag, problems) of an approved SPEC.md for a run of that many tasks."""
-    found = head_values(spec, "until")
-    if len(found) != 1 or found[0] not in UNTIL:
+    until = head_value(spec, "until")
+    if until not in UNTIL:
         return (
             "",
             "",
@@ -42,7 +36,6 @@ def read(spec: Path, tasks: int) -> tuple[str, str, list[str]]:
                 "가운데 하나를 사람이 승인한 대로 적어."
             ],
         )
-    until = found[0]
     if until == "pr" and tasks > 1:
         return (
             until,
@@ -53,8 +46,8 @@ def read(spec: Path, tasks: int) -> tuple[str, str, list[str]]:
         )
     if until != "release":
         return until, "", []
-    tags = head_values(spec, "release_tag")
-    if len(tags) != 1 or not TAG.fullmatch(tags[0]):
+    tag = head_value(spec, "release_tag") or ""
+    if not TAG.fullmatch(tag):
         return (
             until,
             "",
@@ -62,7 +55,7 @@ def read(spec: Path, tasks: int) -> tuple[str, str, list[str]]:
                 "until: release 면 SPEC.md 머리에 `release_tag: v1.2.0` 처럼 태그 이름 하나를 적어."
             ],
         )
-    return until, tags[0], []
+    return until, tag, []
 
 
 def all_merged(state: dict[str, Any]) -> bool:
@@ -77,8 +70,8 @@ def open_tag(state: dict[str, Any]) -> str:
     return str(state.get("release_tag") or "")
 
 
-def tags_it(args: list[str], tag: str, at: Path, ctx: Any) -> bool:
-    """`git tag [-a] [-m text] TAG REV`, REV already on the remote's default branch."""
+def tagged(args: list[str], tag: str) -> str | None:
+    """The commit `git tag [-a] [-m text] TAG [REV]` names, or None for any other form."""
     pos: list[str] = []
     k = 0
     while k < len(args):
@@ -87,27 +80,37 @@ def tags_it(args: list[str], tag: str, at: Path, ctx: Any) -> bool:
             k += 2
             continue
         if a.startswith("-") and a not in ("-a", "--annotate"):
-            return False
+            return None
         if not a.startswith("-"):
             pos.append(a)
         k += 1
     if not pos or pos[0] != tag or len(pos) > 2:
-        return False
-    return bool(ctx.on_default(at, pos[1] if len(pos) == 2 else "HEAD"))
+        return None
+    return pos[1] if len(pos) == 2 else "HEAD"
 
 
-def releases(
-    name: str, args: list[str], state: dict[str, Any], at: Path, ctx: Any
-) -> bool:
-    """True when the command makes, pushes or publishes exactly the approved tag."""
+def releases(command: str, state: dict[str, Any], ships: Callable[[str], bool]) -> bool:
+    """True when the whole Bash command is one step of exactly the approved release.
+
+    One plain command and nothing beside it: no `cd`, no variable in front, no second command, so it runs in this
+    repository. `ships(rev)` says whether the commit is on the default branch with every merged task in it.
+    """
     tag = open_tag(state)
-    if not tag:
+    if not tag or os.environ.get("GH_REPO") or any(c in SHELL_CHARS for c in command):
         return False
-    if name == "git" and args[:1] == ["tag"]:
-        return tags_it(args[1:], tag, at, ctx)
-    if name == "git" and args[:1] == ["push"]:
-        rest = [a for a in args[1:] if a not in ("-q", "--quiet")]
-        return rest in (["origin", tag], ["origin", f"refs/tags/{tag}"])
-    if name == "gh" and args[:3] == ["release", "create", tag]:
-        return not any(a.startswith(RELEASE_OTHER) for a in args[3:])
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return False
+    if argv[:2] == ["git", "tag"]:
+        rev = tagged(argv[2:], tag)
+        return rev is not None and ships(rev)
+    if argv[:2] == ["git", "push"]:
+        rest = [a for a in argv[2:] if a not in ("-q", "--quiet")]
+        named = rest in (["origin", tag], ["origin", f"refs/tags/{tag}"])
+        return named and ships(f"refs/tags/{tag}")
+    if argv[:4] == ["gh", "release", "create", tag]:
+        plain = not any(a.startswith(RELEASE_OTHER) for a in argv[4:])
+        # gh makes a missing tag by itself, from the remote's default branch as it stands
+        return plain and ships(f"refs/tags/{tag}")
     return False

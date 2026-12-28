@@ -35,7 +35,7 @@ repo() {
   git init -q --bare "$R.git"; git -C "$R" remote add origin "$R.git"; git -C "$R" push -q origin main
   git -C "$R" checkout -qb feat/demo
 }
-start() { OUT=$(cd "$R" && python3 "$CLI" start --feature-dir "$F" "${@:---task=T1:one:AC-01,AC-02}" 2>&1); RC=$?; }
+start() { OUT=$(cd "$R" && CLAUDE_PLUGIN_OPTION_RUN_TO_DONE="${RUN-true}" python3 "$CLI" start --feature-dir "$F" "${@:---task=T1:one:AC-01,AC-02}" 2>&1); RC=$?; }
 cli() { OUT=$(cd "$R" && PATH="${G:+$G:}$PATH" python3 "$CLI" "$@" 2>&1); RC=$?; }
 st() { python3 "$CLI" --cwd "$R" status | jq -r "$1"; }
 set_state() { local p; p=$(cd "$R" && python3 "$CLI" path); jq "$1" "$p" >"$p.x" && mv "$p.x" "$p"; }
@@ -45,6 +45,21 @@ guard() {  # guard <command>: 0 passes, 2 blocked
 filled() {  # filled <tokens> [extra line]: the session's transcript
   mkdir -p "$CONF/projects/-x"; T="$CONF/projects/-x/${SID:-s1}.jsonl"
   jq -nc --argjson n "$1" '{type:"assistant",message:{id:"m1",model:"claude-test",usage:{input_tokens:$n,output_tokens:5},content:[{type:"text",text:"답"}]}}' >"$T"
+}
+# hub <pr state> <release tag shown>: a gh that answers for the repository R
+hub() {
+  G="$RT/gh"; mkdir -p "$G"
+  cat >"$G/gh" <<SH
+#!/bin/sh
+case "\$*" in
+  *"pr checks"*) exit 0 ;;
+  *statusCheckRollup*) echo 1 ;;
+  *mergeCommit*) [ "$1" = MERGED ] && git -C "$R" rev-parse origin/main ;;
+  *headRefOid*) git rev-parse HEAD ;;
+  *"release view"*) [ -n "$2" ] && echo "$2" ;;
+esac
+SH
+  chmod +x "$G/gh"
 }
 heard() {  # heard <text> [type]: something recorded now in the transcript
   jq -nc --arg t "$1" --arg k "${2:-attachment}" --arg at "$(date -u +%Y-%m-%dT%H:%M:%S.999Z)" '{type:$k,timestamp:$at,attachment:{type:"hook_additional_context",content:[$t]}}' >>"$T"
@@ -64,6 +79,10 @@ hand() {  # hand <end|start> <session> [reason or source] [cwd]
   OUT=$(jq -nc --arg e "$ev" --arg s "$2" --arg k "$key" --arg v "${3:-clear}" --arg c "${4:-$R}" '{hook_event_name:$e,session_id:$s,cwd:$c,($k):$v}' |
     hookenv "$PY" "$HAND" "$1" 2>&1); RC=$?
 }
+wake() {
+  OUT=$(jq -nc --arg s "$1" --arg c "$R" --arg t "$T" '{hook_event_name:"SessionStart",source:"clear",session_id:$s,cwd:$c,transcript_path:$t}' |
+    SOS_STEALTH_WAKE_SECONDS=1 hookenv "$PY" "$HAND" wake 2>&1); RC=$?
+}
 running() { repo "${1-$'until: merge\n'}"; start; is "started" 0 "$RC"; filled 1000; stop; is "bound" s1 "$(st .session_id)"; }
 
 os_001() {
@@ -80,25 +99,25 @@ os_001() {
   for d in SPEC TC DESIGN MEASURE; do
     repo; sed -i.b 's/^status: approved/status: draft/' "$R/$F/$d.md"; start; is "$d.md a draft: refused" 1 "$RC"; chk "names $d.md" contains "$OUT" "$d.md"
   done
+  repo; sed -i.b 's/^status: approved/status: draft/' "$R/$F/MEASURE.md"; RUN=false start; is "switch off: MEASURE.md as before" 0 "$RC"
 }
 
 os_002() {
   local v
-  for v in '' $'until: deploy\n' $'until: merge\nuntil: pr\n' $'note: x\n  until: merge\n'; do repo "$v"; start; is "until ${v@Q}: refused" 1 "$RC"; chk "names until" contains "$OUT" 'until'; done
+  for v in '' $'until: deploy\n' $'until: merge\nuntil: pr\n' $'note: x\n  until: merge\n' $'note: "예시\nuntil: merge\n  끝"\n'; do repo "$v"; start; is "until ${v@Q}: refused" 1 "$RC"; chk "names until" contains "$OUT" 'until'; done
   repo $'until: pr\n'; start --task=T1:one:AC-01 --task=T2:two:AC-02; is "pr with two tasks: refused" 1 "$RC"
-  G="$RT/gh"; mkdir -p "$G"
-  printf '#!/bin/sh\ncase "$*" in *"pr checks"*) exit 0;; *statusCheckRollup*) echo 1;; *"pr view"*) git rev-parse HEAD;; esac\n' >"$G/gh"; chmod +x "$G/gh"
-  running $'until: pr\n'
+  running $'until: pr\n'; hub OPEN ''
   measure_doc >"$R/$F/MEASURE.md"; git -C "$R" commit -qam result
   cli task T1 --status pr --pr 7; is "pr before the gate: refused" 1 "$RC"
   cli review-path --pr 7; printf '[필수] 0건\n' >"$OUT"
   cli merge-ok --pr 7; is "the gate runs" 0 "$RC"; chk "and gives no merge command" lacks "$OUT" 'gh pr merge 7'
   is "merging stays blocked" 2 "$(guard "gh pr merge 7 --squash --match-head-commit $(git -C "$R" rev-parse HEAD)")"
   cli task T1 --status merged --pr 7; is "merged is no end here" 1 "$RC"
-  cli task T1 --status pr --pr 7; is "pr after the gate" 0 "$RC"
+  git -C "$R" commit -q --allow-empty -m more; cli task T1 --status pr --pr 7; is "a commit after the gate: refused" 1 "$RC"
+  git -C "$R" reset -q --soft HEAD~1; cli task T1 --status pr --pr 7; is "pr after the gate" 0 "$RC"
   stop; chk "then only the report is left" contains "$OUT" 'STEALTH-REPORT.md'
   cli finish; is "finishes" 0 "$RC"
-  running; measure_doc >"$R/$F/MEASURE.md"; git -C "$R" commit -qam result
+  running; hub OPEN ''; measure_doc >"$R/$F/MEASURE.md"; git -C "$R" commit -qam result
   cli review-path --pr 7; printf '[필수] 0건\n' >"$OUT"; cli merge-ok --pr 7
   chk "until merge: the gate gives the command" contains "$OUT" 'gh pr merge 7 --squash'
   is "and it passes" 0 "$(guard "gh pr merge 7 --squash --match-head-commit $(git -C "$R" rev-parse HEAD)")"
@@ -107,28 +126,38 @@ os_002() {
 }
 
 os_003() {
-  local v c h
+  local v c h rel=$'until: release\nrelease_tag: v1.2.0\n'
   for v in $'until: release\n' $'until: release\nrelease_tag: -f\n' $'until: release\nrelease_tag: a b\n'; do repo "$v"; start; is "tag ${v@Q}: refused" 1 "$RC"; chk "names release_tag" contains "$OUT" release_tag; done
   running $'until: release\nrelease_tag: v1.2.0\n'
   is "before the merge: tag blocked" 2 "$(guard 'git tag v1.2.0 origin/main')"
   is "before the merge: release blocked" 2 "$(guard 'gh release create v1.2.0')"
-  set_state '.tasks[0].status = "merged" | .current = null'
+  hub MERGED ''; cli task T1 --status merged --pr 7; is "merged without the gate: refused" 1 "$RC"
+  set_state '.merge_ok = {"7":"x"}'; hub OPEN ''; cli task T1 --status merged --pr 7; is "not merged on GitHub: refused" 1 "$RC"
+  hub MERGED ''; cli task T1 --status merged --pr 7; is "merged on GitHub" 0 "$RC"
   h=$(git -C "$R" rev-parse origin/main)
-  for c in 'git tag v1.2.0 origin/main' "git tag -a v1.2.0 -m 'sos 1.2.0' $h" 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0' \
+  for c in 'git tag v1.2.0 origin/main' "git tag -a v1.2.0 -m 'sos 1.2.0' $h"; do is "passes: $c" 0 "$(guard "$c")"; done
+  git -C "$R" tag v1.2.0 feat/demo~0; git -C "$R" commit -q --allow-empty -m "not merged"; git -C "$R" tag -f v1.2.0 >/dev/null
+  is "a tag on unmerged work is not pushed" 2 "$(guard 'git push origin v1.2.0')"; is "nor released" 2 "$(guard 'gh release create v1.2.0')"
+  git -C "$R" tag -f v1.2.0 origin/main >/dev/null
+  for c in 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0' \
     'gh release create v1.2.0' 'gh release create v1.2.0 --title v1.2.0 --notes-file n.md'; do is "passes: $c" 0 "$(guard "$c")"; done
-  git -C "$R" commit -q --allow-empty -m "not merged"
-  git -C "$R" tag v1.2.0 origin/main
   for c in 'git tag v1.2.0' 'git tag v9 origin/main' 'git tag -f v1.2.0 origin/main' 'git tag -d v1.2.0' 'git tag v1.2.0 v9 origin/main' 'git push origin :v1.2.0' \
     'git push -f origin v1.2.0' 'git push origin v1.2.0 main' 'git push other v1.2.0' 'git push origin main' 'git push --tags' 'gh release create v9' \
     'gh release create --title v1.2.0 v9' 'gh release create v1.2.0 -R a/b' 'gh release create v1.2.0 --repo=a/b' 'gh release create v1.2.0 --target feat/demo' \
-    'gh release delete v1.2.0' 'npm publish' 'docker push x'; do is "blocked: $c" 2 "$(guard "$c")"; done
+    'gh release delete v1.2.0' 'npm publish' 'docker push x' "cd $RT && gh release create v1.2.0" 'GH_REPO=a/b gh release create v1.2.0' \
+    'gh release create v1.2.0; npm publish' "git -C $RT tag v1.2.0 origin/main" 'env GH_REPO=a/b gh release create v1.2.0'; do is "blocked: $c" 2 "$(guard "$c")"; done
+  is "blocked with GH_REPO set" 2 "$(GH_REPO=a/b guard 'gh release create v1.2.0')"
+  set_state '.tasks[0].commit = "'"$(git -C "$R" rev-parse HEAD)"'"'; is "a merged task the tag does not hold (nothing fetched): blocked" 2 "$(guard 'gh release create v1.2.0')"
+  set_state '.tasks[0].commit = "'"$h"'"'
   stop; chk "the loop asks for the release" contains "$OUT" 'v1.2.0'
-  cli finish; is "no finish before the tag is out" 1 "$RC"
-  git -C "$R" push -q origin v1.2.0; cli finish; is "finish after it" 0 "$RC"
-  running $'until: release\nrelease_tag: v1.2.0\n'; set_state '.tasks[0].status = "draft" | .current = null'
+  chk "after a fetch" contains "$OUT" 'git fetch origin'
+  git -C "$R" push -q origin v1.2.0; cli finish; is "no finish with the tag alone" 1 "$RC"
+  hub MERGED v1.2.0; cli finish; is "finish after the release" 0 "$RC"
+  running "$rel"; set_state '.tasks[0].status = "draft" | .current = null'
   is "a task left as a draft: no release" 2 "$(guard 'gh release create v1.2.0')"
   cli finish; is "and it can finish" 0 "$RC"
   running; set_state '.tasks[0].status = "merged" | .current = null'; is "until merge: no release" 2 "$(guard 'gh release create v1.2.0')"
+  G=
 }
 
 os_004() {
@@ -152,9 +181,14 @@ os_005() {
   running; hand end s1; hand start s2 startup; is "started another way: not taken" s1 "$(st .session_id)"
   running; hand end s9; hand start s2; is "another session's end hands over nothing" s1 "$(st .session_id)"
   running; hand end s1; git -C "$R" worktree add -q "$R-w" -b side; hand start s2 clear "$R-w"; is "another folder: not taken" s1 "$(st .session_id)"
+  running; hand end s1; set_state '.handoff.engine += 1'; hand start s2; is "another window's session: not taken" s1 "$(st .session_id)"
   running; hand end s1; set_state '.handoff.at -= 600'; hand start s2; is "too late: not taken" s1 "$(st .session_id)"
   running; say '잠깐' >/dev/null; hand end s1; hand start s2; is "paused by a person: not taken" s1 "$(st .session_id)"
   running; RUN=false hand end s1; RUN=false hand start s2; is "switch off: not taken" s1 "$(st .session_id)"
+  running; T="$RT/new.jsonl"; hand end s1; hand start s2; echo '{"type":"user","message":{"content":"<command-name>/clear</command-name>"}}' >"$T"
+  wake s2; is "nothing saved, no turn: the run is woken" 2 "$RC"; chk "and told where it stands" contains "$OUT" 'state.json'
+  wake s3; is "another session is not woken" 0 "$RC"; RUN=false wake s2; is "switch off: not woken" 0 "$RC"
+  echo '{"type":"user","message":{"content":"<task-notification>"}}' >>"$T"; wake s2; is "a turn began: not woken" "0:" "$RC:$OUT"
   hand start s2 clear "$RT"; is "outside a repository: quiet" "0:" "$RC:$OUT"
   chk "registered on SessionEnd" jq -e '[.hooks.SessionEnd[].hooks[] | select(.command | contains("stealth_handoff.py\" end"))] | length == 1' "$PLUGIN/hooks/hooks.json"
   chk "registered on SessionStart clear" jq -e '[.hooks.SessionStart[] | select(.matcher == "clear") | .hooks[] | select(.command | contains("stealth_handoff.py\" start"))] | length == 1' "$PLUGIN/hooks/hooks.json"
@@ -165,7 +199,11 @@ os_006() {
   chk "refused: the next step" contains "$OUT" '다음 단계를 진행해'; chk "not asked again in this stage" lacks "$OUT" 'sos_continue.py'
   stop; chk "nor at the stop after" lacks "$OUT" 'sos_continue.py'
   set_state '.tasks[0].stage = "ship"'; stop; chk "asked again in the next stage" contains "$OUT" 'sos_continue.py'
-  heard '[sos-continue] mod 접수: 이 턴이 끝나고' assistant; stop; chk "the model's own words are no acceptance" contains "$OUT" '다음 단계를 진행해'
+  heard '[sos-continue] mod 접수: 이 턴이 끝나고' assistant; sed -i.b 's/hook_additional_context/text/' "$T"; stop; chk "the model's own words are no acceptance" contains "$OUT" '다음 단계를 진행해'
+  set_state '.tasks[0].stage = "x"'; stop; heard '[sos-continue] mod 접수: 이 턴이 끝나고' user; sed -i.b 's/hook_additional_context/tool_result/' "$T"
+  stop; chk "nor a file that holds the line" contains "$OUT" '다음 단계를 진행해'
+  running; is "a subagent's report does not pause the run" "" "$(say $'<agent-message from="a1">\n[Subagent hand-back] 보고\n</agent-message>')"; is "still running" false "$(st .paused)"
+  say $'<agent-message from="a1">\n보고\n</agent-message>\n잠깐만' >/dev/null; is "a person's words after it do" true "$(st .paused)"
   running; is "the mod's note does not pause the run" "" "$(say '[sos-continue] 스텔스 이어 가기: 비우지 않았다(이유).')"; is "still running" false "$(st .paused)"
   say '잠깐 봐 줘' >/dev/null; is "a person's words do" true "$(st .paused)"
   running; filled 150000; SID=s7 request; is "another session's request: refused" 3 "$RC"; request "$R/docs/features"; is "another folder: refused" 3 "$RC"

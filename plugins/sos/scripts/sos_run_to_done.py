@@ -18,8 +18,6 @@ from pathlib import Path
 # above it, so the mark counts when no word above it starts with one.
 KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
 OPENS = re.compile(r"(^|\s)[\"'{\[]")
-MARK = re.compile(r"status:\s+(approved|\"approved\"|'approved')\s*")
-STATUS = re.compile(r"[\"']?status[\"']?\s*:")
 SECONDS = 20
 REASONS = {
     "feature-path": "준 폴더가 이 저장소의 docs/features/<이름> 이 아니다",
@@ -48,25 +46,37 @@ def in_place(folder: Path) -> bool:
     return git(folder, "--git-common-dir") == git(project, "--git-common-dir")
 
 
-def approved(doc: Path) -> bool:
-    """The frontmatter says `status: approved` once, above any value that could run over several lines."""
-    lines = doc.read_text(encoding="utf-8").splitlines()
+def head_value(doc: Path, key: str) -> str | None:
+    """The value of `key:` in the frontmatter when it stands there once, above any value that could run over several
+    lines and with nothing indented right under it. None otherwise."""
+    try:
+        lines = doc.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
     if not lines or lines[0].strip() != "---":
-        return False
+        return None
     end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
     head = [x for x in lines[1:end] if x.strip()]
-    at = next((i for i, x in enumerate(head) if STATUS.match(x)), None)
-    if at is None or not MARK.fullmatch(head[at]):
-        return False
-    above = head[:at]
+    any_spelling = re.compile(rf"[\"']?{re.escape(key)}[\"']?\s*:")
+    at = next((i for i, x in enumerate(head) if any_spelling.match(x)), None)
+    if at is None or not head[at].startswith(f"{key}: "):
+        return None
+    above, below = head[:at], head[at + 1 :]
     if any(OPENS.search(x) for x in above if not x.lstrip().startswith("#")):
-        return False
+        return None
     if not all(KEY.match(x) for x in above if not x[0].isspace()):
-        return False
-    below = head[at + 1 :]
+        return None
     if below and below[0][0].isspace():
-        return False  # an indented line right under the mark goes on with its value
-    return not any(STATUS.match(x) for x in below)
+        return None  # an indented line right under it goes on with its value
+    if any(any_spelling.match(x) for x in below):
+        return None
+    value = head[at].split(":", 1)[1].strip()
+    return value[1:-1] if value[:1] in "\"'" and value[-1:] == value[:1] else value
+
+
+def approved(doc: Path) -> bool:
+    """The frontmatter says `status: approved`."""
+    return head_value(doc, "status") == "approved"
 
 
 def driven(folder: Path) -> bool:

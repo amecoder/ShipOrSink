@@ -44,6 +44,10 @@ ENDS = {
     "release": "머지 뒤 릴리스",
 }
 NOTIFICATION = "<task-notification>"
+HANDBACK = re.compile(
+    r"\s*(?:<agent-message(?:\s[^>]*)?>(?:(?!</agent-message>).)*</agent-message>\s*)+",
+    re.S,
+)
 RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})
 RESUME_CMD = re.compile(r"/sos:cycle\s+--stealth(?:\s+--resume)?")
 STALL_LIMIT = 3
@@ -89,8 +93,8 @@ def continue_reason(path: Path, state: dict[str, Any]) -> str:
     if next_task(state) is None:
         tag = open_tag(state)
         first = (
-            f"SPEC 의 끝나는 곳이 릴리스야. 머지된 기본 브랜치에서 태그 {tag} 를 만들어 푸시하고"
-            f"(`git tag {tag} origin/<기본 브랜치>`, `git push origin {tag}`) `gh release create {tag}` 로 릴리스를 내. "
+            f"SPEC 의 끝나는 곳이 릴리스야. `git fetch origin` 뒤 태그 {tag} 를 만들어 푸시하고"
+            f"(명령마다 따로 실행한다: `git tag {tag} origin/<기본 브랜치>`, `git push origin {tag}`) `gh release create {tag}` 로 릴리스를 내. "
             "이미 냈으면 건너뛰어. 그다음 "
             if tag
             else ""
@@ -183,7 +187,8 @@ def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
         public_key() and claims_session(prompt)
     ):
         return None
-    if prompt.startswith(RUN_NOTE):  # the sos-continue mod: it did not clear, go on
+    # the sos-continue mod (it did not clear: go on), or this session's own subagent handing its report back
+    if prompt.startswith(RUN_NOTE) or HANDBACK.fullmatch(prompt):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
     if public_key() and from_session(prompt) and mid_turn(data):

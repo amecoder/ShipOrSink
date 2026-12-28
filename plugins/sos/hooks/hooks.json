@@ -59,6 +59,12 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stealth_handoff.py\" start",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/stealth_handoff.py\" wake",
+            "timeout": 40,
+            "asyncRewake": true
           }
         ]
       },

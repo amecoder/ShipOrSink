@@ -11,14 +11,18 @@ from __future__ import annotations
 #   end           SessionEnd(clear): the session that drives the run leaves a
 #                 mark in the state: who, which worktree, when.
 #   start         SessionStart(clear): a session that starts in that worktree
-#                 right after takes the run over and reads where it stands. The
-#                 wake hook of the open tasks then starts its first turn.
+#                 right after, under the same Claude Code process, takes the
+#                 run over and reads where it stands.
+#   wake          SessionStart(clear), asyncRewake: the wake hook of the open
+#                 tasks starts the first turn. When it did not (nothing was
+#                 saved), this one does.
 # Fail-open: an error is logged; the run stays bound to the old session, and a
 # person can take it over with 「이어서 진행」 as before.
 
 import json
 import os
 import shlex
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -35,6 +39,9 @@ APP = "claude-desktop"
 ACCEPTED = "[sos-continue] mod 접수: 이 턴이"
 RUN_NOTE = "[sos-continue] 스텔스 이어 가기:"
 HANDOFF_SECONDS = 60
+WAKE_SECONDS = 15.0
+PARENTS = 6
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh"})
 TAIL_BYTES = 1024 * 1024
 REQUEST = Path(__file__).resolve().parent.parent / "scripts" / "sos_continue.py"
 ASK = (
@@ -59,24 +66,37 @@ def moment(value: object) -> float:
 
 
 def accepted(transcript: str, since: float) -> bool:
-    """The mod's line stands in the transcript after `since`, not in the model's own words."""
-    with open(transcript, "rb") as fh:
-        fh.seek(max(0, os.path.getsize(transcript) - TAIL_BYTES))
-        raw = fh.read().decode("utf-8", errors="ignore")
+    """The mod's own line was added to a tool result after `since`. The same words in a file the model read, or in
+    its answer, are another kind of record."""
+    for entry in tail(transcript):
+        note = entry.get("attachment")
+        if (
+            isinstance(note, dict)
+            and note.get("type") == "hook_additional_context"
+            and moment(entry.get("timestamp")) >= since
+            and any(str(x).startswith(ACCEPTED) for x in note.get("content") or [] if x)
+        ):
+            return True
+    return False
+
+
+def tail(transcript: str) -> list[dict[str, Any]]:
+    """The last records of a transcript; none when it is not there yet."""
+    try:
+        with open(transcript, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(transcript) - TAIL_BYTES))
+            raw = fh.read().decode("utf-8", errors="ignore")
+    except OSError:
+        return []
+    out = []
     for line in raw.splitlines():
-        if ACCEPTED not in line:
-            continue
         try:
             entry = json.loads(line)
         except ValueError:
             continue
-        if (
-            isinstance(entry, dict)
-            and entry.get("type") != "assistant"
-            and moment(entry.get("timestamp")) >= since
-        ):
-            return True
-    return False
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out
 
 
 def fullness(transcript: str) -> tuple[int, int] | None:
@@ -128,6 +148,29 @@ def clear_step(
         return None
 
 
+def engine() -> int:
+    """The Claude Code process this hook runs under: one process ends the old conversation and starts the new one,
+    so a session of another window cannot take the run. 0 when it cannot be told."""
+    pid = os.getppid()
+    for _ in range(PARENTS):
+        try:
+            got = subprocess.run(
+                ["ps", "-o", "ppid=,comm=", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            ).stdout.split(None, 1)
+        except (OSError, subprocess.SubprocessError):
+            return 0
+        if len(got) != 2:
+            return 0
+        if Path(got[1].strip()).name.lstrip("-") not in SHELLS:
+            return pid
+        pid = int(got[0])
+    return 0
+
+
 def worktree(cwd: Path) -> str:
     top = git(cwd, "rev-parse", "--show-toplevel")
     return str(Path(top).resolve()) if top else ""
@@ -148,6 +191,7 @@ def run_end(data: dict[str, Any]) -> None:
         state["handoff"] = {
             "from": sid,
             "worktree": worktree(cwd),
+            "engine": engine(),
             "at": int(time.time()),
         }
         save(path, state)
@@ -162,6 +206,8 @@ def takes(state: dict[str, Any], cwd: Path) -> bool:
         and mark.get("from") == state.get("session_id")
         and bool(mark.get("worktree"))
         and mark.get("worktree") == worktree(cwd)
+        and bool(mark.get("engine"))
+        and mark.get("engine") == engine()
         and 0 <= time.time() - float(mark.get("at") or 0) <= HANDOFF_SECONDS
     )
 
@@ -191,10 +237,56 @@ def run_start(data: dict[str, Any]) -> dict[str, Any] | None:
     return context(cwd, path, state, lead)
 
 
+def begun(transcript: str) -> bool:
+    """The new conversation has a turn: a prompt that is not the /clear itself, or an answer."""
+    for entry in tail(transcript):
+        if entry.get("type") == "assistant":
+            return True
+        message = entry.get("message")
+        text = str(message.get("content")) if isinstance(message, dict) else ""
+        if entry.get("type") == "user" and not text.startswith(
+            ("<command-name>", "<local-command")
+        ):
+            return True
+    return False
+
+
+def run_wake(data: dict[str, Any]) -> str | None:
+    """What starts the first turn when nothing else has, or None."""
+    sid = str(data.get("session_id") or "")
+    cwd = Path(str(data.get("cwd") or ".")).resolve()
+    if data.get("source") != "clear" or not sid or not switched_on():
+        return None
+    wait = float(os.environ.get("SOS_STEALTH_WAKE_SECONDS") or WAKE_SECONDS)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if begun(str(data.get("transcript_path") or "")):
+            return None
+        time.sleep(0.5)
+    found = load(cwd)
+    if (
+        found is None
+        or not active(found[1])
+        or found[1].get("session_id") != sid
+        or begun(str(data.get("transcript_path") or ""))
+    ):
+        return None
+    return (
+        "[sos 스텔스] 대화를 비운 뒤 저장된 열린 작업이 없어 이 훅이 턴을 시작했다. 사용자 입력은 없었다. "
+        f"상태 파일 {found[0]} 와 기능 폴더의 STATE.md 를 읽고 같은 작업·단계를 이어 간다. 사람에게 묻지 않는다."
+    )
+
+
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         data = json.loads(sys.stdin.read())
+        if mode == "wake":
+            text = run_wake(data)
+            if text:
+                print(text, file=sys.stderr)
+                sys.exit(2)
+            return
         out = {"end": run_end, "start": run_start}[mode](data)
     except Exception as exc:  # noqa: BLE001  # fail-open: never in the way of a clear
         print(

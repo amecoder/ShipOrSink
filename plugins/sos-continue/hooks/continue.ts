@@ -261,8 +261,10 @@ const schedules = async ($: EngineInterface): Promise<string | null> => {
 }
 
 // The turn of a stealth run ended for a clear that is not coming: a prompt starts the next one.
-const goOn = ($: EngineInterface, why: string): void => {
+// Not when somebody wrote meanwhile: a person pauses the run.
+const goOn = ($: EngineInterface, why: string, seen: number): void => {
   $.clock.after(CLEAR_DELAY_MS, async () => {
+    if (prompts !== seen) return
     await $.prompt.submit({ text: `${RUN_NOTE} 비우지 않았다(${why}). 상태 파일을 읽고 다음 단계를 진행해.` })
   })
 }
@@ -286,7 +288,7 @@ const clearLater = ($: EngineInterface, who: string, seen: number, isRun = false
       if (running === mine) running = 0
       const what = who === TYPED ? '비우지 못했어' : '자동으로 비우지 못했다'
       $.ui.toast(`sos-continue: ${what}. /clear 를 직접 입력해 줘.`)
-      if (isRun) goOn($, '비우기가 실행되지 않았다')
+      if (isRun) goOn($, '비우기가 실행되지 않았다', seen)
       await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
     }
   })
@@ -319,8 +321,8 @@ const afterTurn = async (
     return null
   }
   await note($, 'skip', { id: p.id, why })
-  if (p.feature !== undefined) {
-    goOn($, why)
+  if (p.feature !== undefined && prompts === seen) {
+    goOn($, why, seen)
     return `자동으로 비우지 않았다: ${why}. 스텔스는 이어 간다.`
   }
   return `자동으로 비우지 않았다: ${why}. ${toType()} 를 직접 입력해 줘.`

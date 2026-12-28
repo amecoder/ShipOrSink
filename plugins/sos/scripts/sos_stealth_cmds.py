@@ -27,7 +27,6 @@ from sos_shell_cmds import strip_grouping, word  # pyright: ignore[reportMissing
 from sos_shell_readers import inner_script  # pyright: ignore[reportMissingImports]
 from sos_shell_stdin import runner_texts  # pyright: ignore[reportMissingImports]
 from sos_shell_subst import Unbalanced, normalize, substitutions  # pyright: ignore[reportMissingImports]
-from sos_stealth_until import releases  # pyright: ignore[reportMissingImports]
 
 MAX_DEPTH = 6
 GIT_VALUE = frozenset(
@@ -374,8 +373,6 @@ def merge_problem(args: list[str], state: dict[str, Any]) -> str | None:
 def problem(argv: list[str], cwd: Path, state: dict[str, Any], ctx: Any) -> str | None:
     """Why this one command is a deploy the run must leave to a person, or None."""
     name, args = argv[0], argv[1:]
-    if releases(name, args, state, cwd, ctx):
-        return None  # the one release the approved SPEC names, after every merge
     if name == "git":
         sub, rest, cdir = git_split(args)
         at = (cwd / cdir) if cdir else cwd
