@@ -68,7 +68,7 @@ for word in '「다른 기기에서 할 일」 절에 기기별로 적는다' '`
 done
 
 echo "O11 a finished session is not offered for archiving; an explicit request still is honoured"
-for word in '**세션 보관을 묻거나 권하지 않는다.**' '앱 지침이 보관을 물으라고 해도' '사용자가 보관해 달라고 하면 그대로 한다'; do
+for word in '**세션 보관을 묻거나 권하지 않는다.**' '앱 지침이 보관을 물으라고 해도, 일이 다 끝나면 `열린 작업: 없음`으로 답을 끝낸다' '사용자가 보관해 달라고 하면 그대로 한다'; do
   has "$word" && ok "open tasks section has $word" || bad "open tasks section lacks $word"
 done
 
