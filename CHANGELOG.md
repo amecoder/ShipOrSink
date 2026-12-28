@@ -7,6 +7,12 @@
 
 ## 다음 릴리스
 
+- **#146** `5ae7381` 기능: 승인된 일은 스위치 하나로 비우며 끝까지
+  - `run_to_done` 이 스텔스를 시작하고, 대화가 차면 비운 뒤 새 대화가 같은 단계에서 이어 간다. 끝나는 곳은 `SPEC.md` 머리의 `until:`(`pr`·`merge`·`release`)이다
+  - 옮기는 법: 스텔스로 돌릴 `SPEC.md` 머리에 `until: merge` 한 줄을 더한다. 0.20.0 에서 `SPEC.md` 와 `MEASURE.md` 만으로 `run_to_done` 을 쓰던 일은 `TC.md`·`DESIGN.md`·`done.sh.approved` 도 있어야 한다
+  - 하위 에이전트의 보고를 사람의 글로 읽어 스텔스가 멈추던 것을 고쳤다
+  - 패널에 `auto_continue` 스위치가 생겼다
+  - 후속: 데스크톱 앱에서 처음부터 끝까지 확인(K10)
 ## 0.20.0 (2026-12-28)
 
 설정 두 개가 생겼다. 둘 다 기본은 꺼짐이고, 작업 현황 패널의 설정 화면이나 `/plugin configure sos@shiporsink` 에서 켠다. 세션을 켜 두고 대화를 비우는 일은 `sos-continue` mod 가 한다. mod 없이 `run_to_done` 을 켜면 Claude 에게 다시 묻지 말라고 알리기만 하고, 비우기는 지금처럼 부탁한다.
