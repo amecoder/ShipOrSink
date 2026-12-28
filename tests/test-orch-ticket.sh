@@ -123,6 +123,8 @@ is "일하는 도중 작업 알림 뒤로 붙어 온 세션 메시지" "$(stealt
 for row in '{"type":"assistant","message":"invalid"}' '{"type":"user","message":"invalid"}' '[]'; do
   echo "$row" >"$TRANSCRIPT"
   is "모양이 다른 기록 $row" "$(stealth false "$(wrap "배포해 줘")")" "true human"
+  printf '%s\n' "$WORKING" "$row" >"$TRANSCRIPT"
+  is "도구 호출 뒤에 남은 모양이 다른 기록 $row" "$(stealth false "$(wrap "배포해 줘")")" "true human"
 done
 echo "$IDLE" >"$TRANSCRIPT"
 is "세션 메시지에 든 「이어서 진행」" "$(stealth true "$(wrap "이어서 진행")")" "true stalled"

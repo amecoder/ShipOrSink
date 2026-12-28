@@ -161,9 +161,11 @@ def calls_tool(lines: list[bytes]) -> bool | None:
             row = json.loads(line)
         except ValueError:
             return False  # half written: what it says is unknown
-        if not isinstance(row, dict) or row.get("isSidechain"):
+        if not isinstance(row, dict):
+            return False  # not an entry at all: unknown too
+        if row.get("isSidechain"):
             continue
-        if row.get("type") == "user" and interrupted(row):
+        if row.get("type") == "user" and (not isinstance(row.get("message"), dict) or interrupted(row)):
             return False
         if row.get("type") == "assistant":
             return message_of(row).get("stop_reason") == "tool_use"
