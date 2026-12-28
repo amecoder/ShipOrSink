@@ -36,7 +36,7 @@ approved_by: 사용자 (2026-12-28 「승인된 문서가 있는 일만」, 완�
 | `plugins/sos/hooks/run_to_done.py` (새) | 새 글과 `/clear` 뒤 시작 때 규칙을 알린다 |
 | `plugins/sos/hooks/context_guard.py` | 켜져 있으면 `--feature` 가 붙은 명령을 알려 준다 |
 | `plugins/sos/hooks/restate_continue.py` | 잠긴 턴에서도 `request --feature <폴더>` 를 통과시킨다. 셸 기호가 있거나 `run_to_done` 이 꺼져 있으면 막는다 |
-| `plugins/sos-continue/hooks/continue.ts` | 같은 명령을 알아듣는다. 폴더가 있는 요청은 `run_to_done`, 없는 요청은 `auto_continue` 가 켜져 있을 때 받는다 |
+| `plugins/sos-continue/hooks/continue.ts` | 같은 명령을 알아듣는다. 폴더가 있는 요청은 `run_to_done`, 없는 요청은 `auto_continue` 가 켜져 있을 때 받는다. `run_to_done` 만 켜졌으면, 답 끝의 이어 할 일이 모두 그 기능 폴더를 적었을 때만 비운다 |
 | `plugins/sos-board/hooks/options.ts` | 스위치 두 개. 값이 없으면 꺼짐인 설정을 구분한다 |
 
 비우는 조건은 `auto_continue` 와 같다. 데스크톱 앱에서만, 원격으로 받은 글의 턴이 아닐 때만, 컨텍스트 가드 기준을 넘었을 때만 비운다. 답 끝에 이어 할 일이 있어야 하고, 답이 결정을 묻고 있으면 비우지 않는다.

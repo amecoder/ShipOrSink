@@ -115,6 +115,7 @@ rd_002() {
   local m; m=$(guard true false)
   chk "guard names the command" contains "$m" "python3 $SCRIPT request --feature "
   chk "guard: no approved document, ask" contains "$m" '승인된 문서가 없는 일이면'
+  chk "guard: each item names the folder" contains "$m" '이어서 할 일마다 그 기능 폴더 경로를 함께 적는다'
   m=$(guard true true)
   chk "guard, both on: the plain command too" contains "$m" "\`python3 $SCRIPT request\`"
   chk "guard, both on: the folder command" contains "$m" "python3 $SCRIPT request --feature "

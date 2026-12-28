@@ -9,20 +9,21 @@
 
 ## 0.20.0 (2026-12-28)
 
-설정 두 개가 생겼다. 둘 다 기본은 꺼짐이고, 작업 현황 패널의 설정 화면이나 `/plugin configure sos@shiporsink` 에서 켠다. `sos-continue` mod 가 있어야 작동한다.
+설정 두 개가 생겼다. 둘 다 기본은 꺼짐이고, 작업 현황 패널의 설정 화면이나 `/plugin configure sos@shiporsink` 에서 켠다. 세션을 켜 두고 대화를 비우는 일은 `sos-continue` mod 가 한다. mod 없이 `run_to_done` 을 켜면 Claude 에게 다시 묻지 말라고 알리기만 하고, 비우기는 지금처럼 부탁한다.
 
 - 「/clear 때 세션 켜 두기」(`keep_on_clear`): 데스크톱 앱에서 `/clear` 만 쳐도 세션이 꺼지지 않고, 새 대화가 저장된 열린 작업을 입력 없이 이어 간다
 - 「승인된 일은 끝까지」(`run_to_done`): 스펙과 측정 기준을 승인한 일은 다시 묻지 않고, 완료 기준을 모두 통과할 때까지 대화를 비우며 이어 간다
 
 아직 확인하지 못한 것이 있다. `keep_on_clear` 는 리눅스 앱에서 `/clear` 뒤 이어지는 것까지 확인했다. 켜 둔 동안 휴대폰 같은 원격에서 새 세션이 열리는지는 확인하지 않았으니, 열리지 않으면 이 설정을 끈다. 맥 앱에서는 확인하기 전까지 켜지 않는 것을 권한다. `run_to_done` 은 자동 시험만 통과했고, 앱에서 처음부터 끝까지 돌려 보지는 않았다.
 
-터미널에서 아래를 차례로 치고 새 창을 연다. 셋째와 넷째 줄은 그 mod 를 깔아 둔 사람만 친다. sos-marks 는 바뀌지 않았다.
+터미널에서 아래를 차례로 치고 새 창을 연다. 셋째 줄부터는 그 mod 를 깔아 둔 사람만 친다. sos-marks 는 sos-board 와 버전만 맞췄고 내용은 그대로다.
 
 ```bash
 claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 claude plugin update sos-continue@shiporsink
 claude plugin update sos-board@shiporsink
+claude plugin update sos-marks@shiporsink
 ```
 
 - **#144** `45ecb3c` 기능: 승인된 일은 끝까지 이어 하는 설정 run_to_done 과 패널 스위치
