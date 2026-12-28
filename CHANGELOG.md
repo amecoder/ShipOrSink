@@ -7,6 +7,30 @@
 
 ## 다음 릴리스
 
+## 0.17.0 (2026-12-27)
+
+백엔드 파일을 바꾼 PR 을 ship 하면, PR 본문에 「백엔드 증거」 절이 붙는다. AC 시나리오마다 바꾸기 전과 후의 응답·DB 행·이벤트·바깥 HTTP 차이 표, 새로 생긴 의존 그림, 서비스 간 호출 그림이 들어가고, 스텔스 머지 관문이 이 절을 확인한다. 화면을 바꾼 PR 에는 눈으로 보는 화면 증거가 붙는다.
+
+기능마다 「완료 기준요건」 표(기준요건·확인 명령·통과 기준)를 먼저 쓰고, `measure-check.py criteria --run` 이 결과를 채운 표를 PR 과 완료 보고에 낸다. 컨텍스트가 차면 열린 작업을 저장하고 비운 뒤 이어서 시작하는 자동 이어 가기가 생겼다(설정 `auto_continue`, 기본 끔, 새 mod `sos-continue` 필요, 맥 실제 확인 전). 저장·이어 하기 훅이 sos 에 들어와서, 개인 설정에 같은 훅이 있으면 sos 쪽이 물러난다.
+
+두 mod(sos-board·sos-marks)는 0.15.0 이다. 이미 깔았으면 터미널에서 아래를 차례로 치고 새 창을 연다. 자동 이어 가기를 쓰려면 `/sos:mods install continue` 를 치고 설정 `auto_continue` 를 켠다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-board@shiporsink
+claude plugin update sos-marks@shiporsink
+```
+
+- **#122** `3239f12` 빌드: sos 0.17.0, 두 mod 0.15.0
+- **#124** `e4c8842` 기능: 패널의 측정 열쇠말과 상세 화면 칸 (완료 측정 설계 Task 2)
+  - `sos-board`: 열린 작업의 측정 열쇠말 다섯(`가설`·`기준선`·`판정`·`결과`·`측정 문서`)을 일의 칸으로 읽고 상세 화면에 보인다
+- **#133** `39fc1e8` 기능: 컨텍스트 자동 이어 가기 (저장·이어 하기 훅·sos-continue mod·되짚기 장치)
+  - 설정 `auto_continue`(기본 끔)·`resume_hooks`(기본 켬). 개인 저장·깨우기·첫 글·복구 훅을 sos 로 옮김(기기 표식, 보여 준 목록만 바꾸기). 새 mod `sos-continue` 가 가드 뒤 정확한 요청 명령을 받아 턴이 끝나면 `/clear` 를 한 번 실행. 되짚기 장치: 다른 세션 메시지는 잠금을 바꾸지 않고, 선택지 하나 고른 답은 승인(거절 선택지는 잠금). 맥 실제 확인 전이라 기본 끔
+- **#132** `2ac4d70` 기능: 완료 기준요건 출력 (measure-check criteria·관문·출력 스타일)
+  - `MEASURE.md` 「완료 기준요건」 절(기준요건·확인 명령·통과 기준)과 `measure-check.py criteria [--run]`: 명령을 셸 없이 저장소 루트에서 돌려 PASS·FAIL·MANUAL 표와 `CRITERIA 통과/전체` 를 낸다. spec 승인 묶음·ship PR 본문·스텔스 관문·완료 보고 알림이 이 표를 쓴다. 절이 없는 옛 문서는 알림만
+- **#131** `d1aa9a0` 기능: 백엔드 증거 T5 — ship 연결 (본문 절·머지 관문·스킬 문서)
+  - `sos_effects_pr.py`(새)·`sos_evidence_pr.py`: PR 본문 증거 영역에 `## 백엔드 증거` 절(효과 차이 표·의존 그림·트레이스 그림). 스텔스 머지 관문에 `effects`, `run` 이 남긴 기록 표시가 맞는 결과만 받는다. ship·cycle 스킬과 `references/backend-evidence.md`
 - **#130** `01f1173` 기능: 백엔드 증거 T4 — 예시 템플릿 (Python·TypeScript·Kotlin)
   - `standards/common/testing-templates/effects/`(새): 효과 기록 스크립트 약속 README 와 Python(FastAPI)·TypeScript·Kotlin 예시. Testcontainers 로 DB·Kafka, WireMock 기록으로 바깥 호출, 버전은 `effects.sh` 한 곳에 renovate 주석과 함께
 - **#129** `33db468` 기능: 백엔드 증거 T3 — 트레이스 그림 (sos_effects_trace)

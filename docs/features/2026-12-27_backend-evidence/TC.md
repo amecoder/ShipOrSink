@@ -78,6 +78,8 @@ approved_by: 사용자 (2026-12-27 대화 승인, D1 추천대로)
 | TC-012-6 | AC-12 | E | 가짜 PR 본문 표의 한 칸을 고침 | `verify` exit 1, 「백엔드 증거 절이 효과 결과와 달라」 | `wire::tc_012_6` | todo |
 | TC-012-7 | AC-12 | N | 커밋을 더하고 두 증거를 다시 기록한 뒤 `update` | 새 SHA 의 백엔드 절, 영역 밖 글 바이트 단위 그대로, `verify` exit 0 | `wire::tc_012_7` | todo |
 | TC-012-8 | AC-12 | E | 효과 `FAIL` | `body` exit 1, 본문 파일 없음 | `wire::tc_012_8` | todo |
+| TC-012-9 | AC-12 | E | 효과 값과 스팬 이름에 `\|`, 줄바꿈, ```` ``` ````, `~~~`, 끝 표식, `## 백엔드 증거`, HTML 태그 | 표식·제목이 하나씩, 펜스가 짝지어 있고 HTML 태그는 글로 나온다, `verify` exit 0 | `wire::tc_012_9` | todo |
+| TC-012-10 | AC-12 | E | 가림 열쇠 `password` 의 표본 값 / 손으로 깨뜨린 결과(`acs` 가 목록 아닌 것) | 본문에 표본 없음·`<가림>` 표시 / `body` exit 1, Traceback 없음 | `wire::tc_012_10` | todo |
 | TC-013-1 | AC-13 | N | 백엔드 변경, 효과 `PASS`, 본문 절 일치 | `gate` exit 0 | `wire::tc_013_1` | todo |
 | TC-013-2 | AC-13 | E | 결과 없음 / `FAIL` / 「AC 시나리오 없음」 `SKIP` / 손으로 쓴 `N/A` / 절 불일치 | 다섯 경우 모두 `gate` exit 1 과 이유 | `wire::tc_013_2` | todo |
 | TC-013-3 | AC-13 | N | 백엔드 변경 없음, 결과 없음 | `gate` exit 0, `N/A` 결과가 생긴다 | `wire::tc_013_3` | todo |

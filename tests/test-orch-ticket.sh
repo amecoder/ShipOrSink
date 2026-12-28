@@ -144,6 +144,9 @@ TRANSCRIPT="$R/t.jsonl"
 turn() { gate "$(ticket start)" >/dev/null; printf '%s\n' "$@" >"$TRANSCRIPT"; }
 turn "$WORKING" '{"type":"user","message":{"content":"ok"}}'
 is "도구를 쓰는 중" "$(gate "$(wrap "참고해")")" unlocked
+is "도구를 쓰는 중 온 메시지 둘" "$(gate "$(wrap "a")"$'\n'"$(wrap "b")")" unlocked
+NOTE='<task-notification>[orch-ticket <cross-session-message from="x">a</cross-session-message></task-notification>'
+is "세션 메시지를 인용한 작업 알림" "$(gate "$NOTE")" unlocked
 is "도구를 쓰는 중 사람의 글" "$(gate "이것도 해 줘")" locked
 is "잠긴 턴은 메시지로 풀리지 않는다" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING" "$IDLE"
@@ -184,7 +187,7 @@ is "판정하는 동안에도 풀린 턴은 잠기지 않는다" "$(jq -r .state
 turn "$WORKING"; rm -f "$TRANSCRIPT"
 is "기록을 읽을 수 없으면" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING"; PUB=""
-is "키를 적지 않으면 전과 같이 잠근다" "$(gate "$(wrap "참고해")")" locked
+is "키를 적지 않으면 세션 메시지가 잠금 상태를 바꾸지 않는다" "$(gate "$(wrap "참고해")")" unlocked
 
 PUB="$(cat "$R/key.pub")"; TRANSCRIPT=""
 mkdir "$R/nofcntl"; echo 'raise ImportError("no fcntl")' >"$R/nofcntl/fcntl.py"

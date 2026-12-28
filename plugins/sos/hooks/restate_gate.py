@@ -56,8 +56,27 @@ from restate_state import (  # noqa: E402
     state_path,
     write_state,
 )
-from orch_ticket import accept, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
-from restate_choice import offered_options, picks_offered  # noqa: E402  # sys.path above
+from orch_ticket import accept, claims_session, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
+from restate_app import from_app  # noqa: E402  # sys.path above
+from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
+from restate_continue import request_command  # noqa: E402  # sys.path above
+from restate_tables import (  # noqa: E402  # sys.path above
+    FIND_ACTIONS,
+    GH_READ,
+    PLAIN_COMMANDS,
+    READ_TOOL_PREFIXES,
+    READ_TOOLS,
+    SYSTEM_BIN,
+    VERSION_COMMANDS,
+)
+from restate_notice import (  # noqa: E402  # sys.path above
+    DENY_REASON,
+    LOCKED_NOTICE,
+    PROMPT_UNJUDGED,
+    STATE_WRITE_FAILED,
+    WHY,
+)
+from restate_reply import last_reply  # noqa: E402  # sys.path above
 from restate_shell import (  # noqa: E402
     arith_test_safe,
     awk_reads,
@@ -78,20 +97,6 @@ from restate_shell import (  # noqa: E402
     xargs_command,
 )
 
-TAIL_BYTES = 4 * 1024 * 1024  # the previous reply is near the end of the transcript
-
-# Prompts the app sends, not the user: a background task finished, a linked session ended its turn, CI news.
-# The two newer tags count only as a whole "<tag>…</tag>" prompt, so a user line that opens with one is judged.
-NOTIFICATION = "<task-notification>"
-APP_EVENT = re.compile(
-    r"\s*<(side-sessions-event|ci-monitor-event)>(?:(?!<(?:side-sessions-event|ci-monitor-event)>).)*</\1>\s*",
-    re.S,
-)
-
-
-def from_app(prompt: str) -> bool:
-    """True when the app, not the user, wrote this prompt."""
-    return prompt.lstrip().startswith(NOTIFICATION) or bool(APP_EVENT.fullmatch(prompt))
 
 SKIP = "확인 생략"
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
@@ -196,79 +201,6 @@ BUILTIN_WORDS = (
     "·go ahead·sounds good·looks good·do it·let's go·let's do it·as recommended"
 )
 
-READ_TOOLS = frozenset(
-    {
-        "Read",
-        "Grep",
-        "Glob",
-        "LSP",
-        "ToolSearch",
-        "WebSearch",
-        "WebFetch",
-        "Skill",
-        "Agent",
-        "ListAgents",
-        "CronList",  # lists scheduled prompts; CronCreate and CronDelete stay locked
-        # the desktop app's task list and next-step box: they only draw on screen. Exact names,
-        # not the mcp__ccd_turn__ prefix, so a tool added there later is not opened unseen
-        "mcp__ccd_turn__update_plan",
-        "mcp__ccd_turn__wrap_up",
-    }
-)
-READ_TOOL_PREFIXES = ("mcp__context7__",)
-PLAIN_COMMANDS = frozenset(
-    {
-        "cat",
-        "head",
-        "tail",
-        "grep",
-        "ls",
-        "wc",
-        "jq",
-        "diff",
-        "cmp",
-        "stat",
-        "cd",
-        "pwd",
-        "echo",
-        "true",
-        "cut",
-        "tr",
-        "od",
-        "test",
-        "[",
-        "readlink",
-        "realpath",
-        "basename",
-        "dirname",
-        "which",
-        "pgrep",
-        "ps",
-    }
-)
-# An absolute path into these folders names the same program as its bare name ("/usr/bin/grep").
-SYSTEM_BIN = re.compile(r"/(?:usr/)?bin/([\w.+-]+)")
-# Known tools that only print their version for a lone --version (-V for python).
-VERSION_COMMANDS = frozenset(
-    {
-        "python3",
-        "python",
-        "node",
-        "npm",
-        "git",
-        "gh",
-        "uv",
-        "bats",
-        "rg",
-        "fd",
-        "jq",
-        "yq",
-        "ruff",
-        "shellcheck",
-        "bash",
-        "claude",
-    }
-)
 # A leading NAME=value. Before a command it reaches that program's environment, so only names that
 # cannot change what a program loads or runs are allowed there. Alone it only sets a shell variable,
 # so only names the shell itself acts on are refused.
@@ -296,11 +228,6 @@ MAX_COMMAND = (
 JUDGE_SECONDS = (
     3.0  # the hook's timeout is 5 s; a judgment still running at 3 s denies instead
 )
-PROMPT_UNJUDGED = "[되짚기 장치] 이 글을 판정하지 못해 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. 다시 보내 줘."
-STATE_WRITE_FAILED = (
-    "[되짚기 장치] 이 글의 잠금 상태를 저장하지 못해 글을 막았다. 직전 턴의 승인이 그대로 남지 않게 하려는 것이다. "
-    "{folder} 폴더에 쓸 수 있는지 확인한 뒤 다시 보내 줘."
-)
 # A $NAME the shell expands before the program sees it. Programs whose options are checked may only get the
 # plugin's own folders and $PWD this way: "x=-delete; find . $x" hides an option otherwise.
 ARG_VARS = re.compile(r"SOS_\w*|CLAUDE_PLUGIN_\w*|PWD")
@@ -310,85 +237,7 @@ LOOP_WORDS = frozenset({"for", "do", "done"})
 LOOP_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # sos scripts that only read: claude-promote.py status | unowned [--strict]
 PROMOTE_SCRIPT = re.compile(r"(^|/)scripts/claude-promote\.py$")
-GH_READ = (
-    ("pr", "view"),
-    ("pr", "list"),
-    ("pr", "checks"),
-    ("pr", "diff"),
-    ("repo", "view"),
-    ("release", "view"),
-    ("release", "list"),
-    ("issue", "view"),
-    ("issue", "list"),
-    ("run", "view"),
-    ("run", "list"),
-)
-FIND_ACTIONS = frozenset(
-    {
-        "-exec",
-        "-execdir",
-        "-ok",
-        "-okdir",
-        "-delete",
-        "-fprint",
-        "-fprint0",
-        "-fprintf",
-        "-fls",
-    }
-)
 TEST_FILE = re.compile(r"(^|/)tests/test-[\w.-]+\.(sh|py)$")
-
-LOCKED_NOTICE = (
-    "[되짚기 장치] 이 턴은 잠겨 있다({why}). 읽는 일(파일 읽기, 검색, 읽기 전용 셸 명령, 테스트 실행)만 되고 "
-    "나머지 도구는 막힌다. 바꾸는 일이 필요하면 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
-    '그 답에 되짚는 문장("이해한"·"이해했어"), 정할 것 묶음의 "내 추천은", 번호 질문의 "추천:", "진행할까" 가운데 '
-    '하나가 답 앞 10줄이나 끝 20줄(열린 작업 목록은 빼고 세며, 목록에서는 "결정 대기" 줄과 그 아래 열쇠말 줄만 본다) 안에 있어야 다음 글의 승인이 인정된다(영어로 답하면 "I understand"·"My recommendation is"·"Recommended:"·'
-    '"Shall I proceed"). 사용자가 {words} 로 답하면 풀린다. '
-    '승인으로 보이는 글인데 풀리지 않았으면 바꾸지 말고 "이해한 대로 진행할까?"라고 묻는다. '
-    "바꾸는 것이 없는 질문과 조회에는 바로 답한다."
-)
-WHY = {
-    "new-prompt": "사용자의 새 글이고 승인하는 말이 없다",
-    "mixed": "승인하는 말과 다른 내용이 한 글에 섞여 있다. 섞인 내용까지 되짚고 다시 승인받는다",
-    "no-marker": "승인하는 말은 있지만 직전 답이 승인을 구하는 답이 아니었다",
-}
-DENY_REASON = (
-    "[되짚기 장치] 막았다: {what}. 이 턴은 잠겨 있어서 사용자의 승인을 받기 전에는 읽는 일만 된다. "
-    "우회하지 않는다. 이해한 의도, 가리키는 대상, 범위, 완료 조건을 보이고 승인을 구하며 답을 끝낸다. "
-    "사용자가 승인하는 말로 답하면 다음 턴에 풀린다. 읽기만 하는 명령이 막힌 것이면 그 사실을 알린다."
-)
-
-
-def last_reply(transcript: str) -> str:
-    """Text of the last assistant message that has text, joined across its streamed parts."""
-    if not transcript or not os.path.isfile(transcript):
-        return ""
-    size = os.path.getsize(transcript)
-    with open(transcript, "rb") as fh:
-        fh.seek(max(0, size - TAIL_BYTES))
-        raw = fh.read().decode("utf-8", errors="ignore")
-    last_id: Any = None
-    texts: list[str] = []
-    for line in raw.splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue  # the first line of the tail may be cut
-        if not isinstance(entry, dict) or entry.get("type") != "assistant":
-            continue
-        msg = entry.get("message") or {}
-        parts = [
-            c.get("text", "")
-            for c in msg.get("content") or []
-            if isinstance(c, dict) and c.get("type") == "text"
-        ]
-        if not any(p.strip() for p in parts):
-            continue
-        mid = msg.get("id")
-        if mid is None or mid != last_id:
-            last_id, texts = mid, []
-        texts = [*texts, *parts]
-    return "".join(texts)
 
 
 def marker_zone(reply: str) -> str:
@@ -527,9 +376,13 @@ def decide(
     # "둘다 고치자?" asks, "둘 다 보류하자" refuses
     if kind == "none" and not custom and "?" not in prompt and not NEGATION.search(prompt):
         # "둘다 고치자" after a decision block offering "… 고치기": a choice of the offered options
+        # or "리눅스" picking the one option "리눅스가 맡기" after a reply that restated the scope
         reply = last_reply(transcript)
-        tokens = tokens_of(prompt.lower())
-        if asks_approval(reply) and picks_offered(tokens, offered_options(reply), FILLERS):
+        options = offered_options(reply)
+        if asks_approval(reply) and (
+            picks_offered(tokens_of(prompt.lower()), options, FILLERS)
+            or picks_one(prompt, options, restated(marker_zone(reply)))
+        ):
             return "unlocked", "approved"
     if kind != "all":
         return "locked", "mixed" if kind == "mixed" else "new-prompt"
@@ -567,9 +420,10 @@ def judge_prompt(data: dict[str, Any], alone: bool = False) -> None:
     Lock first, then unlock only when the prompt approves: an error or a timeout in between must not
     leave the previous turn's approval in place. If the lock cannot be written, block the prompt."""
     prompt = str(data.get("prompt") or "")
-    if from_app(prompt) or not os.environ.get(
-        "CLAUDE_PLUGIN_DATA"
-    ):
+    # With orch_public_key set, a session's message is judged here: it may carry a ticket, and to an idle
+    # session it locks, so that it cannot use an approval left over from the last turn.
+    judged = bool(public_key()) and claims_session(prompt)
+    if (from_app(prompt) and not judged) or not os.environ.get("CLAUDE_PLUGIN_DATA"):
         return  # a notification is not the user's words; with no data folder nothing is ever locked
     path = state_path(session_of(data))
     # another session's message in the middle of an approved turn: not the user's words, so it neither
@@ -818,6 +672,8 @@ def blocked(tool: str, tool_input: dict[str, Any]) -> str | None:
         command = tool_input.get("command")
         if not isinstance(command, str) or not command.strip():
             return "명령을 읽을 수 없는 셸 호출"
+        if request_command(command):  # the auto-continue request, whole: writes nothing
+            return None
         if len(command) > MAX_COMMAND:
             return f"{MAX_COMMAND} 글자를 넘는 셸 명령"
         return blocked_part(command)

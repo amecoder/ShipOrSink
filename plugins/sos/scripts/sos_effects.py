@@ -4,7 +4,14 @@ from __future__ import annotations
 # sos:ship backend evidence — what an API change does to its responses, rows,
 # events and outbound calls, recorded at the merge-base and at HEAD.
 #
-#   sos_effects.py [--cwd DIR] run <base>
+#   sos_effects.py [--cwd DIR] run  <base>
+#   sos_effects.py [--cwd DIR] gate <base> --head SHA [--pr N]
+#
+# gate is the stealth merge gate's check (sos_effects_pr.gate): it sorts the
+# changed files again (N/A when no backend file changed, written by itself),
+# and for a backend change wants a PASS result, or the SKIP 「건너뜀: effects.sh
+# 없음」 when HEAD really has no recorder, and a PR body whose backend section
+# is the one drawn from that result. It never records again.
 #
 # run sorts the files changed since <base>. Without a backend file (source code
 # that is not a screen and not a test) the result is N/A and nothing runs.
@@ -43,6 +50,7 @@ import argparse
 import io
 import json
 import os
+import posixpath
 import shutil
 import signal
 import subprocess
@@ -65,6 +73,7 @@ from sos_effects_diff import (  # noqa: E402  # pyright: ignore[reportMissingImp
     prepare,
 )
 from sos_effects_deps import compare  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_effects_pr import NO_SCRIPT, gate, recorder_mark, utf8_safe, utf8_text  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_effects_trace import trace_of  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
     BROWSER_EXT,
@@ -87,7 +96,6 @@ BACKEND_EXT = frozenset(
 )
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "e2e"})
 TEST_MARKS = (".test.", ".spec.", "_test.")
-NO_SCRIPT = "건너뜀: effects.sh 없음"
 NO_SCENARIO = "건너뜀: AC 시나리오 없음"
 RUNNING_NOTE = "효과를 기록하는 중이거나 기록하다가 멈췄어. 다시 돌려."
 BASE_NONE, BASE_FAILED, BASE_OK = "없음", "실패", "ok"
@@ -142,8 +150,9 @@ def load_settings(root: Path) -> Settings:
             f"{SETTINGS_FILE} 의 effects 에 모르는 열쇠가 있어: {', '.join(unknown)}"
         )
     script = fx.get("script", DEFAULT_SCRIPT)
-    parts = PurePosixPath(script).parts if isinstance(script, str) else ()
-    if not parts or script.startswith("/") or ".." in parts:
+    script = posixpath.normpath(script) if isinstance(script, str) and script else ""
+    parts = PurePosixPath(script).parts
+    if not parts or script in (".", "/") or script.startswith("/") or ".." in parts:
         raise SettingsError(
             f"{SETTINGS_FILE} 의 effects.script 는 저장소 안의 상대 경로여야 해."
         )
@@ -497,11 +506,15 @@ def effects(ctx: Ctx, s: Settings) -> Outcome:
 
 def finish(ctx: Ctx | None, out: Outcome) -> int:
     if ctx is not None:
-        details = list(out.details) if out.details else [out.summary]
-        write_result(
-            ctx.store, CHECK, ctx.head, ctx.base, out.status, details, out.extra
-        )
-    print(f"EFFECTS {out.status} {out.summary}")
+        # a lone surrogate from a recorder's JSON escape cannot be written as UTF-8
+        details = utf8_safe(list(out.details) if out.details else [out.summary])
+        extra = utf8_safe(dict(out.extra or {}))
+        # what only run writes: the gate and the PR section want it (sos_effects_pr)
+        whole: dict[str, Any] = {"check": CHECK, "head": ctx.head, "base": ctx.base}
+        whole |= {"status": out.status, "details": details, **extra}
+        extra["recorder"] = recorder_mark(whole)
+        write_result(ctx.store, CHECK, ctx.head, ctx.base, out.status, details, extra)
+    print(utf8_text(f"EFFECTS {out.status} {out.summary}"))
     return EXIT[out.status]
 
 
@@ -543,13 +556,50 @@ def cmd_run(cwd: Path, base_ref: str) -> int:
     return finish(ctx, out)
 
 
+def blob_at(root: Path, head: str, path: Any) -> bool:
+    """Whether the tree of head holds a file at path (a relative path)."""
+    if not isinstance(path, str) or not path or path.startswith("/"):
+        return False
+    path = posixpath.normpath(path)
+    if path == "." or ".." in PurePosixPath(path).parts:
+        return False
+    return git(root, "cat-file", "-t", f"{head}:{path}") == "blob"
+
+
+def cmd_gate(cwd: Path, base_ref: str, rev: str, pr: int | None) -> int:
+    ctx = resolve(cwd, base_ref, rev)
+    if isinstance(ctx, str):
+        print(f"effects: {ctx}")
+        return 2
+    try:
+        settings = load_settings(ctx.root)
+    except SettingsError as e:
+        print(f"effects: {e}")
+        return 2
+
+    def script_there(data: dict[str, Any]) -> bool:
+        # the recorder the settings name now, or the one the result was taken with
+        return blob_at(ctx.root, ctx.head, settings.script) or blob_at(
+            ctx.root, ctx.head, data.get("script")
+        )
+
+    changed = backend_changed(ctx.root, ctx.base, ctx.head)
+    return gate(ctx.root, ctx.store, ctx.head, ctx.base, pr, changed, script_there)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sos_effects")
     ap.add_argument("--cwd", default=".")
     sub = ap.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run", help="record the effects of HEAD against <base>")
     run.add_argument("base")
+    g = sub.add_parser("gate", help="the stealth merge gate's effects check")
+    g.add_argument("base")
+    g.add_argument("--head", required=True)
+    g.add_argument("--pr", type=int)
     a = ap.parse_args(argv)
+    if a.cmd == "gate":
+        return cmd_gate(Path(a.cwd).resolve(), a.base, a.head, a.pr)
     return cmd_run(Path(a.cwd).resolve(), a.base)
 
 

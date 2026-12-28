@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -32,8 +33,26 @@ SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")
 
 MSG_COMPACT_OFF = (
     "컨텍스트 {n}%(기준 {m}%). 지금 작업 하나만 검증까지 끝내고, 답 끝 「열린 작업」에 이어서 할 일을 "
-    "남긴 뒤 사용자에게 /clear 를 요청한다. /clear 는 직접 실행할 수 없다."
+    "남긴 뒤 사용자에게 /clear 를 요청한다. /clear 는 직접 실행할 수 없다(자동 이어 가기 auto_continue 가 꺼져 "
+    "있거나 열린 작업 저장 훅이 없다)."
 )
+# auto_continue on and the open tasks get saved: Claude may ask the sos-continue mod to clear (sos_continue.py).
+MSG_AUTO = (
+    "컨텍스트 {n}%(기준 {m}%). 자동 이어 가기가 켜져 있다. 지금 작업 하나만 검증까지 끝내고, 답 끝 「열린 작업」에 "
+    "이어서 할 일을 (진행 중) 과 「/clear 뒤에 시작」으로 남긴다. 하던 일이 검증까지 끝났고, 사용자의 결정을 "
+    "기다리지 않으며, 백그라운드 작업·예약이 돌지 않으면([clear-keepalive] 예약은 세지 않는다) Bash 로 `{cmd}` 를 "
+    "실행해 자동 비우기를 요청한다. 결과에 「[sos-continue] mod 접수」 줄이 있으면 /clear 를 부탁하지 않고 답을 끝낸다. "
+    "턴이 끝나면 mod 가 비우고 새 대화가 저장된 목록으로 이어 간다. 그 줄이 없거나 거절 줄이 있거나 조건을 못 채우면 "
+    "{fallback}"
+)
+FALLBACK_ASK = "지금처럼 사용자에게 /clear 를 요청한다."
+# auto compact on as well: it shrinks the conversation when no clear comes, so nobody is asked for /clear
+FALLBACK_COMPACT = (
+    "자동 compact 도 켜져 있으니 /clear 를 부탁하지 않고, 답 끝 「열린 작업」 목록을 최신으로 유지해 compact 뒤에도 "
+    "남게 한다."
+)
+CONTINUE_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "sos_continue.py"
+ON = frozenset({"true", "1", "yes", "on"})
 MSG_COMPACT_ON = (
     "컨텍스트 {n}%(기준 {m}%). 자동 compact 가 켜져 있다. 답 끝 「열린 작업」 목록을 최신으로 "
     "유지해 compact 뒤에도 남게 한다."
@@ -199,8 +218,29 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     marker = marker_path(str(payload.get("session_id") or ""))
     if not should_notify(event, above, marker):
         return None
-    text = MSG_COMPACT_ON if auto_compact_on(chain, global_config) else MSG_COMPACT_OFF
+    compact = auto_compact_on(chain, global_config)
+    if (
+        auto_continue()
+    ):  # offered with auto compact on too: the clear comes first when it can
+        command = f"python3 {shlex.quote(str(CONTINUE_SCRIPT))} request"
+        fallback = FALLBACK_COMPACT if compact else FALLBACK_ASK
+        return MSG_AUTO.format(
+            n=int(percent), m=threshold, cmd=command, fallback=fallback
+        )
+    text = MSG_COMPACT_ON if compact else MSG_COMPACT_OFF
     return text.format(n=int(percent), m=threshold)
+
+
+def auto_continue() -> bool:
+    """auto_continue on and the open tasks saved at session end (resume_hooks, or the personal save hook)."""
+    if option("auto_continue", "false").strip().lower() not in ON:
+        return False
+    try:
+        import resume_lib  # pyright: ignore[reportMissingImports]  # a sibling module
+
+        return resume_lib.enabled() or resume_lib.personal("save")
+    except Exception:  # noqa: BLE001  # unknown: speak as without auto-continue
+        return False
 
 
 def main() -> None:

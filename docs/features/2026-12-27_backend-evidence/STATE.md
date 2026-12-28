@@ -10,12 +10,12 @@ date: 2026-12-27
 
 ```yaml
 mode: tdd
-stage: build  # T4
+stage: build  # T5
 done:
   script: docs/features/2026-12-27_backend-evidence/done.sh
   frozen: docs/features/2026-12-27_backend-evidence/done.sh.frozen
-  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」; T3 RED = the commit 「테스트: 백엔드 증거 T3 트레이스 그림 시험 (RED)」; T4 RED = the commit 「테스트: 백엔드 증거 T4 예시 템플릿 시험 (RED)」
-lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh tests/test-ship-effects-trace.sh tests/test-ship-effects-templates.sh
+  tests_frozen_at: c405f8f  # T1 RED; T2 RED = the commit 「테스트: 백엔드 증거 T2 의존 그래프 시험 (RED)」; T3 RED = the commit 「테스트: 백엔드 증거 T3 트레이스 그림 시험 (RED)」; T4 RED = the commit 「테스트: 백엔드 증거 T4 예시 템플릿 시험 (RED)」; T5 RED = the commit 「테스트: 백엔드 증거 T5 연결 시험 (RED)」
+lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ tests/test-ship-effects-deps.sh tests/test-ship-effects-trace.sh tests/test-ship-effects-templates.sh tests/test-ship-effects-wiring.sh tests/test-ship-effects-wiring-review.sh
 ```
 
 ## 작업
@@ -25,14 +25,16 @@ lock: tests/test-ship-effects.sh tests/_effects_lib.sh tests/fixtures/effects/ t
 | T1 효과 기록 | AC-01~08 | 머지 | #126 |
 | T2 의존 그래프 | AC-09 | 머지 | #128 |
 | T3 트레이스 그림 | AC-10 | 머지 | #129 |
-| T4 예시 템플릿 | AC-11 | done | |
-| T5 연결 | AC-12~16 (AC-15 수동) | 대기 | |
+| T4 예시 템플릿 | AC-11 | 머지 | #130 |
+| T5 연결 | AC-12~16 (AC-15 수동, 실제 확인 끝) | done | |
 
 ## 기준선 (2026-12-27, 구현 전)
 
 `DONE 1/15`. AC-16(화면 증거 기존 시험)만 PASS, 나머지 14개는 시험 파일이 없어 FAIL, ERROR 없음. AC-15 는 MANUAL.
 
 T4 RED(2026-12-27): `bash tests/test-ship-effects-templates.sh TC-011` → PASS=0 FAIL=68 (템플릿 폴더가 아직 없다).
+
+T5 RED(2026-12-27): `bash tests/test-ship-effects-wiring.sh TC-012` → PASS=26 FAIL=24, `TC-013` → PASS=12 FAIL=17, `TC-014` → PASS=2 FAIL=23 (`sos_effects_pr`·`gate`·스킬 문서가 아직 없다. 통과한 것은 「화면 절 없음」처럼 지금도 참인 줄과 `CHECK_NAMES`). TC.md 에 TC-012-9(값으로 표·펜스·영역 닫기)와 TC-012-10(가린 값, 깨진 결과)을 더했다
 
 ## 잠금을 푼 기록
 
@@ -49,3 +51,11 @@ T4 RED(2026-12-27): `bash tests/test-ship-effects-templates.sh TC-011` → PASS=
 - 2026-12-27 T3 3차 리뷰(codex, 2b686ef..66be7d5): [필수] 3건, 모두 조각 경계로 새는 것. ① `password=abc|xyz123` 의 `xyz123` ② `Bearer` + 줄바꿈 + 값 ③ 가림 열쇠 `foo&bar` 가 `&` 로 나뉘어 `foo&bar=값` 을 가리지 못함. 조각 나누기를 없앴다 — 이름을 NFKC 로 맞추고 보이지 않는 글자(폭 없는 공백·소프트 하이픈)를 뗀 뒤, 가림 열쇠(쓴 그대로, 대소문자 무시, 긴 것 먼저)와 인증 방식 낱말을 이름 전체에서 찾는다. 처음 찾은 자리 뒤는 이름 끝까지 통째로 `<가림>` 이다. 찾은 것이 없는 이름에만 긴 글자+숫자 덩어리 규칙과 경로 처리가 그대로 남는다(찾은 자리 앞에도 적용). 이 규칙으로 2차 회귀 `r2_1`·`r2_2` 의 「구분자 뒤 글은 보인다」 확인 3개가 뜻을 잃어 「구분자 뒤 글도 가린다」로 뒤집었다. 회귀 시험 `r3_1`~`r3_4` 4건 더함(`\r\n`·탭·`;`·`,`·`|`·`&`·U+2028/2029·U+3000·NBSP·폭 없는 공백·전각·소프트 하이픈 변형 포함, 고치기 전 코드에서 뒤집은 확인 3개와 함께 4건 모두 실패 — 확인 PASS=54 FAIL=18). 결과 회귀 12/12(확인 PASS=72 FAIL=0), 잠긴 시험 65/65, T1 시험 97/97, T1 회귀 35/35, T2 시험 25/25, T2 회귀 20/20, `done.sh` DONE 11/15, `git diff origin/main` 의 gitleaks 찾은 것 없음. 받아들인 한계는 DECISIONS.md D10. 3차 수정은 멈춤 기준대로 다시 리뷰받지 않는다
 - 2026-12-27 T4 리뷰(codex): 예시 템플릿에 [필수] 5건, [제안] 3건. 여덟 다 고쳤다. ① TS 하네스가 큰 효과 JSON 을 다 쓰기 전에 `process.exit()` 로 끝나 JSON 이 잘림 — 쓰기 콜백을 기다리고 `process.exitCode` 를 둔다(라이브러리가 남긴 핸들로 안 끝날 때를 위해 `unref()` 한 2초 뒤 종료 타이머만 둔다) ② Kotlin 앱 포트 18080 고정 — 다른 서버가 그 포트에 있으면 그쪽에 요청함. `ServerSocket(0)` 의 빈 포트를 쓰고, 시작 전에 아무도 답하지 않는지 보고, 앱 `main` 이 던지면 「the app did not start」로 실패 ③ Kotlin 구독자가 15초 안에 파티션을 못 받으면 `events: []` 로 넘어감 — 「no partition assignment」로 실패(전체 30초 상한도 둔다). TS 구독자의 그룹 참여 기다림에도 15초 상한을 더했다 ④ WireMock admin 이 400 을 돌려줘도 계속 감 — 세 하네스 모두 admin 호출(`admin_post`·`admin_get`, `adminPost`·`adminGet`)이 2xx 가 아니면 실패 ⑤ TS 질의 열쇠 `constructor` 에서 TypeError — 프로토타입 없는 객체로 모은다(Python dict·Kotlin Map 은 해당 없음, Python 은 시험으로 확인) ⑥[제안] `http://[` 같은 깨진 URL 이 기록 변환 전체를 멈춤 — 항목마다 가두고 원래 글을 path 로 남긴다(세 하네스) ⑦[제안] TS settle 이 구독 뒤 1초가 지나 온 첫 메시지 다음을 기다리지 않음 — `waitQuiet`: 마지막 메시지(또는 settle 시작) 뒤 1초 조용하면 끝, 10초 상한 ⑧[제안] 잠긴 `tests/test-ship-effects-templates.sh` 의 `tmp()` 가 `$(…)` 하위 셸에서 목록에 더해 임시 폴더가 남았고, `py_compile` 이 템플릿 폴더에 `__pycache__` 를 남겼다. 시험 버그라 잠금을 풀고 임시 폴더를 루트 하나 아래에 두게 고친 뒤(`PYTHONDONTWRITEBYTECODE=1`·`PYTHONPYCACHEPREFIX` 도 둔다) 다시 잠갔다. 기대 값과 케이스 수(68)는 그대로다. 회귀 시험은 새 파일 `tests/test-ship-effects-templates-review.sh`(`r1_1`~`r1_8`, 확인 18개, 고치기 전 코드에서 18개 모두 실패). 컨테이너 없이 순수 함수와 작은 가짜(400 을 돌려주는 HTTP 서버, 천천히 읽는 파이프, 짧은 실제 타이머)로 본다. Kotlin(②③④⑥)은 시험 실행에 컴파일러가 없어 소스에 가드가 있는지만 보고, 임시 Gradle 프로젝트에서 컴파일과 `--list` 를 따로 확인했다. r1_1 과 r1_4 의 Python·TS 확인은 고치기 전 코드에 시험이 부르는 함수(`main` 내보내기·`admin_*`)가 없어 실패한 것이다 — Python 은 고치기 전에도 urllib 가 400 에 예외를 냈다. RED 커밋 뒤 이 파일의 시험 버그 둘을 고쳤다: 객체 글자 `__proto__:` 가 프로토타입이 되어 기대 값이 틀렸고, `process.exit(` 를 아예 금지하던 확인을 `unref()` 타이머만 허용하게 바꿨다. 결과 회귀 18/18, 템플릿 시험 68/68, T1 97/97·35/35, T2 25/25·20/20, T3 65/65·72/72, bats pins·renovate·templates 48/48, `done.sh` DONE 12/15, 실제 Python 실행 `EFFECTS PASS AC 2개, 차이 3줄, 새 의존 0`(남은 컨테이너 없음)
 - 2026-12-27 T4 2차 리뷰(codex, 3d6931c..4db4318): [필수] 3건, [제안] 2건. 다섯 다 고쳤다. ① 읽지 못하는 URL(`http://[?token=…`)이 통째로 `path` 에 들어가 기본 가림 대상 `token` 값이 효과에 그대로 남음 — 세 하네스 모두 첫 `?`·`#` 앞만 남기고 뒤는 버린다 ② 앱이 요청 주소로 만든 절대 `Location` 헤더가 실행마다 바뀌는 앱 포트 때문에 base·head 가 달라짐 — 응답 헤더 안의 앱 주소(`scheme://host:port`)를 `http://app` 으로 바꾼다(Kotlin 은 `localhost` 꼴도, Python 은 TestClient 의 `http://testserver`) ③ TS 의 15초 그룹 참여 한도가 `consumer.run()` 이 끝난 뒤에야 시작돼 참여에서 멈춘 `run()` 은 끝나지 않음 — `startConsumer` 가 `run()` 과 참여를 한 한도 안에서 기다린다 ④[제안] admin 호출이 302 + Location 을 따라가 200 으로 실패를 숨김 — Python 은 리디렉트를 따르지 않는 opener, TS 는 `redirect: "manual"`, Kotlin 은 `Redirect.NEVER` 를 적어 3xx 를 실패로 본다 ⑤[제안] 회귀 시험 `r1_8` 이 템플릿의 `__pycache__` 를 지우고 시작했고 하위 시험이 실패해도 통과할 수 있었음 — 있으면 지우지 않고 실패로 보고, 하위 시험이 exit 0 이어야 한다. 회귀 시험 `r2_1`~`r2_5` 를 `tests/test-ship-effects-templates-review.sh` 에 더했다(확인 11개, 고치기 전 코드에서 11개 모두 실패). Kotlin(①②) 은 이번에도 소스 확인이고, 임시 Gradle 프로젝트에서 컴파일과 `--list` 를 다시 확인했다. 결과 회귀 29/29, 템플릿 시험 68/68, T1 97/97·35/35, T2 25/25·20/20, T3 65/65·72/72, bats pins·renovate·templates 48/48, `done.sh` DONE 12/15, TS `tsc --strict` 통과, 실제 Python 실행 `EFFECTS PASS AC 2개, 차이 3줄, 새 의존 0`(남은 컨테이너 없음). 2차 수정은 마지막 라운드라 멈춤 기준대로 다시 리뷰받지 않는다
+- 2026-12-27 T5: `tc_012_3` 「no effects table」와 `tc_012_7` 「old SHA gone」이 `chk "…" ! in_region …` 로 써서 `!` 가 명령 이름으로 넘어가 늘 실패했다. 시험 버그라 `not_in_region` 도우미를 더해 두 줄만 바꿨다. 기대 값과 케이스 수는 그대로다. 같은 작업에서 관문이 백엔드 변경에 효과 결과를 요구하게 되어, 다른 기능의 시험 `tests/test-stealth-run.sh` R2c 가 바꾸는 파일을 `app.py` 에서 `app.sh` 로 옮겼다(D11)
+- 2026-12-27 T5 리뷰(codex): [필수] 2건, [제안] 2건. ① 손으로 쓴 효과 PASS(AC 없음)와 그것으로 만든 본문이 관문을 통과함 ② `effects.script` 가 `scripts//effects.sh` 면 HEAD 에 스크립트가 있어도 손으로 쓴 「건너뜀: effects.sh 없음」 SKIP 이 통과함 ③[제안] `"a  b"` → `"a b"` 처럼 공백만 바뀐 값이 표에서 같게 보임 ④[제안] `status` 가 `[]` 인 결과에서 body·verify 가 Traceback. 회귀 시험은 새 파일 `tests/test-ship-effects-wiring-review.sh`(r1_1~r1_4)에 두었다. 고치기 전 코드에서 PASS=10 FAIL=12
+- 2026-12-27 T5 리뷰 반영: 넷 다 고쳤다(D12). `run` 이 결과에 기록 표시 `recorder`(결과의 sha256)를 남기고, 본문·`verify`·관문은 표시가 맞는 `PASS`·`SKIP` 만 쓴다. AC 없는 `PASS` 는 막는다. `effects.script` 는 `posixpath.normpath` 로 맞춘다. 표 칸은 공백을 줄이지 않고(`&nbsp;`, 보이지 않는 글자 `\uXXXX`, 자른 값에 sha256 앞 8자), `status` 가 글이 아니면 「효과 결과 형식이 맞지 않아」. r1 PASS=22 FAIL=0
+- 2026-12-27 T5 2차 리뷰(codex, cbdb674..ee21e2d, 마지막 리뷰 — 더 받지 않는다): [필수] 1건, [제안] 2건. ① 기록 표시가 있는 결과의 글에 짝 없는 서로게이트(`\ud800`)가 있으면 해시 계산에서 UnicodeEncodeError 로 관문이 멈춤(`run` 이 쓸 때도 같다) ②[제안] U+E0001 과 U+E000+`1` 이 둘 다 `\ue0001` 로 보임 ③[제안] r1_2 의 `scripts//effects.sh` 경우가 기록 표시 없는 SKIP 이라 경로 맞춤을 빼도 잡지 못함. 회귀 시험 r2_1~r2_3 을 같은 파일에 더했다. 고치기 전 코드에서 r2 PASS=11 FAIL=6(r2_3 은 이미 고친 경로 맞춤을 재는 것이라 통과 — 고친 뒤 맞춤을 빼 보면 실패하는지 따로 확인한다)
+- 2026-12-27 T5 2차 리뷰 반영: 셋 다 고쳤다(D12 「2차 리뷰 반영」). r2_3 은 경로 맞춤(`load_settings`·`blob_at` 의 `normpath`)을 잠깐 빼 보니 3건 실패해 맞춤을 재는 것을 확인했다. wiring-review PASS=39 FAIL=0. **T5 의 리뷰는 이것으로 끝이다** — 더 받지 않는다(코디네이터 결정)
+
+AC-15 실제 확인(2026-12-27): PR https://github.com/amecoder/sos-effects-trial-20261227/pull/1 에서 `verify` exit 0, 차이 7줄(response·db_rows·events·outbound_http), 재기록 차이 0, Mermaid 그려짐. 자세한 값은 MEASURE.md 「결과」. `done.sh` 의 AC-15 는 그대로 MANUAL 이다. 일회용 저장소 `amecoder/sos-effects-trial-20261227` 는 지우지 않았다 — 지우는 일은 사용자가 한다
+- 2026-12-27 T5 머지 전 전체 검사: `tests/lint.bats` 의 shellcheck 가 잠긴 `tests/test-ship-effects-wiring.sh` 의 안 쓰는 변수 `LAST`(SC2034)로 실패했다. 시험 결함이라 그 변수만 지우고 다시 잠갔다. 케이스 수와 기대 값은 그대로다(PASS=104)

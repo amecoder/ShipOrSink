@@ -53,8 +53,8 @@ OPENING = (
     r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
 )
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
-# One message and nothing else: words of the user between two messages must not pass as a session's.
-PEER = re.compile(rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S)
+# Messages and nothing else: words of the user between two messages must not pass as a session's.
+PEER = re.compile(rf"\s*(?:{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*)+", re.S)
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
     r"(?:https://(?:[^/@?#\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?"
@@ -68,6 +68,11 @@ def public_key() -> str:
 def from_session(prompt: str) -> bool:
     """True when another session, not the user, wrote this prompt."""
     return PEER.fullmatch(prompt) is not None
+
+
+def claims_session(prompt: str) -> bool:
+    """True when the prompt opens as another session's message, well formed or not."""
+    return prompt.lstrip().startswith("<cross-session-message")
 
 
 def armor(signature: bytes) -> str:

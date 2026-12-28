@@ -1,5 +1,5 @@
 // Keyword lines: indented lines under an open-task item that start with a keyword (`정할 것:`, `추천:`, `왜:`,
-// `뒤:`, `같은 일:`) and become fields of that item. The numbered line keeps the form hooks read; anything else
+// `뒤:`, `같은 일:`, and the measure ones `가설:`, `기준선:`, `판정:`, `결과:`, `측정 문서:`) and become fields of that item. The numbered line keeps the form hooks read; anything else
 // indented under it goes on from the name, as it did before keyword lines (SPEC AC-04 to AC-06).
 import type { Ref, Task } from '../types'
 import { runs } from './text'
@@ -8,8 +8,12 @@ import { runs } from './text'
 export const plain = (text: string) =>
   runs(text).map(r => r.text).join('').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/`/g, '').trim()
 
-type Field = 'ask' | 'pick' | 'why' | 'after' | 'same'
-const KEYWORDS: Record<string, Field> = { '정할 것': 'ask', '추천': 'pick', '왜': 'why', '뒤': 'after', '같은 일': 'same' }
+type Field = 'ask' | 'pick' | 'why' | 'after' | 'same' | 'hypo' | 'base' | 'rule' | 'result' | 'doc'
+// The measure keywords (docs/features/2026-12-26_measure-design): no bare `측정`, the answer's own `측정:` line stays text.
+const KEYWORDS: Record<string, Field> = {
+  '정할 것': 'ask', '추천': 'pick', '왜': 'why', '뒤': 'after', '같은 일': 'same',
+  '가설': 'hypo', '기준선': 'base', '판정': 'rule', '결과': 'result', '측정 문서': 'doc',
+}
 const NAMES = Object.keys(KEYWORDS).join('|')
 const OPENS = new RegExp(`^(?:${NAMES}):`)
 const PAIR = new RegExp(`^(${NAMES}):\\s*(.*)$`)
@@ -68,7 +72,7 @@ function refsOf(text: string): Ref[] {
 // The fields an item's keyword values give: a keyword written twice is joined, an empty one leaves no field.
 export function fieldsOf(keys: [Field, string][]): Partial<Task> {
   const joined = (field: Field) => plain(keys.filter(([f, v]) => f === field && v.trim() !== '').map(([, v]) => v).join(' '))
-  const texts = (['ask', 'pick', 'why'] as const).flatMap(f => (joined(f) === '' ? [] : [[f, joined(f)]]))
+  const texts = (['ask', 'pick', 'why', 'hypo', 'base', 'rule', 'result', 'doc'] as const).flatMap(f => (joined(f) === '' ? [] : [[f, joined(f)]]))
   // Each keyword line is read for refs on its own: a ref left unfinished on one line takes nothing from the next.
   const refs = (['after', 'same'] as const).flatMap(f => {
     const found = keys.filter(([k]) => k === f).flatMap(([, v]) => refsOf(plain(v)))

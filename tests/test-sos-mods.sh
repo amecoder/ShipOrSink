@@ -26,6 +26,9 @@ case "$out" in *"board  켜짐"*"marks  꺼짐"*) ok "list shows board on and ma
 printf '[{"id":"sos@shiporsink","enabled":true}]' > "$FAKE_LIST"
 run list
 case "$out" in *"board  설치 안 됨"*"marks  설치 안 됨"*) ok "list shows mods not installed" ;; *) bad "not installed: $out" ;; esac
+case "$out" in *"continue 설치 안 됨"*) ok "list shows the continue mod" ;; *) bad "continue missing: $out" ;; esac
+run install continue
+expect "install continue runs claude plugin install" "plugin install sos-continue@shiporsink" "$(cat "$FAKE_CALLS")"
 for order in '{"scope":"user","enabled":true},{"scope":"project","enabled":false}' '{"scope":"project","enabled":false},{"scope":"user","enabled":true}'; do
   printf '[%s]' "${order//\"scope\"/\"id\":\"sos-board@shiporsink\",\"scope\"}" > "$FAKE_LIST"
   run list

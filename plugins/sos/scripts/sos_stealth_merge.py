@@ -20,8 +20,15 @@ from __future__ import annotations
 # - the screen evidence (sos_evidence.py gate): N/A when no screen changed,
 #   else a PASS result whose files are intact and whose PR region matches; it
 #   compares and never takes the evidence again (done.sh runs the tests),
+# - the backend evidence (sos_effects.py gate): N/A when no backend file
+#   changed, else a PASS result (or 「건너뜀: effects.sh 없음」 when HEAD has no
+#   recorder) whose section in the PR body matches; it never records again,
 # - the feature's MEASURE.md passes `measure-check.py result`: the re-measured
-#   value and a 판정 line are written (measure_problems; start checks design).
+#   value and a 판정 line are written (measure_problems; start checks design
+#   and that the 「완료 기준요건」 table is readable),
+# - `measure-check.py criteria --run` passes: every check command of the
+#   criteria table, run here on that HEAD, meets its 통과 기준; rows of later
+#   tasks (their ACs not yet required) are left out (criteria_gate_problems).
 # Reviews live outside the worktree, in <common git dir>/sos/stealth-reviews/
 # (`sos_stealth.py review-path --pr N`), so saving one changes no commit. The
 # file name carries the reviewed HEAD: after a new push the old review no longer
@@ -33,6 +40,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -47,7 +55,9 @@ from sos_results import (  # pyright: ignore[reportMissingImports]  # a sibling 
 from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
 
 HERE = Path(__file__).resolve().parent
-GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence")
+GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence", "effects")
+# checks that read the PR body and judge by their own exit code: (script, what the reason names)
+PR_GATES = {"evidence": ("sos_evidence.py", "증거"), "effects": ("sos_effects.py", "백엔드 증거")}
 CHECK_TIMEOUT = 60  # each; they read git history (lint-rules: an exported tree) and finish in seconds
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
@@ -88,8 +98,11 @@ def review_problem(review: Path) -> str | None:
     return None
 
 
+MEASURE_WHAT = {"design": "측정 설계", "result": "측정 결과", "criteria": "완료 기준요건"}
+
+
 def measure_problems(fd: Path, mode: str) -> list[str]:
-    """Why `measure-check.py <mode>` refuses the feature's MEASURE.md (design at start, result at merge)."""
+    """Why `measure-check.py <mode>` refuses the feature's MEASURE.md (design and criteria at start, result at merge)."""
     measure = fd / "MEASURE.md"
     try:
         proc = subprocess.run(
@@ -107,20 +120,78 @@ def measure_problems(fd: Path, mode: str) -> list[str]:
         x for x in proc.stderr.splitlines() if x.strip() and not x.startswith("[sos")
     ]
     return [
-        f"MEASURE.md 측정 {'설계' if mode == 'design' else '결과'} 검사(measure-check.py {mode}) 실패: "
+        f"MEASURE.md {MEASURE_WHAT[mode]} 검사(measure-check.py {mode}) 실패: "
         + ("; ".join(why) or f"exit {proc.returncode}")
     ]
+
+
+def criteria_gate_problems(
+    root: Path, fd: Path, required: set[str] | None, spent: float, clean: bool
+) -> tuple[list[str], float]:
+    """(why `measure-check.py criteria --run` does not pass, seconds spent so far including it).
+
+    Runs only on a clean tree and on the committed MEASURE.md (`git show HEAD:<path>`): a command added
+    without a commit must never run here."""
+    if not clean:
+        return ["완료 기준요건 명령은 돌리지 않았어 — 작업 트리가 깨끗할 때 커밋한 MEASURE.md 로만 돌린다."], spent
+    started = time.monotonic()
+    rel = (fd / "MEASURE.md").resolve().relative_to(root.resolve()).as_posix()
+    rc, text = run(["git", "show", f"HEAD:{rel}"], root, 30, merge_err=False, tail=None)
+    if rc != 0:
+        return [f"커밋한 MEASURE.md({rel})를 읽지 못해 완료 기준요건을 돌리지 않았어."], spent
+    with tempfile.TemporaryDirectory(prefix="sos-criteria-") as tmp:
+        doc = Path(tmp) / "MEASURE.md"
+        doc.write_text(text, encoding="utf-8")
+        budget = max(30, int(BASH_BUDGET - spent))
+        argv = [sys.executable, str(HERE / "measure-check.py"), "criteria", str(doc), "--run",
+                "--root", str(root), "--total", str(budget)]
+        argv += ["--acs", ",".join(sorted(required))] if required else []
+        rc, out = run(argv, root, budget + 30, tail=None)
+    spent += time.monotonic() - started
+    return ([] if rc == 0 else [criteria_why(rc, out)]), spent
+
+
+def criteria_why(rc: int, out: str) -> str:
+    lines = out.splitlines()
+    failed = [ln.split("|")[1].strip() for ln in lines if ln.startswith("| K") and "| FAIL" in ln]
+    total = next((ln for ln in reversed(lines) if ln.startswith("CRITERIA ")), "")
+    why = f"{total}, 실패한 줄: {', '.join(failed)}" if total else (lines[-1:] or [f"exit {rc}"])[0]
+    return f"MEASURE.md 완료 기준요건 검사(measure-check.py criteria --run) 실패: {why}"
+
+
+def tree_problems(root: Path, git: Any) -> list[str]:
+    status = git(root, "status", "--porcelain")
+    if status is None:
+        return ["`git status` 를 읽지 못했어."]
+    if status != "":
+        return ["작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."]
+    return []
+
+
+def done_problems(
+    root: Path, fd: Path, required: set[str] | None, spent: float
+) -> tuple[list[str], float]:
+    """(why done.sh does not pass for this task, seconds spent so far including it)."""
+    done = fd / "done.sh"
+    if not copies_match(fd):
+        return ["done.sh 가 승인·동결 사본과 달라. 실행하지 않았어."], spent
+    started = time.monotonic()
+    rc, out = run(["bash", str(done)], root, done_limit(spent), tail=None)
+    spent += time.monotonic() - started
+    checks = done_acs(done.read_text(encoding="utf-8", errors="replace"))[0]
+    code, why_done, _ = judge(rc, out, required, checks)
+    return ([" ".join(why_done) + f" 끝부분:\n{out[-800:]}"] if code else []), spent
 
 
 def check_problems(
     root: Path, head: str, git: Any, pr: int | None = None
 ) -> tuple[list[str], float]:
-    """(why the comment, lint-rule, overlap and evidence checks do not pass at `head`, seconds spent).
+    """(why the comment, lint-rule, overlap, evidence and effects checks do not pass at `head`, seconds spent).
 
     The gate runs each check itself so its result is for this HEAD and the
-    default base, then reads the results they recorded. The evidence check
-    reads PR `pr` and judges by its own exit code: its PASS comes from the
-    run before the PR, so that result is not removed first."""
+    default base, then reads the results they recorded. The evidence and
+    effects checks read PR `pr` and judge by their own exit code: their PASS
+    comes from the run before the PR, so that result is not removed first."""
     started = time.monotonic()
     base_ref = default_base(root)
     base = git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}") if base_ref else None
@@ -134,8 +205,8 @@ def check_problems(
     }
     problems: list[str] = []
     for check in GATE_CHECKS:
-        if check == "evidence":
-            problems += evidence_problems(root, head, base, pr)
+        if check in PR_GATES:
+            problems += pr_gate_problems(check, root, head, base, pr)
             continue
         # an earlier result must not stand in for this run when this run breaks
         result_path(store, check, head, base).unlink(missing_ok=True)
@@ -150,16 +221,17 @@ def check_problems(
     return problems, time.monotonic() - started
 
 
-def evidence_problems(root: Path, head: str, base: str, pr: int | None) -> list[str]:
-    argv = [sys.executable, str(HERE / "sos_evidence.py"), "--cwd", str(root), "gate", base, "--head", head]
-    # without a PR number the gate still passes a change that touches no screen
+def pr_gate_problems(check: str, root: Path, head: str, base: str, pr: int | None) -> list[str]:
+    script, what = PR_GATES[check]
+    argv = [sys.executable, str(HERE / script), "--cwd", str(root), "gate", base, "--head", head]
+    # without a PR number the gate still passes a change its check does not read
     rc, out = run([*argv, *(["--pr", str(pr)] if pr is not None else [])], root, CHECK_TIMEOUT)
     if rc == 0:
         return []
     lines = [ln for ln in out.strip().splitlines() if ln.strip()]
     if rc == 1:
-        return lines or ["evidence: 증거 관문이 이유 없이 막았어."]
-    return [f"evidence 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."]
+        return lines or [f"{check}: {what} 관문이 이유 없이 막았어."]
+    return [f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."]
 
 
 def done_timeout() -> int:
@@ -301,30 +373,17 @@ def gate(
     The head is "" when anything failed. With wait the CI step runs last and
     only when everything else passed, then the PR head is read again.
     """
-    problems: list[str] = []
-    spent = 0.0
     head = git(root, "rev-parse", "HEAD") or ""
-    status = git(root, "status", "--porcelain")
-    if status is None:
-        problems.append("`git status` 를 읽지 못했어.")
-    elif status != "":
-        problems.append(
-            "작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."
-        )
+    problems = tree_problems(root, git)
+    clean = not problems
     found, spent = check_problems(root, head, git, pr)
+    problems += found + measure_problems(fd, "result")
+    found, spent = done_problems(root, fd, required, spent)
     problems += found
-    problems += measure_problems(fd, "result")
-    done = fd / "done.sh"
-    if not copies_match(fd):
-        problems.append("done.sh 가 승인·동결 사본과 달라. 실행하지 않았어.")
-    else:
-        started = time.monotonic()
-        rc, out = run(["bash", str(done)], root, done_limit(spent), tail=None)
-        spent += time.monotonic() - started
-        checks = done_acs(done.read_text(encoding="utf-8", errors="replace"))[0]
-        code, why_done, _ = judge(rc, out, required, checks)
-        if code:
-            problems.append(" ".join(why_done) + f" 끝부분:\n{out[-800:]}")
+    # done.sh may have changed the tree: look again right before the criteria commands run
+    clean = clean and not tree_problems(root, git)
+    found, spent = criteria_gate_problems(root, fd, required, spent, clean)
+    problems += found
     no_ci = False
     if not wait:
         why, no_ci = ci_problem(root, pr, False)
