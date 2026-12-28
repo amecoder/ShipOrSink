@@ -7,6 +7,17 @@
 
 ## 다음 릴리스
 
+## 0.18.0 (2026-12-28)
+
+위험 명령 가드가 디스크를 통째로 지우는 명령을 막는다. `sudo` 가 앞에 붙어도, `--dry-run` 이 있어도 막는다. 몇몇 도구는 `--dry-run` 을 모른 척하고 그대로 지우기 때문이다. 이미지 파일을 다루는 명령과 디스크 조회는 그대로 통과한다.
+
+터미널에서 아래를 차례로 치고 새 창을 연다. 두 mod(sos-board·sos-marks)는 바뀌지 않았다. `sos:setup` 으로 표준을 적용한 저장소는 훅을 다시 적용해야 그 저장소의 가드도 바뀐다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+```
+
 - **#134** `78047c9` 기능: 위험 명령 가드가 디스크 지우기 명령을 막는다
   - `nvme sanitize`·`nvme format`·`blkdiscard`·`diskutil eraseDisk` 는 늘, `mkfs`·`wipefs`(지우는 옵션)·`shred`·`sgdisk --zap-all`·`dd of=` 는 대상이 디스크 장치일 때 막는다. `sudo` 나 `--dry-run` 이 있어도 같다
   - `sudo -nu root …` 처럼 옵션을 묶은 앞말 뒤의 명령도 본다. 폴더 재귀 삭제 같은 기존 판정에도 적용된다
