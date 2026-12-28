@@ -11,6 +11,8 @@ redirect) and the one argument `request`, quoted or not. Anything else in the sa
 
 The mod's own two calls for keep_on_clear pass too: a background `sleep <seconds>` and TaskStop. The engine numbers
 a mod's call `toolu_plugin_…`; the model's calls never carry that, so the model's sleep and TaskStop stay locked.
+Which task a mod stops is not judged: the lock is for the model, and a mod's own code already runs with the user's
+rights outside this hook ($.process, $.fs).
 """
 
 from __future__ import annotations

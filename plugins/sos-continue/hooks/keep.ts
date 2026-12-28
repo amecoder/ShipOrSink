@@ -5,8 +5,8 @@ import type { EngineInterface } from 'claude-code'
 // option on, a turn that leaves work to go on with leaves one sleeping task behind; it ends `keep_hours` after the last
 // turn, or as soon as an answer lists no such work.
 
-export const KEEP = '[sos-keep]'
-const DESCRIPTION = `${KEEP} /clear 뒤에도 이어 가도록 세션을 켜 둔다`
+// Our task is known by this whole text: another task whose name only begins alike is not ours to stop or to hide.
+export const DESCRIPTION = '[sos-keep] /clear 뒤에도 이어 가도록 세션을 켜 둔다'
 const PLUGIN_ID = 'sos@shiporsink'
 const ON = new Set(['true', '1', 'yes', 'on'])
 const HOUR_MS = 3_600_000
@@ -20,6 +20,7 @@ export type Said = 'next' | 'nothing' | 'no-list' // what the answer's open task
 let held: Held | null = null
 let left: string[] = [] // tasks of ours the engine lists and this module did not start: a reload forgot them
 let timer: { cancel: () => void } | null = null
+let deadline = 0 // the timer that counts: one that fired while a turn was moving it is void
 let line: Promise<void> = Promise.resolve() // one change at a time, so two turns never start two tasks
 
 export const isOn = (value: unknown): boolean =>
@@ -56,6 +57,7 @@ async function stop($: EngineInterface, task: string): Promise<void> {
 async function release($: EngineInterface): Promise<void> {
   timer?.cancel()
   timer = null
+  deadline += 1
   const tasks = [...(held ? [held.task] : []), ...left]
   held = null
   left = []
@@ -78,13 +80,15 @@ async function hold($: EngineInterface, ms: number): Promise<void> {
     // twice the hold, so most turns only move the timer; also the end of a task whose timer a reload dropped
     const task = await start($, (2 * ms) / 1000)
     if (task === null) return
-    const old = [...(held ? [held.task] : []), ...left]
+    if (held) left = [held.task, ...left]
     held = { task, ends: now + 2 * ms }
-    left = []
-    for (const o of old) await stop($, o)
   }
   timer?.cancel()
-  timer = $.clock.after(ms, () => queue($, () => release($)))
+  const mine = ++deadline
+  timer = $.clock.after(ms, () => queue($, async () => { if (mine === deadline) await release($) }))
+  const old = left
+  left = []
+  for (const task of old) await stop($, task) // one that could not be stopped is in the list of the next Stop again
 }
 
 function queue($: EngineInterface, change: () => Promise<void>): Promise<void> {
@@ -96,7 +100,7 @@ async function settle($: EngineInterface, said: Said): Promise<void> {
   const options = await sosOptions($)
   if (!isOn(options.keep_on_clear) || said === 'nothing') return release($)
   // no list in the answer: the one saved before still stands, so a running hold only lasts longer
-  if (said === 'next' || held !== null) return hold($, holdMs(options.keep_hours))
+  if (said === 'next' || held !== null || left.length > 0) return hold($, holdMs(options.keep_hours))
 }
 
 // After a turn that ended with an answer in the desktop app.
@@ -106,7 +110,7 @@ export function keepAfter($: EngineInterface, said: Said): Promise<void> {
 
 // The engine's own list of background tasks, at each stop: a task a person stopped is no longer held.
 export const seeTasks = (tasks: readonly { id: string; type: string; description: string }[]): void => {
-  const ours = tasks.filter(t => t.type === 'shell' && t.description.startsWith(KEEP)).map(t => t.id)
+  const ours = tasks.filter(t => t.type === 'shell' && t.description === DESCRIPTION).map(t => t.id)
   if (held !== null && !ours.includes(held.task)) held = null
   left = ours.filter(id => id !== held?.task)
 }
@@ -115,5 +119,5 @@ export const seeTasks = (tasks: readonly { id: string; type: string; description
 export const isOwnNotice = (kind: string | null, text: string): boolean => {
   if (kind !== 'task-notification') return false
   const notices = text.match(NOTICE) ?? []
-  return notices.length > 0 && notices.every(n => n.includes(`<summary>Background command "${KEEP}`))
+  return notices.length > 0 && notices.every(n => n.includes(`<summary>Background command "${DESCRIPTION}" `))
 }

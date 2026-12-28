@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { DESCRIPTION } from './keep'
 
 // keep_on_clear: a background task the mod holds so the desktop app does not stop the session on a typed /clear
 // (docs/features/2026-12-28_clear-keep). Test names start with their TC number: tests/test-clear-keep.sh reads them.
@@ -9,13 +10,13 @@ const WAITING = '끝냈어.\n\n---\n\n열린 작업 (이 세션)\n  1. 12-30 10:
 const NONE = '끝냈어.\n\n---\n\n열린 작업: 없음'
 
 const world = (on: any, options: Record<string, unknown> = { keep_on_clear: true }) => {
-  const w = { options, starts: [] as any[], stops: [] as string[], entered: [] as string[], deny: false, clears: 0 }
+  const w = { options, starts: [] as any[], stops: [] as string[], entered: [] as string[], deny: false, clears: 0, gate: null as Promise<void> | null }
   mock.store(on, {})
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'sess-aaaa-1111' }))
   on('env.get', () => ({ value: undefined }))
-  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: w.options } } } }))
+  on('settings.read', async () => { await w.gate; return ({ value: { pluginConfigs: { 'sos@shiporsink': { options: w.options } } } }) })
   on('agent.list', () => ({ value: [] }))
   on('tool.list', () => ({ value: [] }))
   on('ui.toast', () => ({ value: undefined }))
@@ -135,11 +136,25 @@ test('CK-004-3 a task left by a reloaded mod is replaced', async ($: any, on: an
   const { w, start } = world(on)
   await start($)
   await $.classic.Stop({ background_tasks: [
-    { id: 'left', type: 'shell', status: 'running', description: '[sos-keep] x' },
+    { id: 'left', type: 'shell', status: 'running', description: DESCRIPTION },
     { id: 'other', type: 'shell', status: 'running', description: 'build' },
+    { id: 'alike', type: 'shell', status: 'running', description: '[sos-keep] build' },
   ] })
   await finish($)
   expect(w.starts.length).toBe(1)
+  expect(w.stops).toEqual(['left'])
+})
+
+test('CK-004-5 a left task lasts on after a short answer, and is not stopped with the option off for another name', async ($: any, on: any) => {
+  const { w, start } = world(on)
+  await start($)
+  await $.classic.Stop({ background_tasks: [{ id: 'left', type: 'shell', status: 'running', description: DESCRIPTION }] })
+  await finish($, '알겠어.')
+  expect(w.starts.length).toBe(1)
+  expect(w.stops).toEqual(['left'])
+  w.options = {}
+  await $.classic.Stop({ background_tasks: [{ id: 'alike', type: 'shell', status: 'running', description: '[sos-keep] build' }] })
+  await finish($)
   expect(w.stops).toEqual(['left'])
 })
 
@@ -147,7 +162,7 @@ test('CK-004-4 a task a person stopped is started again after the next turn', as
   const { w, start } = world(on)
   await start($)
   await finish($)
-  await $.classic.Stop({ background_tasks: [{ id: 'task-1', type: 'shell', status: 'running', description: '[sos-keep] x' }] })
+  await $.classic.Stop({ background_tasks: [{ id: 'task-1', type: 'shell', status: 'running', description: DESCRIPTION }] })
   await finish($)
   expect(w.starts.length).toBe(1)
   await $.classic.Stop({ background_tasks: [] })
@@ -167,6 +182,23 @@ test('CK-005-1 it ends keep_hours after the last turn', async ($: any, on: any) 
   expect(w.stops).toEqual(['task-1'])
 })
 
+test('CK-005-6 the old deadline passing while a turn ends does not end the longer hold', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await finish($)
+  let open = () => {}
+  w.gate = new Promise<void>(done => { open = done })
+  await clock.advance(8 * HOUR - 1)
+  const ending = finish($)
+  await clock.advance(1)
+  open()
+  await ending
+  await clock.advance(1_000)
+  expect(w.stops).toEqual([])
+  await clock.advance(8 * HOUR)
+  expect(w.stops).toEqual(['task-1'])
+})
+
 for (const bad of [0, 25, 1.5, 'x']) {
   test(`CK-005-2 keep_hours ${bad} reads as 8`, async ($: any, on: any) => {
     const { w, clock, start } = world(on, { keep_on_clear: true, keep_hours: bad })
@@ -182,7 +214,7 @@ for (const bad of [0, 25, 1.5, 'x']) {
 test('CK-005-3 the notice of its own end starts no turn', async ($: any, on: any) => {
   const { w, start } = world(on)
   await start($)
-  const r = await tell($, notice('[sos-keep] x'))
+  const r = await tell($, notice(DESCRIPTION))
   expect(r.drop).toContain('sos-continue')
   expect(w.entered).toEqual([])
 })
@@ -191,9 +223,10 @@ test('CK-005-4 another task, a mixed notice and a typed text all enter', async (
   const { w, start } = world(on)
   await start($)
   await tell($, notice('build'))
-  await tell($, notice('[sos-keep] x', 'build'))
-  await tell($, notice('[sos-keep] x'), 'composer')
-  expect(w.entered.length).toBe(3)
+  await tell($, notice(DESCRIPTION, 'build'))
+  await tell($, notice(DESCRIPTION), 'composer')
+  await tell($, notice('[sos-keep] build'))
+  expect(w.entered.length).toBe(4)
 })
 
 test('CK-005-5 a refused start leaves the turn as it is, and the next turn tries again', async ($: any, on: any) => {
@@ -211,7 +244,7 @@ test('CK-007-1 /sos-clear still clears while the task runs, also when its notice
   await start($)
   await finish($)
   await $.command.run({ command: 'sos-clear', args: '' })
-  await tell($, notice('[sos-keep] x'))
+  await tell($, notice(DESCRIPTION))
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
 })
