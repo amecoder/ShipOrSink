@@ -215,12 +215,12 @@ const clearLater = ($: EngineInterface, who: string, seen: number): void => {
     try {
       await $.command.run({ command: 'clear' })
       if (running === mine) running = 0
-      await note($, 'clear', { id: who })
+      await note($, 'clear', { id: who }).catch(() => undefined) // it did clear: a log that fails is no refusal
     } catch (err) {
       if (running === mine) running = 0
-      await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
       const what = who === TYPED ? '비우지 못했어' : '자동으로 비우지 못했다'
       $.ui.toast(`sos-continue: ${what}. /clear 를 직접 입력해 줘.`)
+      await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
     }
   })
 }
@@ -230,7 +230,8 @@ const typedClear = async ($: EngineInterface): Promise<string> => {
   // on its way before anything is awaited, so a conversation swapped meanwhile takes it back
   clearLater($, TYPED, prompts)
   cancelled = false
-  await $.store.delete(PENDING)
+  // only tidying: the clear is on its way whether or not this lands, and a request left behind names the old session
+  await $.store.delete(PENDING).catch(() => undefined)
   return '대화를 비울게. 저장된 열린 작업이 있으면 새 대화가 이어 가.'
 }
 

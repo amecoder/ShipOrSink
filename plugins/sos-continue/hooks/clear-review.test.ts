@@ -142,3 +142,13 @@ test('SCR-7 the command and its notice are there when the log command is refused
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
 })
+
+// Third review: a store that fails must not make the command say one thing and do another.
+test('SCR-8 the clear goes on as said when the store refuses the tidy-up', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, async () => { throw new Error('store is read-only') })
+  await start($)
+  expect((await type($)).text).toContain('비울게')
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+  expect(w.toasts).toEqual([])
+})
