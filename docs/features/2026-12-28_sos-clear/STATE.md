@@ -10,7 +10,7 @@ date: 2026-12-28
 
 ```yaml
 mode: tdd
-stage: build
+stage: done  # 앱 확인(K13·K14)은 머지 뒤 사람이 한다
 done:
   script: docs/features/2026-12-28_sos-clear/done.sh
   frozen: docs/features/2026-12-28_sos-clear/done.sh.frozen
@@ -50,3 +50,4 @@ base: 272c505
   2. 명령을 받아 저장소를 고치는 사이에 대화가 바뀌면 새 대화의 비우기를 걸던 것
   3. `/sos-continue` 등록이 실패하면 `/sos-clear` 등록을 건너뛰던 것
 - 3차 (codex, 고친 커밋만): [필수] 1, 반영. 회귀 시험 SCR-8(고치기 전 실패). 저장소 정리가 실패하면 명령은 오류로 끝나는데 대화는 비우던 것. 이제 정리가 실패해도 말한 대로 비운다
+- 4차 (codex, 고친 커밋만): [필수] 0 · [제안] 1. 로그 저장이 실패하는 경우의 시험을 더하자는 제안은 반영하지 않았다. 기록만 빠지고 비우기에는 영향이 없다

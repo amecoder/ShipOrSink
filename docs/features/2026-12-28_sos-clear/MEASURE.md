@@ -51,8 +51,15 @@ approved_by: 사용자 (2026-12-28 「구현 뒤 설정 만들기」)
 | K9 (AC-09) | 시험용 mod 가 없고 설명이 있다 | `bash tests/test-sos-clear.sh SC-009` | exit 0 | |
 | K10 (AC-10) | 관련 기존 시험이 통과한다 | `bash tests/test-sos-clear.sh SC-010` | exit 0 | |
 | K11 (전체) | 완료 검사가 모두 통과한다 | `bash docs/features/2026-12-28_sos-clear/done.sh` | exit 0 · 출력에 「DONE 10/10」 | |
-| K12 | 독립 리뷰 [필수] 0건 | — | 수동 | 아직 |
+| K12 | 독립 리뷰 [필수] 0건 | — | 수동 | codex 네 번: [필수] 3·2·1·0 |
 | K13 | 리눅스 앱에서 꺼지지 않고 이어 간다 | — | 수동 | 아직 |
 | K14 | 맥 앱에서 꺼지지 않고 이어 간다 | — | 수동 | 아직 |
 
 ## 결과
+
+2026-12-28, main `31dfd33` 위에서 같은 명령으로 다시 쟀다.
+
+- 완료 검사: `bash docs/features/2026-12-28_sos-clear/done.sh` → `DONE 0/10` 에서 `DONE 10/10`
+- mod 시험: `claude plugin test plugins/sos-continue` → 37 통과·22 실패(시험만 더한 때)에서 71 통과·0 실패
+- 전체 검사: bats 467개 모두 통과, `tests/test-*.sh` 60개 파일 모두 실패 0(리뷰 1차를 고친 커밋에서). 그 뒤에는 `plugins/sos-continue/` 와 이 문서들만 바뀌어 그와 관련된 시험을 다시 돌렸다
+- 앱 확인(K13·K14)은 머지 뒤에 한다. 그래서 가설은 아직 판정하지 않았다
