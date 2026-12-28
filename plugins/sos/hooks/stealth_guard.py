@@ -37,7 +37,7 @@ from sos_stealth import (
     state_root,
 )  # noqa: E402  # pyright: ignore[reportMissingImports]
 from sos_stealth_cmds import argvs, problem  # noqa: E402  # pyright: ignore[reportMissingImports]
-from sos_stealth_until import releases  # noqa: E402  # pyright: ignore[reportMissingImports]
+from sos_stealth_until import releases, same_on_remote  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
@@ -146,7 +146,12 @@ def check(
         return
     command = str(inp.get("command") or "")
     ctx = Ctx()
-    released = releases(command, state, lambda rev: ships(cwd, state, rev))
+    released = releases(
+        command,
+        state,
+        lambda rev: ships(cwd, state, rev),
+        lambda tag: same_on_remote(cwd, tag, git),
+    )
     for argv in [] if released else argvs(command):
         why = problem(argv, cwd, state, ctx)
         if why:

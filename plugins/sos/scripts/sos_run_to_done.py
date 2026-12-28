@@ -18,6 +18,9 @@ from pathlib import Path
 # above it, so the mark counts when no word above it starts with one.
 KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
 OPENS = re.compile(r"(^|\s)[\"'{\[]")
+CLOSED = re.compile(
+    r"""[^\W\d][\w-]*:\s+("[^"\\]*"|'[^']*')\s*"""
+)  # one line, opened and closed
 SECONDS = 20
 REASONS = {
     "feature-path": "준 폴더가 이 저장소의 docs/features/<이름> 이 아니다",
@@ -62,7 +65,11 @@ def head_value(doc: Path, key: str) -> str | None:
     if at is None or not head[at].startswith(f"{key}: "):
         return None
     above, below = head[:at], head[at + 1 :]
-    if any(OPENS.search(x) for x in above if not x.lstrip().startswith("#")):
+    if any(
+        OPENS.search(x)
+        for x in above
+        if not x.lstrip().startswith("#") and not CLOSED.fullmatch(x)
+    ):
         return None
     if not all(KEY.match(x) for x in above if not x[0].isspace()):
         return None

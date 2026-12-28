@@ -22,7 +22,7 @@ RULE = (
     "[sos 승인된 일은 끝까지] run_to_done 이 켜져 있다. 승인된 일은 기능 폴더 docs/features/<이름>/ 의 SPEC.md·TC.md·"
     "DESIGN.md·MEASURE.md 머리에 모두 status: approved 가 있고, SPEC.md 머리에 끝나는 곳 until: (pr·merge·release)이 있고, "
     "done.sh.approved 가 있는 일이다. 사람이 이 문서들을 승인했으면 할지 다시 묻지 않고 sos:cycle 「스텔스」 절차로 "
-    f'시작한다: `python3 "{CLI}" start --feature-dir docs/features/<이름> --task T1:<제목>:AC-01,AC-02 …`. 시작 점검이 '
+    f'시작한다: `python3 "{CLI}" start --switch --feature-dir docs/features/<이름> --task T1:<제목>:AC-01,AC-02 …`. 시작 점검이 '
     "실패하면 빠진 것을 말하고 멈춘다. 시작한 뒤에는 묻지 않고 until 에 적힌 데까지 가고, 대화가 차면 스텔스가 비우고 "
     "이어 간다. until 은 문서를 승인받기 전에 어디까지 갈지 보이고 적는다. status 를 스스로 approved 로 바꾸지 않는다. "
     "문서가 없는 일은 평소대로 하고, 되짚기 장치가 이 턴을 잠갔으면 그 장치를 따른다."

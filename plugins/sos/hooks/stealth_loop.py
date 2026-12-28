@@ -44,8 +44,9 @@ ENDS = {
     "release": "머지 뒤 릴리스",
 }
 NOTIFICATION = "<task-notification>"
+# a subagent's report, alone or together with background-task notices: nobody typed it
 HANDBACK = re.compile(
-    r"\s*(?:<agent-message(?:\s[^>]*)?>(?:(?!</agent-message>).)*</agent-message>\s*)+",
+    r"\s*(?:<(agent-message|task-notification)(?:\s[^>]*)?>(?:(?!</\1>).)*</\1>\s*)+",
     re.S,
 )
 RESUME_WORDS = frozenset({"이어서 진행", "이어서 진행해", "이어서 진행하자"})

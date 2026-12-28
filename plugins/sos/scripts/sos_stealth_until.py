@@ -89,11 +89,24 @@ def tagged(args: list[str], tag: str) -> str | None:
     return pos[1] if len(pos) == 2 else "HEAD"
 
 
-def releases(command: str, state: dict[str, Any], ships: Callable[[str], bool]) -> bool:
+def same_on_remote(at: Path, tag: str, git: Callable[..., str | None]) -> bool:
+    """The remote's tag is the very tag that stands here (a push that was refused leaves another one there)."""
+    there = git(at, "ls-remote", "--tags", "origin", f"refs/tags/{tag}") or ""
+    here = git(at, "rev-parse", "--verify", "-q", f"refs/tags/{tag}")
+    return bool(here) and there.split()[:1] == [here]
+
+
+def releases(
+    command: str,
+    state: dict[str, Any],
+    ships: Callable[[str], bool],
+    pushed: Callable[[str], bool],
+) -> bool:
     """True when the whole Bash command is one step of exactly the approved release.
 
     One plain command and nothing beside it: no `cd`, no variable in front, no second command, so it runs in this
-    repository. `ships(rev)` says whether the commit is on the default branch with every merged task in it.
+    repository. `ships(rev)` says whether the commit is on the default branch with every merged task in it,
+    `pushed(tag)` whether the remote holds the same tag.
     """
     tag = open_tag(state)
     if not tag or os.environ.get("GH_REPO") or any(c in SHELL_CHARS for c in command):
@@ -111,6 +124,5 @@ def releases(command: str, state: dict[str, Any], ships: Callable[[str], bool]) 
         return named and ships(f"refs/tags/{tag}")
     if argv[:4] == ["gh", "release", "create", tag]:
         plain = not any(a.startswith(RELEASE_OTHER) for a in argv[4:])
-        # gh makes a missing tag by itself, from the remote's default branch as it stands
-        return plain and ships(f"refs/tags/{tag}")
+        return plain and ships(f"refs/tags/{tag}") and pushed(tag)
     return False

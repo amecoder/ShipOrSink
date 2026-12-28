@@ -99,7 +99,11 @@ os_001() {
   for d in SPEC TC DESIGN MEASURE; do
     repo; sed -i.b 's/^status: approved/status: draft/' "$R/$F/$d.md"; start; is "$d.md a draft: refused" 1 "$RC"; chk "names $d.md" contains "$OUT" "$d.md"
   done
-  repo; sed -i.b 's/^status: approved/status: draft/' "$R/$F/MEASURE.md"; RUN=false start; is "switch off: MEASURE.md as before" 0 "$RC"
+  repo; sed -i.b 's/^status: approved/status: draft/' "$R/$F/MEASURE.md"
+  RUN=false start --switch --task=T1:one:AC-01,AC-02; is "the hook's command checks it without the option" 1 "$RC"
+  RUN=false start; is "switch off: MEASURE.md as before" 0 "$RC"
+  chk "the rule's command says so" contains "$text" 'start --switch --feature-dir'
+  repo; printf -- '---\nstatus: "approved"\nuntil: merge\n---\n' >"$R/$F/SPEC.md"; start; is "a quoted value above until" 0 "$RC"
 }
 
 os_002() {
@@ -134,13 +138,16 @@ os_003() {
   hub MERGED ''; cli task T1 --status merged --pr 7; is "merged without the gate: refused" 1 "$RC"
   set_state '.merge_ok = {"7":"x"}'; hub OPEN ''; cli task T1 --status merged --pr 7; is "not merged on GitHub: refused" 1 "$RC"
   hub MERGED ''; cli task T1 --status merged --pr 7; is "merged on GitHub" 0 "$RC"
-  h=$(git -C "$R" rev-parse origin/main)
+  h=$(git -C "$R" rev-parse origin/main); is "its commit is kept" "$h" "$(st '.tasks[0].commit')"
   for c in 'git tag v1.2.0 origin/main' "git tag -a v1.2.0 -m 'sos 1.2.0' $h"; do is "passes: $c" 0 "$(guard "$c")"; done
   git -C "$R" tag v1.2.0 feat/demo~0; git -C "$R" commit -q --allow-empty -m "not merged"; git -C "$R" tag -f v1.2.0 >/dev/null
   is "a tag on unmerged work is not pushed" 2 "$(guard 'git push origin v1.2.0')"; is "nor released" 2 "$(guard 'gh release create v1.2.0')"
   git -C "$R" tag -f v1.2.0 origin/main >/dev/null
-  for c in 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0' \
-    'gh release create v1.2.0' 'gh release create v1.2.0 --title v1.2.0 --notes-file n.md'; do is "passes: $c" 0 "$(guard "$c")"; done
+  for c in 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0'; do is "passes: $c" 0 "$(guard "$c")"; done
+  is "no release before the tag is pushed" 2 "$(guard 'gh release create v1.2.0')"
+  git -C "$R" push -q origin feat/demo:refs/tags/v1.2.0; is "nor over another commit's tag on the remote" 2 "$(guard 'gh release create v1.2.0')"
+  git -C "$R" push -qf origin v1.2.0
+  for c in 'gh release create v1.2.0' 'gh release create v1.2.0 --title v1.2.0 --notes-file n.md'; do is "passes: $c" 0 "$(guard "$c")"; done
   for c in 'git tag v1.2.0' 'git tag v9 origin/main' 'git tag -f v1.2.0 origin/main' 'git tag -d v1.2.0' 'git tag v1.2.0 v9 origin/main' 'git push origin :v1.2.0' \
     'git push -f origin v1.2.0' 'git push origin v1.2.0 main' 'git push other v1.2.0' 'git push origin main' 'git push --tags' 'gh release create v9' \
     'gh release create --title v1.2.0 v9' 'gh release create v1.2.0 -R a/b' 'gh release create v1.2.0 --repo=a/b' 'gh release create v1.2.0 --target feat/demo' \
@@ -151,8 +158,11 @@ os_003() {
   set_state '.tasks[0].commit = "'"$h"'"'
   stop; chk "the loop asks for the release" contains "$OUT" 'v1.2.0'
   chk "after a fetch" contains "$OUT" 'git fetch origin'
-  git -C "$R" push -q origin v1.2.0; cli finish; is "no finish with the tag alone" 1 "$RC"
-  hub MERGED v1.2.0; cli finish; is "finish after the release" 0 "$RC"
+  cli finish; is "no finish with the tag alone" 1 "$RC"
+  hub MERGED v1.2.0; OUT=$(cd "$R" && GH_REPO=a/b PATH="$G:$PATH" python3 "$CLI" finish 2>&1); is "nor on another repository's word" 1 $?
+  cli finish; is "finish after the release" 0 "$RC"
+  repo "$rel"; start --task=T1:one:AC-01 --task=T2:two:AC-02; set_state '.merge_ok = {"7":"x"}'; hub MERGED ''; cli task T1 --status merged --pr 7
+  cli task T2 --status merged --pr 7; is "another task's PR: refused" 1 "$RC"
   running "$rel"; set_state '.tasks[0].status = "draft" | .current = null'
   is "a task left as a draft: no release" 2 "$(guard 'gh release create v1.2.0')"
   cli finish; is "and it can finish" 0 "$RC"
@@ -203,6 +213,7 @@ os_006() {
   set_state '.tasks[0].stage = "x"'; stop; heard '[sos-continue] mod 접수: 이 턴이 끝나고' user; sed -i.b 's/hook_additional_context/tool_result/' "$T"
   stop; chk "nor a file that holds the line" contains "$OUT" '다음 단계를 진행해'
   running; is "a subagent's report does not pause the run" "" "$(say $'<agent-message from="a1">\n[Subagent hand-back] 보고\n</agent-message>')"; is "still running" false "$(st .paused)"
+  say $'<agent-message from="a1">\n보고\n</agent-message>\n<task-notification>\n끝\n</task-notification>' >/dev/null; is "nor a report with a notice" false "$(st .paused)"
   say $'<agent-message from="a1">\n보고\n</agent-message>\n잠깐만' >/dev/null; is "a person's words after it do" true "$(st .paused)"
   running; is "the mod's note does not pause the run" "" "$(say '[sos-continue] 스텔스 이어 가기: 비우지 않았다(이유).')"; is "still running" false "$(st .paused)"
   say '잠깐 봐 줘' >/dev/null; is "a person's words do" true "$(st .paused)"
