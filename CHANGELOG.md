@@ -26,6 +26,8 @@ claude plugin update sos-board@shiporsink
 claude plugin update sos-marks@shiporsink
 ```
 
+- **#145** `e7eeafb` 빌드: sos 0.20.0
+  - `run_to_done` 만 켰을 때, 새 대화가 시작할 일에 승인된 기능의 것이 아닌 일이 섞여 있으면 비우지 않는다
 - **#144** `45ecb3c` 기능: 승인된 일은 끝까지 이어 하는 설정 run_to_done 과 패널 스위치
   - 설정 `run_to_done`(기본 꺼짐). `docs/features/<이름>/` 의 `SPEC.md` 와 `MEASURE.md` 가 모두 승인됐고 측정 설계와 완료 기준요건 표가 있는 일만, 가드가 기준을 넘으면 비우고 이어 간다. 승인됐는지는 `sos_run_to_done.py` 가 판정한다
   - 작업 현황 패널의 설정 화면에 「승인된 일은 끝까지」와 「/clear 때 세션 켜 두기」 스위치가 생겼다
