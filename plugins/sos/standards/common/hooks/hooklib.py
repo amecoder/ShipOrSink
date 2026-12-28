@@ -1338,7 +1338,7 @@ def add_danger(
     flags: set[str],
     values: dict[str, list[str]],
 ) -> None:
-    """danger.py's four kinds (remote exec, protected branch, protected rm, ai-ready label).
+    """danger.py's five kinds (remote exec, protected branch, protected rm, ai-ready label, disk wipe).
 
     DANGER_DENY blocks; DANGER_ASK (remote exec while a person watches) asks. The reason goes to DANGER=.
     """
