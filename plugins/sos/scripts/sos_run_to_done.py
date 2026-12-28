@@ -68,7 +68,10 @@ def approved(doc: Path) -> bool:
         return False
     if not all(KEY.match(x) for x in above if not x[0].isspace()):
         return False
-    return not any(STATUS.match(x) for x in head[at + 1 :])
+    below = head[at + 1 :]
+    if below and below[0][0].isspace():
+        return False  # an indented line right under the mark goes on with its value
+    return not any(STATUS.match(x) for x in below)
 
 
 def check(command: str, doc: Path) -> bool:

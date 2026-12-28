@@ -141,7 +141,7 @@ rd_003() {
   feature twice; printf -- '---\nstatus: draft\nstatus: approved\n---\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "two marks that disagree"
   local head n=0
   for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'metadata: {\nstatus: approved\n  }' $'title: "x\nstatus: approved\n  "' $'설명:\n  "예시\nstatus: approved\n  "' $'list:\n  - {a: 1,\nstatus: approved\n  }' \
-    $'description: "파일: \\"SPEC.md\\" # 예시\nstatus: approved\n  끝"' $'a: &x "b\nstatus: approved\n  "' $'a: !!str "b\nstatus: approved\n  "' $'status: approved\n"status": draft'; do
+    $'description: "파일: \\"SPEC.md\\" # 예시\nstatus: approved\n  끝"' $'a: &x "b\nstatus: approved\n  "' $'status: approved\n  아님' $'a: !!str "b\nstatus: approved\n  "' $'status: approved\n"status": draft'; do
     n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "head ${head@Q}"
   done
   feature korean; printf -- '---\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "이슈 #123"  # 설명\nrelated:\n  - "a: b"\nnote: |\n  "첫 줄\n  둘째 줄"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
