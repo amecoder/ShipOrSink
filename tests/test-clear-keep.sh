@@ -2,6 +2,7 @@
 # keep_on_clear (docs/features/2026-12-28_clear-keep): the sos-continue mod's own tests per TC
 # (plugins/sos-continue/hooks/keep.test.ts, names start with CK-NNN), the restate gate's exception for the mod's own
 # calls, the two options, the wording around them, and the old suites.
+# CK-009 runs whole old suites (minutes), which a full run has anyway: only when asked for by name.
 # Usage: test-clear-keep.sh [CK-NNN]; a prefix that matches no case exits 1. Needs the claude CLI.
 # shellcheck source=SCRIPTDIR/_resume_lib.sh
 . "$(dirname "$0")/_resume_lib.sh"
@@ -71,6 +72,7 @@ ck_009() {
 command -v claude >/dev/null 2>&1 || { bad "claude CLI not found"; summary; exit; }
 for n in 001 002 003 004 005 006 007 008 009; do
   case "CK-$n" in "$want"*) ;; *) continue ;; esac
+  [ "$n" != 009 ] || [ "$want" = CK-009 ] || continue
   ran=1; echo "== CK-$n"
   case $n in
     006) ck_006 ;;

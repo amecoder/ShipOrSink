@@ -34,22 +34,28 @@ approved_by: 사용자 (2026-12-28 「이어 할 일이 있을 때만 붙잡기�
 
 | # | 기준요건 | 확인 명령 | 통과 기준 | 결과 |
 |---|---|---|---|---|
-| K1 | 켜면 `/clear` 뒤 이어 간다 (`Stopping session` 0건, `[clear-resume]` 로 시작) | — | 수동 | |
-| K2 | 끄면 지금과 같다 | `bash tests/test-clear-keep.sh CK-002` | exit 0 | |
-| K3 | 이어 할 일이 없으면 붙잡지 않는다 | `bash tests/test-clear-keep.sh CK-003` | exit 0 | |
-| K4 | 세션마다 하나만 돈다 | `bash tests/test-clear-keep.sh CK-004` | exit 0 | |
-| K5 | 끝날 때 턴을 만들지 않는다 (시험) | `bash tests/test-clear-keep.sh CK-005` | exit 0 | |
-| K6 | 원격에서 새 세션이 열린다 (`admitted (new`, `Starting local session`) | — | 수동 | |
-| K7 | 되짚기 예외, 설정과 설명, 자동 비우기와 `/sos-clear` 의 기존 시험이 모두 통과한다 | `bash tests/test-clear-keep.sh` | exit 0 | |
-| K8 | 맥 앱에서도 K1·K6 이 된다 | — | 수동 | |
-| K9 | 앱에서 작업이 끝날 때 새 턴이 0번이다 (K5 의 앱 확인) | — | 수동 | |
+| K1 | 켜면 `/clear` 뒤 이어 간다 (`Stopping session` 0건, `[clear-resume]` 로 시작) | — | 수동 | 재는 중 |
+| K2 | 끄면 지금과 같다 | `bash tests/test-clear-keep.sh CK-002` | exit 0 | 통과 |
+| K3 | 이어 할 일이 없으면 붙잡지 않는다 | `bash tests/test-clear-keep.sh CK-003` | exit 0 | 통과 |
+| K4 | 세션마다 하나만 돈다 | `bash tests/test-clear-keep.sh CK-004` | exit 0 | 통과 |
+| K5 | 끝날 때 턴을 만들지 않는다 (시험) | `bash tests/test-clear-keep.sh CK-005` | exit 0 | 통과 |
+| K6 | 원격에서 새 세션이 열린다 (`admitted (new`, `Starting local session`) | — | 수동 | 재는 중 |
+| K7 | 자동 비우기, `/sos-clear`, 되짚기 장치의 기존 시험이 모두 통과한다 | `bash tests/test-clear-keep.sh CK-009` | exit 0 | 통과 |
+| K8 | 맥 앱에서도 K1·K6 이 된다 | — | 수동 | 맥 미확인 |
+| K9 | 앱에서 작업이 끝날 때 새 턴이 0번이다 (K5 의 앱 확인) | — | 수동 | 통과: T1 에서 새 턴 0번 |
+| K10 | 되짚기 예외와 설정·설명을 포함한 이 기능의 시험이 모두 통과한다 | `bash tests/test-clear-keep.sh` | exit 0 | 통과 |
 
 ## 구현 전 측정
 
 - **T1 통과** (2026-12-28 20:53~20:58, 리눅스 앱): 작업이 제시간에 끝나면 알림이 오고, 그대로 두면 턴이 시작된다. mod 가 `prompt.submit` 에서 버리면 새 턴 0번이었다. mod 가 `TaskStop` 으로 끝내면 알림이 오지 않았다
-- **T2 재는 중**: 8시간 뒤에 작업이 살아 있는지 본다
+- **T2 재는 중** (2026-12-28 21:13 시작): 8시간 뒤에 작업이 살아 있는지 본다
 - **T3 재는 중**: mod 가 띄운 작업이 있을 때 원격에서 새 세션을 연다
 
 ## 결과
 
-재는 중.
+2026-12-28, 커밋 `f70b8e8`, 리눅스.
+
+- 관련 시험: 셸 시험 44개 실패 0건, bats 173개 통과 0개 실패, markdownlint 지적 0건. mod 시험 107개 통과(기준선은 새 시험 15개 실패)
+- 리뷰: codex 다섯 번. [필수] 4·1·1·1·0. 첫 리뷰의 1건(잠긴 턴에서 mod 의 `TaskStop` 이 통과한다)은 반영하지 않았다. 이유는 DESIGN.md 「되짚기 장치」에 있다
+- 앱에서 본 것: 실제 `keep.ts` 가 `sleep 57600` 을 하나 띄웠고, 시험용으로 남긴 옛 작업은 끝냈다. 샌드박스 밖이라 빈 `.mcp.json` 도 남지 않았다
+- 남은 것: K1, K6(T3), T2, K8. 그때까지 판정하지 않는다
