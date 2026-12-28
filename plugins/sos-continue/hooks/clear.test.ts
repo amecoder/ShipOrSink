@@ -84,6 +84,16 @@ for (const [why, c] of CASES) {
   })
 }
 
+test('SC-002-3 the command line itself, heard as a prompt, does not cancel its clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await type($)
+  await $.prompt.submit({ text: '/sos-clear', origin: { kind: 'composer' }, wait: false })
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+  expect(w.toasts).toEqual([])
+})
+
 test('SC-003-1 a prompt that comes before the clear keeps the conversation', async ($: any, on: any) => {
   const { w, clock, start } = world(on)
   await start($)
@@ -146,7 +156,8 @@ test('SC-005-1 a refused clear is told and logged, and the next one still runs',
   await clock.advance(5_000)
   expect(w.toasts).toHaveLength(1)
   expect(w.toasts[0]).toContain(' /clear 를 직접 입력해 줘')
-  expect(await log($)).toContain('past a Stop')
+  // the test kit replaces what a stubbed command throws, so only a reason being there is checked
+  expect(await log($)).toMatch(/"event":"clear-refused","id":"sos-clear","error":"[^"]+"/)
   w.refuse = false
   await type($)
   await clock.advance(5_000)
