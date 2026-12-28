@@ -45,6 +45,12 @@
 - sos 를 최신(0.16.0, 두 mod 0.14.0)으로 올리고 설정 값 확인하기 (2026-12-26 리눅스 세션이 옮김)
 - 맥에서 막혔던 괄호 `find` 명령의 원문을 리눅스 세션에 알려 주기. 그래야 재현하고 고칠 수 있다 (2026-12-26 리눅스 세션이 옮김)
 
+## 위험 명령 가드 — 디스크 지우기 (PR #134, 2026-12-28)
+
+- **PR #134 머지 (squash `78047c9`, 2026-12-28)**: claude-setting-sync `docs/reports/2026-12-27_주간-리서치-W52-2.md` 제안 2. 판정은 새 파일 `standards/common/hooks/danger_disk.py`(danger.py 는 790줄이라 한도 800줄에 가깝다. 다음 판정도 옆 파일에 둔다). 요청한 11개 차단 0/11 → 11/11(플러그인 훅·표준 가드 모두). codex 리뷰 2번, [필수] 3·0건. 머지 전 전체 검사 bats 467(건너뜀 19)·셸 58개 통과, 가드 시험 1214건
+- **받아들인 한계**: 변수에 숨은 장치(`dd of=$DISK`), `cd /dev` 뒤 상대 이름, LVM 이름, `cat x > /dev/sda`, `parted`·`fdisk`, xargs. `sudo -l dd of=/dev/sda`(권한 조회)는 잘못 막는다
+- **주의 (가드 시험)**: `test-danger-guard.sh` 는 python3 가 asdf 바로가기면 가짜 `HOME` 에서 모두 「막음」으로 나온다. 실제 python3 를 PATH 맨 앞에 둔다
+
 ## Codex 리뷰와 샌드박스 (PR #116·#117, 2026-12-26 머지)
 
 - **PR #116 머지 (squash `f6cc271`)**: 맥 설정 세션이 넘긴 빠른 모드 diff 자르기. 리뷰 4차(Claude 하위 에이전트 2 · agy 2 · Codex 4 · Codex 고친 부분 1건, 마지막은 미리 정한 기준대로 다시 받지 않음). 시험 `tests/test-quick-review-diff.sh` 34개
