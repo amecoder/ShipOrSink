@@ -15,7 +15,7 @@ going, and mistakes in normal use. The signer and the machines the user listed a
 - The sender's session name (from-name) is set by Claude Code and is not signed. notice() tells the session
   that only the signed document is an instruction.
 - Uses are counted per machine and a machine is known by its short host name, so two machines with the same
-  short name could each use one ticket. orchestrator refuses such a machine list.
+  short name could each use one ticket. The signing side refuses such a machine list.
 """
 
 from __future__ import annotations
@@ -161,9 +161,11 @@ def calls_tool(lines: list[bytes]) -> bool | None:
             row = json.loads(line)
         except ValueError:
             return False  # half written: what it says is unknown
-        if not isinstance(row, dict) or row.get("isSidechain"):
+        if not isinstance(row, dict):
+            return False  # not an entry at all: unknown too
+        if row.get("isSidechain"):
             continue
-        if row.get("type") == "user" and interrupted(row):
+        if row.get("type") == "user" and (not isinstance(row.get("message"), dict) or interrupted(row)):
             return False
         if row.get("type") == "assistant":
             return message_of(row).get("stop_reason") == "tool_use"
