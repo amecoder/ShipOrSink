@@ -30,8 +30,8 @@ PEER_TAG = "<cross-session-message"
 # wrote after that must stay. A notification may quote any tag; one whose closing tag is missing runs to the end.
 # One that quotes a whole notification ends too early, and the turn is locked: the safe side.
 _EVENT = re.compile(
-    rf"\s*(?:{NOTIFICATION}.*?(?:</task-notification>|\Z)"
-    rf"|(?!{PEER_TAG})<({_TAGS})(?:\s[^>]*)?>(?:(?!<(?:{_TAGS})[\s>]|</\1>).)*</\1>)\s*",
+    rf"\s*(?:{NOTIFICATION}.*?(?:</task-notification\s*>|\Z)"
+    rf"|(?!{PEER_TAG})<({_TAGS})(?:\s[^>]*)?>(?:(?!<(?:{_TAGS})[\s>]|</\1[\s>]).)*</\1\s*>)\s*",
     re.S,
 )
 
