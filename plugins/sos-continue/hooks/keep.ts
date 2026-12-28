@@ -20,7 +20,7 @@ export type Said = 'next' | 'nothing' | 'no-list' // what the answer's open task
 let held: Held | null = null
 let left: string[] = [] // tasks of ours the engine lists and this module did not start: a reload forgot them
 let timer: { cancel: () => void } | null = null
-let isOver = false // the last hold was ended: a task of it still there is to be stopped, not taken up again
+let last: boolean | null = null // whether the last list left work to go on with; null: none seen since the module loaded
 let deadline = 0 // the timer that counts: one that fired while a turn was moving it is void
 let line: Promise<void> = Promise.resolve() // one change at a time, so two turns never start two tasks
 
@@ -59,7 +59,6 @@ async function release($: EngineInterface): Promise<void> {
   timer?.cancel()
   timer = null
   deadline += 1
-  isOver = true
   const tasks = [...(held ? [held.task] : []), ...left]
   held = null
   left = []
@@ -84,7 +83,6 @@ async function hold($: EngineInterface, ms: number): Promise<void> {
     if (task === null) return
     if (held) left = [held.task, ...left]
     held = { task, ends: now + 2 * ms }
-    isOver = false
   }
   timer?.cancel()
   const mine = ++deadline
@@ -101,10 +99,10 @@ function queue($: EngineInterface, change: () => Promise<void>): Promise<void> {
 
 async function settle($: EngineInterface, said: Said): Promise<void> {
   const options = await sosOptions($)
-  if (!isOn(options.keep_on_clear) || said === 'nothing') return release($)
-  if (said === 'no-list' && held === null && isOver) return release($)
-  // no list in the answer: the one saved before still stands, so a running hold only lasts longer
-  if (said === 'next' || held !== null || left.length > 0) return hold($, holdMs(options.keep_hours))
+  if (said !== 'no-list') last = said === 'next'
+  // an answer without a list goes by the last one, which is what gets saved; after a reload, by the task still there
+  const isWanted = last ?? left.length > 0
+  return isOn(options.keep_on_clear) && isWanted ? hold($, holdMs(options.keep_hours)) : release($)
 }
 
 // After a turn that ended with an answer in the desktop app.

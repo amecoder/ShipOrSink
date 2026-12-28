@@ -127,6 +127,20 @@ test('CK-003-5 a hold that ended but could not be stopped is stopped again, not 
   expect(w.starts.length).toBe(2)
 })
 
+test('CK-003-6 work to go on with whose start was refused is held after the next short answer', async ($: any, on: any) => {
+  const { w, start } = world(on)
+  await start($)
+  await finish($)
+  w.denyStop = true
+  await finish($, WAITING)
+  w.deny = true
+  await finish($)
+  w.deny = false
+  w.denyStop = false
+  await finish($, '알겠어.')
+  expect(w.starts.length).toBe(2)
+})
+
 test('CK-004-1 many turns hold one task', async ($: any, on: any) => {
   const { w, start } = world(on)
   await start($)
