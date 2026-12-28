@@ -26,12 +26,12 @@ _TAGS = "|".join(APP_TAGS)
 _BLOCK = rf"<({_TAGS})(?:\s[^>]*)?>(?:(?!<(?:{_TAGS})[\s>]).)*</\1>"
 APP_EVENT = re.compile(rf"\s*(?:{_BLOCK}\s*)+", re.S)
 PEER_TAG = "<cross-session-message"
-# One block of the app's own, not another session's message, up to its first closing tag: what the user wrote
-# after that must stay. A notification may quote any tag; one whose closing tag is missing runs to the end.
+# One block of the app's own, not another session's message, up to the first closing tag of its own: what the user
+# wrote after that must stay. A notification may quote any tag; one whose closing tag is missing runs to the end.
 # One that quotes a whole notification ends too early, and the turn is locked: the safe side.
 _EVENT = re.compile(
     rf"\s*(?:{NOTIFICATION}.*?(?:</task-notification>|\Z)"
-    rf"|(?!{PEER_TAG})<({_TAGS})(?:\s[^>]*)?>(?:(?!</?(?:{_TAGS})[\s>]).)*</\1>)\s*",
+    rf"|(?!{PEER_TAG})<({_TAGS})(?:\s[^>]*)?>(?:(?!<(?:{_TAGS})[\s>]|</\1>).)*</\1>)\s*",
     re.S,
 )
 

@@ -167,6 +167,7 @@ done
 turn "$WORKING"
 is "도구를 쓰는 중 앞뒤로 알림이 붙은 메시지" "$(gate "$CI$(wrap "참고해")$CI")" unlocked
 is "도구를 쓰는 중 알림을 사이에 둔 메시지 둘" "$(gate "$(wrap "a")$CI$(wrap "b")")" unlocked
+is "도구를 쓰는 중 다른 닫는 태그를 인용한 알림 뒤의 메시지" "$(gate "<teammate-message teammate_id=\"x\">닫는 태그는 </ci-monitor-event> 다</teammate-message>$(wrap "참고해")")" unlocked
 is "도구를 쓰는 중 알림과 메시지 사이에 낀 사람의 글" "$(gate "$FAKE$(wrap "참고해")")" locked
 turn "$WORKING"
 is "도구를 쓰는 중 메시지와 알림 뒤에 붙은 사람의 글" "$(gate "$(wrap "참고해")${CI}잠깐 멈춰")" locked
