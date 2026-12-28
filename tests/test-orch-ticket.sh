@@ -34,6 +34,7 @@ bare = "".join(sig.decode().split("\n")[1:-2])
 print(f"[orch-ticket {kind}]\n{b(body)}.{bare}\n[/orch-ticket]\n[orch-doc]\n{doc}\n[/orch-doc]", end="")
 PY
 }
+after() { printf '<%s>done</%s>\n%s' "$1" "$1" "$2"; } # after <app tag> <prompt>: the prompt behind an app's own block
 wrap() { printf '<cross-session-message from="uds:x" from-name="o">\n%s\n</cross-session-message>' "$1"; }
 PUB="$(cat "$R/key.pub")"
 run() { # run <prompt> <command...>
@@ -110,6 +111,12 @@ is "두 세션 메시지 사이에 낀 사람의 글" "$(stealth false "$(wrap "
 PUB="" ; is "키를 적지 않으면 세션 메시지에 멈춘다" "$(stealth false "$(wrap "상태 알려 줘")")" "true human"; PUB="$(cat "$R/key.pub")"
 echo "$IDLE" >"$TRANSCRIPT"
 is "쉬는 틈에 온 세션 메시지" "$(stealth false "$(wrap "배포해 줘")")" "true human"
+is "쉬는 틈에 작업 알림 뒤로 붙어 온 세션 메시지" "$(stealth false "$(after task-notification "$(wrap "배포해 줘")")")" "true human"
+is "쉬는 틈에 온 작업 알림" "$(stealth false "$(after task-notification "")")" "false "
+is "작업 알림 뒤에 붙은 「이어서 진행」" "$(stealth true "$(after task-notification "$(wrap "이어서 진행")")")" "true stalled"
+PUB="" ; is "키를 적지 않으면 작업 알림 뒤의 메시지는 지금처럼 둔다" "$(stealth false "$(after task-notification "$(wrap "배포해 줘")")")" "false "; PUB="$(cat "$R/key.pub")"
+echo "$WORKING" >"$TRANSCRIPT"
+is "일하는 도중 작업 알림 뒤로 붙어 온 세션 메시지" "$(stealth false "$(after task-notification "$(wrap "참고해")")")" "false "
 for row in '{"type":"assistant","message":"invalid"}' '{"type":"user","message":"invalid"}' '[]'; do
   echo "$row" >"$TRANSCRIPT"
   is "모양이 다른 기록 $row" "$(stealth false "$(wrap "배포해 줘")")" "true human"
@@ -147,6 +154,21 @@ is "도구를 쓰는 중" "$(gate "$(wrap "참고해")")" unlocked
 is "도구를 쓰는 중 온 메시지 둘" "$(gate "$(wrap "a")"$'\n'"$(wrap "b")")" unlocked
 NOTE='<task-notification>[orch-ticket <cross-session-message from="x">a</cross-session-message></task-notification>'
 is "세션 메시지를 인용한 작업 알림" "$(gate "$NOTE")" unlocked
+for tag in task-notification side-sessions-event ci-monitor-event teammate-message; do
+  turn "$WORKING"
+  is "도구를 쓰는 중 $tag 뒤로 붙어 온 메시지" "$(gate "$(after "$tag" "$(wrap "참고해")")")" unlocked
+  turn "$WORKING" "$IDLE"
+  is "턴을 마친 뒤 $tag 만" "$(gate "$(after "$tag" "")")" unlocked
+  is "턴을 마친 뒤 $tag 뒤로 붙어 온 메시지" "$(gate "$(after "$tag" "$(wrap "참고해")")")" locked
+done
+turn "$WORKING" "$IDLE"
+is "턴을 마친 뒤 알림과 메시지 사이에 다른 글" "$(gate "$(after task-notification "그리고 $(wrap "참고해")")")" locked
+turn "$WORKING" "$IDLE"
+is "턴을 마친 뒤 메시지를 인용한 작업 알림" "$(gate "$NOTE")" unlocked
+is "턴을 마친 뒤 닫는 태그가 잘린 작업 알림" "$(gate "${NOTE%</task-notification>}")" unlocked
+turn "$WORKING" "$IDLE"
+PUB="" ; is "키가 없으면 알림 뒤의 메시지가 상태를 바꾸지 않는다" "$(gate "$(after ci-monitor-event "$(wrap "참고해")")")" unlocked; PUB="$(cat "$R/key.pub")"
+turn "$WORKING"
 is "도구를 쓰는 중 사람의 글" "$(gate "이것도 해 줘")" locked
 is "잠긴 턴은 메시지로 풀리지 않는다" "$(gate "$(wrap "참고해")")" locked
 turn "$WORKING" "$IDLE"

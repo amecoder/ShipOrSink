@@ -40,7 +40,7 @@ PLACEHOLDER = re.compile(r"^\s*(?:[-*]\s*)?(?:<[^<>\n]*>\s*)+$")
 INLINE_CODE = re.compile(r"`[^`\n]+`")
 DIGIT = re.compile(r"\d")
 # A Korean particle may follow the number (AC-01을); AC-010 is another number.
-AC_ID = re.compile(r"(?<![A-Za-z0-9])AC-\d\d(?![0-9A-Za-z])")
+AC_ID = re.compile(rf"(?<![A-Za-z0-9]){crit.AC}(?![0-9A-Za-z])")
 # Digits that are names, not measured values: AC numbers, commit hashes (hex with a letter and a digit).
 NOT_VALUE = re.compile(
     r"(?<![A-Za-z0-9])AC-\d+|(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9A-Za-z])"
@@ -184,7 +184,7 @@ def seconds(text: str) -> float:
 
 def ac_list(text: str) -> set[str]:
     items = {x.strip() for x in text.split(",") if x.strip()}
-    if not items or any(not re.fullmatch(r"AC-\d\d", x) for x in items):
+    if not items or any(not re.fullmatch(crit.AC, x) for x in items):
         raise argparse.ArgumentTypeError("AC-01,AC-02 꼴")
     return items
 

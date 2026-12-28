@@ -189,6 +189,8 @@ r_mc_2_ac_with_particle() {  # AC-01을 reads as AC-01; AC-010 is another number
   mc design "$f"; is "AC-01을: exit 0" 0 "$RC"
   section "$f" '측정 방법' '- AC-010 을 `bash tests/x.sh` 로 검증한다'
   mc design "$f"; is "AC-010 is not AC-NN: exit 1" 1 "$RC"
+  section "$f" '측정 방법' '- AC-100 을 `bash tests/x.sh` 로 검증한다'
+  mc design "$f"; is "AC-100 is an AC number: exit 0" 0 "$RC"
 }
 r_mc_6_undecided_verdict() {  # 판정: 채택/기각 is not chosen yet
   local f v; f="$(doc m6)"

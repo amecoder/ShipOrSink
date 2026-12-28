@@ -25,8 +25,20 @@ _TAGS = "|".join(APP_TAGS)
 # one block: the opening tag (attributes allowed), no other opening app tag inside, and its own closing tag
 _BLOCK = rf"<({_TAGS})(?:\s[^>]*)?>(?:(?!<(?:{_TAGS})[\s>]).)*</\1>"
 APP_EVENT = re.compile(rf"\s*(?:{_BLOCK}\s*)+", re.S)
+PEER_TAG = "<cross-session-message"
+# one block of the app's own, not another session's message. A notification may quote any tag; one whose closing
+# tag is missing runs to the end of the prompt.
+_EVENT = re.compile(rf"\s*(?:{NOTIFICATION}.*?(?:</task-notification>|\Z)|(?!{PEER_TAG}){_BLOCK})\s*", re.S)
 
 
 def from_app(prompt: str) -> bool:
     """True when the app, not the user, wrote this prompt."""
     return prompt.lstrip().startswith(NOTIFICATION) or bool(APP_EVENT.fullmatch(prompt))
+
+
+def after_events(prompt: str) -> str:
+    """The prompt without the app's own blocks it opens with: what came in behind them, if anything."""
+    at = 0
+    while at < len(prompt) and (event := _EVENT.match(prompt, at)):
+        at = event.end()
+    return prompt[at:]

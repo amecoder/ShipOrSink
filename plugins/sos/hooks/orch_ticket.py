@@ -36,6 +36,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from restate_app import PEER_TAG, after_events  # a sibling in hooks/
+
 TAIL_BYTES = 1024 * 1024
 INTERRUPTED = "[Request interrupted by user"
 FOLLOW_UPS = ("say", "revive")
@@ -66,13 +68,15 @@ def public_key() -> str:
 
 
 def from_session(prompt: str) -> bool:
-    """True when another session, not the user, wrote this prompt."""
-    return PEER.fullmatch(prompt) is not None
+    """True when another session, not the user, wrote this prompt, also when it came in behind the app's own
+    blocks (a task's report, CI news)."""
+    return PEER.fullmatch(after_events(prompt)) is not None
 
 
 def claims_session(prompt: str) -> bool:
-    """True when the prompt opens as another session's message, well formed or not."""
-    return prompt.lstrip().startswith("<cross-session-message")
+    """True when the prompt holds another session's message, well formed or not. One quoted inside a block of
+    the app's own does not count."""
+    return PEER_TAG in after_events(prompt)
 
 
 def armor(signature: bytes) -> str:
