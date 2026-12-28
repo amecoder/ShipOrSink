@@ -37,7 +37,7 @@ from sos_stealth import (
     state_root,
 )  # noqa: E402  # pyright: ignore[reportMissingImports]
 from sos_stealth_cmds import argvs, problem  # noqa: E402  # pyright: ignore[reportMissingImports]
-from sos_stealth_until import releases, same_on_remote  # noqa: E402  # pyright: ignore[reportMissingImports]
+from sos_stealth_until import releases, same_on_remote, ships  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
@@ -64,20 +64,6 @@ class Ctx:
     @cache  # noqa: B019
     def defaults(self, at: Path) -> frozenset[str]:
         return frozenset(default_branches(at))
-
-
-def ships(at: Path, state: dict[str, Any], rev: str) -> bool:
-    """The commit is on the remote's default branch as last fetched, and every merged task is in it."""
-
-    def holds(old: str, new: str) -> bool:
-        return git(at, "merge-base", "--is-ancestor", old, new) is not None
-
-    commits = [str(t.get("commit") or "") for t in state.get("tasks", [])]
-    return (
-        any(holds(rev, f"refs/remotes/origin/{b}") for b in default_branches(at))
-        and all(commits)
-        and all(holds(c, rev) for c in commits)
-    )
 
 
 def extra_problem(command: str) -> str | None:
@@ -149,7 +135,7 @@ def check(
     released = releases(
         command,
         state,
-        lambda rev: ships(cwd, state, rev),
+        lambda rev: ships(cwd, state, rev, git),
         lambda tag: same_on_remote(cwd, tag, git),
     )
     for argv in [] if released else argvs(command):

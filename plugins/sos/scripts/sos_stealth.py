@@ -197,7 +197,7 @@ def approval_problems(root: Path, feature_dir: str, switch: bool) -> list[str]:
             continue
         if not approved(p):
             out.append(
-                f"{feature_dir}/{name} 머리에 `status: approved` 가 없어(사람 승인 기록)."
+                f"{feature_dir}/{name} 머리에 `status: approved` 가 없어(사람 승인 기록). 여러 줄 값이나 따옴표가 있는 줄보다 위에 써."
             )
     if not (fd / "done.sh.approved").is_file():
         out.append(f"{feature_dir}/done.sh.approved 가 없어(DESIGN 승인 때 만든다).")
@@ -355,12 +355,18 @@ def merge_commit(cwd: Path, pr: str) -> str:
 
 def finish_problem(cwd: Path, state: dict[str, Any]) -> str:
     """A run that ends with a release is not finished before that release is published."""
+    if state.get("until") == "release" and next_task(state) is not None:
+        return "아직 끝나지 않은 작업이 있어. 머지하거나 초안으로 넘긴 뒤 끝내."
     tag = ends.open_tag(state)
     query = "select(.isDraft | not) | .tagName"
     if not tag or tag == gh(
         cwd, "release", "view", tag, "--json", "tagName,isDraft", "--jq", query
     ):
-        if not tag or ends.same_on_remote(cwd, tag, git):
+        if not tag:
+            return ""
+        if not ends.ships(cwd, state, f"refs/tags/{tag}", git):
+            return f"릴리스 {tag} 에 이번에 머지한 작업이 들어 있지 않아(전에 쓴 태그일 수 있어). 사람이 봐야 하니 `pause --reason <이유>` 로 멈춰."
+        if ends.same_on_remote(cwd, tag, git):
             return ""
         return f"원격의 태그 {tag} 를 읽지 못했거나 여기의 태그와 다른 커밋이야. 한 번 더 해 보고, 같으면 `pause --reason <이유>` 로 멈춰."
     return f"GitHub 릴리스 {tag} 가 없어. 릴리스를 낸 뒤 끝내. 낼 수 없으면 `pause --reason <이유>` 로 멈춰."

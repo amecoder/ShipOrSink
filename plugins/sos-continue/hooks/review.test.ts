@@ -344,3 +344,28 @@ test('OS-006 a person writing while the mod checks pauses the run: the mod sends
   expect(w.clears).toBe(0)
   expect(w.sent).toEqual(['잠깐'])
 })
+
+test('OS-006 a turn the person stopped is not taken up again by the mod', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, false, true)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
+  await $.turn.complete({ answer: APPROVED, durationMs: 1, isAborted: true, turnId: 't', reason: 'aborted' })
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+  expect(w.sent).toEqual([])
+})
+
+test('OS-006 a subagent report in the last turn does not take the clear back, a person does', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, false, true)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
+  await $.prompt.submit({ text: '<agent-message from="a1">\n보고\n</agent-message>', wait: false })
+  await finish($, APPROVED)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
+  await $.prompt.submit({ text: '잠깐', wait: false })
+  await finish($, APPROVED)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})

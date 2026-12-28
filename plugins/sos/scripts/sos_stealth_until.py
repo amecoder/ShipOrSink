@@ -18,6 +18,7 @@ from typing import Any
 from sos_run_to_done import head_value  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
 UNTIL = ("pr", "merge", "release")
+USUAL = ("main", "master")
 TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 TAG_VALUES = frozenset({"-m", "--message", "-F", "--file"})
 SHELL_CHARS = frozenset(";&|<>`$()\n\r\\*?[]{}~#")
@@ -87,6 +88,25 @@ def tagged(args: list[str], tag: str) -> str | None:
     if not pos or pos[0] != tag or len(pos) > 2:
         return None
     return pos[1] if len(pos) == 2 else "HEAD"
+
+
+def ships(
+    at: Path, state: dict[str, Any], rev: str, git: Callable[..., str | None]
+) -> bool:
+    """The commit is on the remote's default branch as last fetched, and every merged task is in it."""
+
+    def holds(old: str, new: str) -> bool:
+        return git(at, "merge-base", "--is-ancestor", old, new) is not None
+
+    # the branch the remote names; a repository without that record may use either usual name
+    named = git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    bases = [named] if named else [f"refs/remotes/origin/{b}" for b in USUAL]
+    commits = [str(t.get("commit") or "") for t in state.get("tasks", [])]
+    return (
+        any(holds(rev, b) for b in bases)
+        and all(commits)
+        and all(holds(c, rev) for c in commits)
+    )
 
 
 def same_on_remote(at: Path, tag: str, git: Callable[..., str | None]) -> bool:

@@ -104,6 +104,7 @@ os_001() {
   RUN=false start; is "switch off: MEASURE.md as before" 0 "$RC"
   chk "the rule's command says so" contains "$text" 'start --switch --feature-dir'
   repo; printf -- '---\nstatus: "approved"\nuntil: merge\n---\n' >"$R/$F/SPEC.md"; start; is "a quoted value above until" 0 "$RC"
+  repo; printf -- '---\ntags: [ui, api]\nstatus: approved\nuntil: merge\n---\n' >"$R/$F/SPEC.md"; RUN=false start; is "a list on one line above the mark" 0 "$RC"
 }
 
 os_002() {
@@ -142,6 +143,8 @@ os_003() {
   for c in 'git tag v1.2.0 origin/main' "git tag -a v1.2.0 -m 'sos 1.2.0' $h"; do is "passes: $c" 0 "$(guard "$c")"; done
   git -C "$R" tag v1.2.0 feat/demo~0; git -C "$R" commit -q --allow-empty -m "not merged"; git -C "$R" tag -f v1.2.0 >/dev/null
   is "a tag on unmerged work is not pushed" 2 "$(guard 'git push origin v1.2.0')"; is "nor released" 2 "$(guard 'gh release create v1.2.0')"
+  git -C "$R" update-ref refs/remotes/origin/master feat/demo; git -C "$R" remote set-head origin main
+  is "nor pushed when only an old master holds it" 2 "$(guard 'git push origin v1.2.0')"
   git -C "$R" tag -f v1.2.0 origin/main >/dev/null
   for c in 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0'; do is "passes: $c" 0 "$(guard "$c")"; done
   is "no release before the tag is pushed" 2 "$(guard 'gh release create v1.2.0')"
@@ -159,10 +162,13 @@ os_003() {
   stop; chk "the loop asks for the release" contains "$OUT" 'v1.2.0'
   chk "after a fetch" contains "$OUT" 'git fetch origin'
   cli finish; is "no finish with the tag alone" 1 "$RC"
-  hub MERGED v1.2.0; OUT=$(cd "$R" && GH_REPO=a/b PATH="$G:$PATH" python3 "$CLI" finish 2>&1); is "nor on another repository's word" 1 $?
+  hub MERGED v1.2.0; set_state '.tasks[0].commit = "'"$(git -C "$R" rev-parse HEAD)"'"'; cli finish; is "nor on an older release without this work" 1 "$RC"
+  set_state '.tasks[0].commit = "'"$h"'"'
+  OUT=$(cd "$R" && GH_REPO=a/b PATH="$G:$PATH" python3 "$CLI" finish 2>&1); is "nor on another repository's word" 1 $?
   cli finish; is "finish after the release" 0 "$RC"
   repo "$rel"; start --task=T1:one:AC-01 --task=T2:two:AC-02; set_state '.merge_ok = {"7":"x"}'; hub MERGED ''; cli task T1 --status merged --pr 7
   cli task T2 --status merged --pr 7; is "another task's PR: refused" 1 "$RC"
+  cli finish; is "no finish with a task left" 1 "$RC"
   running "$rel"; set_state '.tasks[0].status = "draft" | .current = null'
   is "a task left as a draft: no release" 2 "$(guard 'gh release create v1.2.0')"
   cli finish; is "and it can finish" 0 "$RC"
