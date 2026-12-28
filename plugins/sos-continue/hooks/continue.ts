@@ -20,6 +20,7 @@ export const ACCEPTED =
 export const NOTICE =
   '[sos-continue] /sos-clear 를 쓸 수 있다. 사용자에게 대화 비우기를 부탁할 때 /clear 대신 /sos-clear 를 알려 준다. 앱에서 /clear 는 세션을 꺼서 열린 작업이 저절로 이어지지 않을 수 있다.'
 const TYPED = 'sos-clear'
+const APP_ENTRY = 'claude-desktop'
 const TYPED_LINE = /^\s*\/sos-clear\s*$/
 // The script prints a fresh 16-hex id each run (secrets.token_hex(8)); an id seen before is refused.
 const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9_-]{1,128})$/m
@@ -166,12 +167,23 @@ const replayed = async ($: EngineInterface, id: string): Promise<string | null> 
 
 const refuse = (why: string) => `[sos-continue] mod 거절: ${why}. 사용자에게 ${toType()} 를 부탁한다.`
 
+// Why this is not the desktop app, or null when it is. The app runs the engine as a host does, so a session it
+// started names no surface, at its start or later (measured 2026-12-28); the entry point it sets says so then. A
+// surface that is named wins: a terminal opened inside the app inherits the entry point. A `claude -p` run from the
+// app's own Bash looks the same as the app and is not told apart.
+const notApp = async ($: EngineInterface): Promise<string | null> => {
+  const entry = await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)
+  if (surface === 'desktop' || (surface === null && entry === APP_ENTRY)) return null
+  return `데스크톱 앱이 아니다(화면 ${surface ?? '없음'}, 실행 ${entry ?? '없음'})`
+}
+
 // Why a request heard in a Bash result is not taken, or null to take it.
 const notTaken = async ($: EngineInterface, sid: string, agentId: unknown): Promise<string | null> => {
   if (agentId !== undefined) return '하위 에이전트의 요청이다'
   if (!(await autoOn($))) return 'sos 설정 auto_continue 가 꺼져 있다'
   if (sid !== (await $.session.id())) return '다른 세션의 요청이다'
-  if (surface !== 'desktop') return '데스크톱 앱이 아니다'
+  const outside = await notApp($)
+  if (outside) return outside
   if (lastOrigin === 'bridge') return '원격 접속(Remote Control)으로 받은 글의 턴이다'
   return null
 }

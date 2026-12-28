@@ -9,6 +9,7 @@
 SAVE="$PLUGIN/hooks/resume_save.py"
 WAKE="$PLUGIN/hooks/resume_wake.py"
 FIRST="$PLUGIN/hooks/resume_first.py"
+LATE="$PLUGIN/hooks/resume_late.py"
 RECOVER="$PLUGIN/hooks/resume_recover.py"
 RT="$(mktemp -d "${TMPDIR:-/tmp}/sos-resume.XXXXXX")" || exit 99
 [ -n "$RT" ] && [ -d "$RT" ] || exit 99
@@ -51,6 +52,13 @@ run_wake() {
   jq -nc --arg s "$1" --arg c "$P" --arg i "${2:-eeee5555-ffff}" \
     '{hook_event_name:"SessionStart",source:$s,cwd:$c,session_id:$i}' \
     | hook_env "$WAKE" >"$RT/out" 2>"$RT/err"
+  RC=$?; OUT=$(cat "$RT/out"); ERR=$(cat "$RT/err")
+}
+# run_late <source> [transcript]: the SessionStart startup|resume hook; sets RC, OUT, ERR. It waits at most LATE_WAIT s.
+run_late() {
+  jq -nc --arg s "$1" --arg c "$P" --arg t "${2-$RT/transcript.jsonl}" \
+    '{hook_event_name:"SessionStart",source:$s,cwd:$c,transcript_path:$t,session_id:"eeee5555-ffff"}' \
+    | SOS_RESUME_LATE_WAIT="${LATE_WAIT:-1}" hook_env "$LATE" >"$RT/out" 2>"$RT/err"
   RC=$?; OUT=$(cat "$RT/out"); ERR=$(cat "$RT/err")
 }
 # run_first [transcript] [session id]: the UserPromptSubmit hook; sets RC, OUT, ERR, CTX

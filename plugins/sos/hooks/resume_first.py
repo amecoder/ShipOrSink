@@ -104,11 +104,30 @@ def which(
     return INTRO_UNSEEN, "injected unseen-save", unseen
 
 
+def late_wake_has(transcript: str, sid: str) -> bool:
+    """Whether resume_late already woke this conversation with the list; else the claim is this prompt's, so it
+    will not. Only the desktop app's cleared (or not yet written) conversations are claimed."""
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "claude-desktop":
+        return False
+    if os.path.isfile(transcript) and (
+        not derived_by_clear(transcript) or holds(transcript, '"type":"assistant"')
+    ):
+        return False
+    claimed = lib.claim(sid, "first")
+    return claimed is not None and claimed[0] == "late"
+
+
 def main() -> None:
     data = lib.read_input()
-    if data is None or not lib.enabled() or lib.personal("first"):
+    if data is None or not lib.enabled():
         return
     transcript = str(data.get("transcript_path") or "")
+    # before stepping back: with the personal hook too, a prompt that came first keeps resume_late quiet
+    if transcript and late_wake_has(transcript, str(data.get("session_id") or "")):
+        lib.log("first-prompt", str(data.get("session_id") or ""), "skip late-wake")
+        return
+    if lib.personal("first"):
+        return
     project = lib.project_of(data)
     if not transcript or project is None:
         return

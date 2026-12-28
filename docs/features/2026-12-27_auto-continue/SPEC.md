@@ -17,6 +17,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 - **기기**: 환경 변수 `SOS_DEVICE`(영문·숫자·`_`·`-` 1~32자)가 있으면 그 값, 없으면 `mac`·`linux`·`windows`(파이썬 `sys.platform` 에서)
 - **보여 준 기록**: 훅이 새 대화에 붙인 세션 절의 `(HANDOFF 경로, 절 id, saved 값, 기기 표식)` 을 받은 세션 id 와 함께 적은 줄들. 자리는 `${CLAUDE_PLUGIN_DATA}/resume/shown.tsv`
 - **깨우기 훅**: `/clear` 직후(SessionStart `clear`, `asyncRewake`) 저장된 목록을 표준 오류로 내고 exit 2 로 새 턴을 시작하는 훅(`resume_wake.py`)
+- **늦은 깨우기 훅**: 앱이 비운 세션의 첫 입력이 명령일 때 저장된 목록으로 새 턴을 시작하는 훅(SessionStart `startup|resume`, `asyncRewake`, `resume_late.py` · D40)
 - **첫 글 훅**: 앱이 `/clear` 없이 비운 세션의 첫 글에 저장된 목록을 붙이는 훅(UserPromptSubmit, `resume_first.py`)
 - **복구 훅**: compact·clear 직후 `HANDOFF.md` 발췌와 git 상태를 넣는 훅(SessionStart `compact|clear`, `resume_recover.py`)
 - **비우기 요청**: Claude 가 Bash 로 `python3 '<sos>/scripts/sos_continue.py' request` 를 돌려 받는 요청 줄 `[sos-continue] request id=<16진수> session=<세션 id>`
