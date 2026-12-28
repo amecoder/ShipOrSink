@@ -8,6 +8,7 @@ sos_continue.py asks before it lets run_to_done clear a conversation. refusal() 
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -15,6 +16,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DOCS = ("SPEC.md", "MEASURE.md")
+# a line of the frontmatter that starts at the margin: a plain key, a list item or a comment. Anything else (a flow
+# mapping's brace, a quoted key, `status :`) could say another status than a line reader sees, so it approves nothing.
+PLAIN = re.compile(r"[A-Za-z_][\w-]*:(\s|$)|- |#")
 STATUS = re.compile(r"^status:\s*(.*?)\s*$")
 APPROVED = frozenset({"approved", '"approved"', "'approved'"})
 SECONDS = 20
@@ -39,13 +43,13 @@ def git(folder: Path, what: str) -> Path | None:
 
 
 def in_place(folder: Path) -> bool:
-    """True for docs/features/<name> of the repository this process runs in, whichever worktree holds it."""
-    if not folder.is_dir():
-        return False
+    """True for docs/features/<name> of the session's repository, whichever worktree holds it."""
     top = git(folder, "--show-toplevel")
     if top is None or folder.parent != top / "docs" / "features":
         return False
-    return git(folder, "--git-common-dir") == git(Path.cwd(), "--git-common-dir")
+    # the session's project, not where its shell has moved to
+    project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
+    return git(folder, "--git-common-dir") == git(project, "--git-common-dir")
 
 
 def approved(doc: Path) -> bool:
@@ -54,7 +58,10 @@ def approved(doc: Path) -> bool:
     if not lines or lines[0].strip() != "---":
         return False
     end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
-    said = [m.group(1) for m in map(STATUS.match, lines[1:end]) if m]
+    head = [x for x in lines[1:end] if x.strip() and not x[0].isspace()]
+    if not all(PLAIN.match(x) for x in head):
+        return False
+    said = [m.group(1) for m in map(STATUS.match, head) if m]
     return bool(said) and all(value in APPROVED for value in said)
 
 
@@ -71,7 +78,8 @@ def check(command: str, doc: Path) -> bool:
 def refusal(given: str) -> str | None:
     """Why the folder is not approved work (a key of REASONS), or None when it is."""
     folder = Path(given).resolve()
-    if not in_place(folder):
+    # as given too: resolving takes `missing/..` away
+    if not Path(given).is_dir() or not in_place(folder):
         return "feature-path"
     docs = [folder / name for name in DOCS]
     # a linked document could be another feature's approval

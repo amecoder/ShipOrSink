@@ -37,7 +37,7 @@ transcript() {  # transcript <tokens>
     >"$CONF/projects/-x/$SID.jsonl"
 }
 req() {  # req [args...]: run the request script in the project; sets RC and OUT (both streams)
-  OUT=$(cd "${AT:-$P}" && env -u ANTHROPIC_MODEL -u CLAUDE_PROJECT_DIR HOME="$H" CLAUDE_CONFIG_DIR="$CONF" CLAUDE_PLUGIN_DATA="$DATA" \
+  OUT=$(cd "${AT:-$P}" && env -u ANTHROPIC_MODEL -u CLAUDE_PROJECT_DIR ${PROJ:+CLAUDE_PROJECT_DIR="$PROJ"} HOME="$H" CLAUDE_CONFIG_DIR="$CONF" CLAUDE_PLUGIN_DATA="$DATA" \
     CLAUDE_CODE_ENTRYPOINT=claude-desktop CLAUDE_CODE_SESSION_ID="$SID" CLAUDE_PLUGIN_OPTION_RUN_TO_DONE="${RUN-true}" \
     CLAUDE_PLUGIN_OPTION_AUTO_CONTINUE="${AUTO-false}" CLAUDE_PLUGIN_OPTION_CONTEXT_GUARD_PCT=40 \
     CLAUDE_PLUGIN_OPTION_CONTEXT_WINDOW=200k CLAUDE_PLUGIN_OPTION_RESUME_HOOKS=true "$PY" "$SCRIPT" "$@" 2>&1); RC=$?
@@ -54,7 +54,7 @@ refused() {  # refused <reason> <label>: the last run gave that reason and no re
 }
 
 gate() {
-  OUT=$(env CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_OPTION_RESTATE_GATE=true CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= \
+  OUT=$(env CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_OPTION_RESTATE_GATE=true CLAUDE_PLUGIN_OPTION_APPROVAL_WORDS= CLAUDE_PLUGIN_OPTION_RUN_TO_DONE="${RUN-true}" \
     CLAUDE_CONFIG_DIR=/nonexistent/sos-test-config CLAUDE_PLUGIN_DATA="$DATA" CLAUDE_PLUGIN_ROOT="$PLUGIN" \
     bash "$GATE" "$1" <<<"$2" 2>/dev/null); RC=$?
 }
@@ -111,6 +111,7 @@ rd_002() {
     "python3 $RT/sos_continue.py request --feature $a"; do
     gbash "$c"; chk "stays denied: ${c#*sos_continue.py}" denied
   done
+  RUN=false gbash "python3 $SCRIPT request --feature $a"; chk "run_to_done off: stays denied as before" denied
   local m; m=$(guard true false)
   chk "guard names the command" contains "$m" "python3 $SCRIPT request --feature "
   chk "guard: no approved document, ask" contains "$m" '승인된 문서가 없는 일이면'
@@ -129,13 +130,19 @@ rd_003() {
   mkdir -p "$F/sub"; cp "$F"/*.md "$F/sub/"; req request --feature "$F/sub"; refused feature-path "a folder below a feature"
   ln -s "$P/docs/other/good" "$P/docs/features/link"; req request --feature "$P/docs/features/link"; refused feature-path "a link leading outside"
   local o; o=$(mk_repo); mkdir -p "$o/docs/features"; cp -r "$F" "$o/docs/features/"
-  req request --feature "$o/docs/features/good"; refused feature-path "another repository"; rm -rf "$o"
+  req request --feature "$o/docs/features/good"; refused feature-path "another repository"
+  AT="$o" PROJ="$P" req request --feature "$o/docs/features/good"; refused feature-path "another repository the shell moved to"; rm -rf "$o"
+  req request --feature "$P/docs/features/none/../good"; refused feature-path "a way through a folder that is not there"
   feature nospec; rm "$F/SPEC.md"; req request --feature "$F"; refused feature-docs "no SPEC.md"
   feature nomeasure; rm "$F/MEASURE.md"; req request --feature "$F"; refused feature-docs "no MEASURE.md"
   feature draft draft; req request --feature "$F"; refused feature-approval "SPEC.md is a draft"
   feature draft2 approved draft; req request --feature "$F"; refused feature-approval "MEASURE.md is a draft"
   feature body; printf '# 스펙\n\nstatus: approved\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "the mark outside the head"
   feature twice; printf -- '---\nstatus: draft\nstatus: approved\n---\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "two marks that disagree"
+  local head n=0
+  for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'status: approved\n"status": draft'; do
+    n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "head ${head@Q}"
+  done
   feature nodesign; { approved; printf '## 가설\n\n없다\n'; } >"$F/MEASURE.md"; req request --feature "$F"; refused feature-design "the design is not filled"
   feature nocrit approved approved none; req request --feature "$F"; refused feature-criteria "no criteria table"
   feature good; transcript 1000; req request --feature "$F"; refused below "below the threshold"

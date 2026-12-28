@@ -153,11 +153,9 @@ export const isRequest = (command: unknown): boolean => {
   return path.endsWith(SCRIPT_END) && !path.split('/').includes('..')
 }
 
-// Either option takes a request: which one its form needs, the script has judged.
-const clearsOn = async ($: EngineInterface): Promise<boolean> => {
-  const options = await sosOptions($)
-  return isOn(options.auto_continue) || isOn(options.run_to_done)
-}
+// The option a request needs: run_to_done where it names a folder, auto_continue where it does not.
+const optionFor = (command: string): 'run_to_done' | 'auto_continue' =>
+  / request +--feature /.test(command) ? 'run_to_done' : 'auto_continue'
 
 // Why an id is refused: it was taken before. Otherwise it is remembered (the last SEEN_MAX ids) and null comes back.
 const replayed = async ($: EngineInterface, id: string): Promise<string | null> => {
@@ -180,9 +178,10 @@ const notApp = async ($: EngineInterface): Promise<string | null> => {
 }
 
 // Why a request heard in a Bash result is not taken, or null to take it.
-const notTaken = async ($: EngineInterface, sid: string, agentId: unknown): Promise<string | null> => {
+const notTaken = async ($: EngineInterface, sid: string, agentId: unknown, command: string): Promise<string | null> => {
   if (agentId !== undefined) return '하위 에이전트의 요청이다'
-  if (!(await clearsOn($))) return 'sos 설정 auto_continue 와 run_to_done 이 모두 꺼져 있다'
+  const needs = optionFor(command)
+  if (!isOn((await sosOptions($))[needs])) return `sos 설정 ${needs} 이(가) 꺼져 있다`
   if (sid !== (await $.session.id())) return '다른 세션의 요청이다'
   const outside = await notApp($)
   if (outside) return outside
@@ -334,7 +333,7 @@ export const register: Register = on => {
     if (ran.deny !== undefined || ran.isError === true || !isRequest(e.command)) return ran
     const m = (ran.text ?? '').match(REQUEST)
     if (!m) return ran
-    const why = (await notTaken($, m[2] ?? '', e.agentId)) ?? (await replayed($, m[1] ?? ''))
+    const why = (await notTaken($, m[2] ?? '', e.agentId, String(e.command))) ?? (await replayed($, m[1] ?? ''))
     if (why) {
       await note($, 'refuse', { id: m[1], why })
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }
