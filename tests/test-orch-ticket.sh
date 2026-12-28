@@ -37,12 +37,13 @@ PY
 after() { printf '<%s>done</%s>\n%s' "$1" "$1" "$2"; } # after <app tag> <prompt>: the prompt behind an app's own block
 wrap() { printf '<cross-session-message from="uds:x" from-name="o">\n%s\n</cross-session-message>' "$1"; }
 PUB="$(cat "$R/key.pub")"
+SESSION=s1  # set here: the caller may have a SESSION of its own
 run() { # run <prompt> <command...>
-  local in; in=$(jq -nc --arg p "$1" --arg c "$R/repo" --arg t "${TRANSCRIPT:-}" --arg i "${ID:-$RANDOM$RANDOM$RANDOM}" --arg s "${SESSION:-s1}" '{prompt_id: $i, session_id: $s, prompt: $p, cwd: $c, transcript_path: $t}'); shift
+  local in; in=$(jq -nc --arg p "$1" --arg c "$R/repo" --arg t "${TRANSCRIPT:-}" --arg i "${ID:-$RANDOM$RANDOM$RANDOM}" --arg s "$SESSION" '{prompt_id: $i, session_id: $s, prompt: $p, cwd: $c, transcript_path: $t}'); shift
   env CLAUDE_CONFIG_DIR="$R/claude" CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_PLUGIN_DATA="$R/data" \
     CLAUDE_PLUGIN_OPTION_ORCH_PUBLIC_KEY="$PUB" "$@" <<<"$in"
 }
-gate() { run "$1" bash "$PLUGIN/hooks/restate-gate.sh" prompt >/dev/null; jq -r .state "$R/data/restate-gate/${SESSION:-s1}.json"; }
+gate() { run "$1" bash "$PLUGIN/hooks/restate-gate.sh" prompt >/dev/null; jq -r .state "$R/data/restate-gate/$SESSION.json"; }
 stealth() { # stealth <paused true|false> <prompt>
   jq -n --argjson p "$1" '{status: "running", paused: $p, pause_reason: (if $p then "stalled" else "" end), branch: "feat/x",
     session_id: "s1", feature_dir: "d", tasks: [{id: "T1", title: "t", status: "active"}], current: "T1"}' >"$STATE"
