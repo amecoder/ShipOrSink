@@ -23,7 +23,7 @@
     {
       "name": "sos-continue",
       "source": "./plugins/sos-continue",
-      "description": "대화를 비우고 이어 가는 mod. 사람은 /sos-clear 로 비우고, sos 설정 auto_continue 를 켜면 가드 뒤에 스스로 비운다. /sos:mods install continue 로 설치한다"
+      "description": "대화를 비우고 이어 가는 mod. 사람은 /sos-clear 로 비우고, sos 설정 auto_continue 나 run_to_done 을 켜면 가드 뒤에 스스로 비운다. /sos:mods install continue 로 설치한다"
     }
   ]
 }

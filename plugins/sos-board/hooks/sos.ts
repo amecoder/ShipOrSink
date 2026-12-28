@@ -7,7 +7,7 @@ import { limitFrom, optionsFrom } from './options'
 
 // The same values view.tsx reads (see the note in panel.tsx).
 const gaugeAtom = atom({ plugin: 'sos-board', key: 'gauge' } as const, null as Gauge | null, { shape: 'gauge-3' })
-const optionsAtom = atom({ plugin: 'sos-board', key: 'options' } as const, null as Options | null, { shape: 'options-1' })
+const optionsAtom = atom({ plugin: 'sos-board', key: 'options' } as const, null as Options | null, { shape: 'options-2' })
 
 async function settings($: EngineInterface): Promise<string> {
   try {
