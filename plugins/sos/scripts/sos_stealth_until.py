@@ -89,6 +89,30 @@ def tagged(args: list[str], tag: str) -> str | None:
     return pos[1] if len(pos) == 2 else "HEAD"
 
 
+def default_ref(at: Path, git: Callable[..., str | None]) -> str | None:
+    """The remote's default branch as recorded here. Never guessed from its name, and the remote is not asked:
+    the guard has 10 seconds in all, and a hook that runs out of time blocks nothing."""
+    return git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or None
+
+
+def ships(
+    at: Path, state: dict[str, Any], rev: str, git: Callable[..., str | None]
+) -> bool:
+    """The commit is on the remote's default branch as last fetched, and every merged task is in it."""
+
+    def holds(old: str, new: str) -> bool:
+        return git(at, "merge-base", "--is-ancestor", old, new) is not None
+
+    base = default_ref(at, git)
+    commits = [str(t.get("commit") or "") for t in state.get("tasks", [])]
+    return (
+        base is not None
+        and holds(rev, base)
+        and all(commits)
+        and all(holds(c, rev) for c in commits)
+    )
+
+
 def same_on_remote(at: Path, tag: str, git: Callable[..., str | None]) -> bool:
     """The remote's tag is the very tag that stands here (a push that was refused leaves another one there)."""
     there = git(at, "ls-remote", "--tags", "origin", f"refs/tags/{tag}") or ""

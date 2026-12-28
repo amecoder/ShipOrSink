@@ -26,6 +26,8 @@ export const NOTICE =
   '[sos-continue] /sos-clear 를 쓸 수 있다. 사용자에게 대화 비우기를 부탁할 때 /clear 대신 /sos-clear 를 알려 준다. 앱에서 /clear 는 세션을 꺼서 열린 작업이 저절로 이어지지 않을 수 있다.'
 const TYPED = 'sos-clear'
 const APP_ENTRY = 'claude-desktop'
+// the whole text is such reports, as in the sos plugin's stealth_loop.py (HANDBACK): words beside one are a person's
+const OWN_NEWS = /^\s*(?:<(agent-message|task-notification)(?:\s[^>]*)?>(?:(?!<\/\1>)[\s\S])*<\/\1>\s*)+$/
 const TYPED_LINE = /^\s*\/sos-clear\s*$/
 // The script prints a fresh 16-hex id each run (secrets.token_hex(8)); an id seen before is refused.
 const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9_-]{1,128})$/m
@@ -321,6 +323,7 @@ const afterTurn = async (
     return null
   }
   await note($, 'skip', { id: p.id, why })
+  if (p.feature !== undefined && e.isAborted) return `자동으로 비우지 않았다: ${why}. 스텔스를 이으려면 「이어서 진행」이라고 써 줘.`
   if (p.feature !== undefined && prompts === seen) {
     goOn($, why, seen)
     return `자동으로 비우지 않았다: ${why}. 스텔스는 이어 간다.`
@@ -377,7 +380,8 @@ export const register: Register = on => {
     lastOrigin = kind
     prompts += 1
     const p = (await $.store.get(PENDING)) as Pending | undefined
-    if (p) {
+    // a subagent's report or a finished task coming into a run's last turn is nobody's word: the run still clears
+    if (p && !(p.feature !== undefined && OWN_NEWS.test(String(e.text ?? '')))) {
       await $.store.delete(PENDING)
       cancelled = true
       await note($, 'cancel', { id: p.id, why: 'prompt', origin: lastOrigin })
