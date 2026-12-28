@@ -362,7 +362,7 @@ def finish_problem(cwd: Path, state: dict[str, Any]) -> str:
     ):
         if not tag or ends.same_on_remote(cwd, tag, git):
             return ""
-        return f"원격의 태그 {tag} 가 여기의 태그와 다른 커밋이야. 사람이 봐야 하니 `pause --reason <이유>` 로 멈춰."
+        return f"원격의 태그 {tag} 를 읽지 못했거나 여기의 태그와 다른 커밋이야. 한 번 더 해 보고, 같으면 `pause --reason <이유>` 로 멈춰."
     return f"GitHub 릴리스 {tag} 가 없어. 릴리스를 낸 뒤 끝내. 낼 수 없으면 `pause --reason <이유>` 로 멈춰."
 
 
