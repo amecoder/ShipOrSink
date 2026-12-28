@@ -9,10 +9,12 @@ wake hook (resume_wake) never runs, and UserPromptSubmit does not fire for a loc
 This hook runs beside that start and watches the transcript for a short while. It wakes the model (exit 2, the
 list on stderr) only when the conversation derives from a clear and a local command ran in it since this start,
 with no text prompt, no reply and no SessionStart:clear. A command that is itself a prompt (a skill) starts its own
-turn and leaves no local_command record. /clear and /sos-clear bring their own new conversation.
+turn and leaves no local_command record. /clear and /sos-clear bring their own new conversation. One conversation
+is handed the list once: this hook and resume_first claim it (resume_lib.claim), and the first to do so wins.
 
-No personal hook does this job, so it does not step back for them. Off with the option resume_hooks. Quiet
-(exit 0, no output) in every other case and on any error.
+No personal hook does this job, so it does not step back for them. A personal first-prompt hook knows no claim: a
+prompt typed in the seconds between this wake and the first reply gets the list from it once more. Off with the
+option resume_hooks. Quiet (exit 0, no output) in every other case and on any error.
 """
 
 from __future__ import annotations
@@ -42,14 +44,17 @@ INTRO = (
 )
 
 
-def rows_of(transcript: str) -> list[dict[str, Any]]:
+def rows_of(transcript: str) -> list[dict[str, Any]] | None:
+    """The transcript's records, or None while its last line is still being written."""
     out = []
     with open(transcript, encoding="utf-8", errors="replace") as fh:
         for raw in fh:
+            if not raw.endswith("\n"):
+                return None
             try:
                 row = json.loads(raw)
             except ValueError:
-                continue  # half written: read again on the next step
+                continue
             if isinstance(row, dict):
                 out.append(row)
     return out
@@ -65,26 +70,30 @@ def text_of(row: dict[str, Any]) -> str:
 
 
 def verdict(transcript: str, started: float) -> bool | None:
-    """True: a local command came first. False: leave this conversation alone. None: nothing typed yet."""
-    if not os.path.isfile(transcript):
+    """True: only local commands ran. False: leave this conversation alone. None: nothing typed yet, or a command
+    with no result yet (still running, or a prompt command whose turn has not answered)."""
+    rows = rows_of(transcript) if os.path.isfile(transcript) else None
+    if rows is None:
         return None
     if not derived_by_clear(transcript):
-        return False if len(rows_of(transcript)) >= HEAD_ROWS else None
+        return False if len(rows) >= HEAD_ROWS else None
     if holds(transcript, '"type":"assistant"') or holds(
         transcript, '"hookName":"SessionStart:clear"'
     ):
         return False
-    ran = False
-    for row in rows_of(transcript):
+    ran, waiting = False, False
+    for row in rows:
         if row.get("type") == "system" and row.get("subtype") == "local_command":
             at = lib.parse_time(row.get("timestamp"))
             ran = ran or (at is not None and at.timestamp() >= started - SLACK)
+            waiting = False
         if row.get("type") != "user" or row.get("isMeta"):
             continue
         command = COMMAND.match(text_of(row))
         if command is None or command.group(1) in OWN_CLEAR:
             return False
-    return True if ran else None
+        waiting = True
+    return True if ran and not waiting else None
 
 
 def command_first(transcript: str, wait: float) -> bool:
@@ -94,7 +103,9 @@ def command_first(transcript: str, wait: float) -> bool:
         said = verdict(transcript, started)
         if said:
             time.sleep(min(GRACE, wait / 4))
-            return verdict(transcript, started) is True
+            said = verdict(transcript, started)
+            if said:
+                return True
         if said is False or time.monotonic() >= end:
             return False
         time.sleep(STEP)
@@ -122,7 +133,9 @@ def main() -> int:
     ):
         return 0
     text, whole = framed
-    sid = str(data.get("session_id") or "unknown")
+    sid = str(data.get("session_id") or "")
+    if lib.claim(sid, "late") != ("late", True):
+        return 0
     lib.record_shown(sid, handoff, whole)
     lib.log("late", sid, "woke command-first")
     sys.stderr.write("\n".join((INTRO, lib.RULES, text)) + "\n")

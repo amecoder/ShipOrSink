@@ -165,7 +165,8 @@ command_rows() {
   jq -nc --arg ts "$ts" --arg c "$1" '{type:"user",timestamp:$ts,message:{role:"user",content:("<command-name>"+$c+"</command-name>\n<command-args></command-args>")}}'
   jq -nc --arg ts "$ts" '{type:"system",subtype:"local_command",timestamp:$ts,content:"<local-command-stdout>ok</local-command-stdout>"}'
 }
-late() { closed_list "$FLIST"; rm -f "$SHOWN" "$LOG"; run_late "${1:-startup}"; }
+unclaimed() { rm -rf "$DATA/resume/claims"; }  # the next run is another conversation
+late() { closed_list "$FLIST"; rm -f "$SHOWN" "$LOG"; unclaimed; run_late "${1:-startup}"; }
 tc_006_7() {  # the app cleared, then a command came first (2026-12-28: /clear, /reload-plugins, and no list)
   local s
   for s in startup resume; do
@@ -176,7 +177,7 @@ tc_006_7() {  # the app cleared, then a command came first (2026-12-28: /clear, 
   done
   chk "shown recorded" grep -q 'aaaa1111-2222' "$SHOWN"
   chk "decision logged" grep -q 'late.*woke' "$LOG"
-  rm -f "$T"; closed_list "$FLIST"
+  rm -f "$T"; closed_list "$FLIST"; unclaimed
   { sleep 0.5; transcript "$DERIVED" "$ROUTE" "$(command_rows /reload-plugins)"; } & LATE_WAIT=5 run_late startup; wait
   is "the transcript appears later: exit 2" 2 "$RC"
 }
@@ -195,10 +196,35 @@ tc_006_8() {  # quiet whenever another hook or the person has it, or this is no 
   late clear; chk "source clear: quiet" quiet
   ENTRY=cli late; chk "terminal: quiet" quiet
   RESUME_OPT=false late; chk "option off: quiet" quiet
-  rm -f "$P/HANDOFF.md"; run_late startup; chk "no HANDOFF: quiet" quiet
+  unclaimed; rm -f "$P/HANDOFF.md"; run_late startup; chk "no HANDOFF: quiet" quiet
   closed_list '열린 작업: 없음'; run_late startup; chk "none: quiet" quiet
   RC=0; printf 'not json' | hook_env "$LATE" >"$RT/out" 2>"$RT/err" || RC=$?; OUT=$(cat "$RT/out"); ERR=$(cat "$RT/err")
   chk "broken input: quiet" quiet
+}
+tc_006_9() {  # one hand-over per conversation, whichever hook comes first (review 2026-12-28)
+  local cmd; cmd=$(command_rows /reload-plugins)
+  transcript "$DERIVED" "$ROUTE" "$cmd"; late
+  is "the first start wakes" 2 "$RC"
+  run_late resume; chk "opened again before the reply: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$cmd" "$HUMAN"; run_first; chk "a prompt right after the wake gets no second list" quiet
+  chk "and that is logged" grep -q 'skip late-wake' "$LOG"
+  transcript "$DERIVED" "$ROUTE" "$cmd"; closed_list "$FLIST"; unclaimed; run_first
+  chk "a prompt first: it gets the list" test -n "$CTX"
+  run_late startup; chk "then no wake, its row not yet written" quiet
+  unclaimed; personal_settings clear-resume-first-prompt.sh; run_first; chk "the personal first-prompt hook has it" quiet
+  run_late startup; chk "then no wake either" quiet
+  rm -f "$CONF/settings.json"
+  transcript "$DERIVED" "$ROUTE" "$cmd" "$(command_rows /sos:cycle | head -2)"; late
+  chk "a prompt command after a local one: quiet" quiet
+  transcript "$DERIVED" "$ROUTE" "$cmd" "$(command_rows /reload-plugins)"; late; is "two local commands: exit 2" 2 "$RC"
+  transcript "$DERIVED" "$ROUTE" "$cmd"; printf '{"type":"user","message":{"role":"us' >>"$T"; late
+  chk "a row still being written: quiet" quiet
+}
+# personal_settings [names...]: the user's settings.json registering those personal hook files
+personal_settings() {
+  local n hooks="[]"
+  for n in "$@"; do hooks=$(jq -c --arg c "bash ~/.claude/hooks/$n" '. + [{matcher:"",hooks:[{type:"command",command:$c}]}]' <<<"$hooks"); done
+  jq -n --argjson h "$hooks" '{hooks:{SessionStart:$h}}' >"$CONF/settings.json"
 }
 tc_007_1() {  # R1, R2, R3
   mkdir -p "$H/.claude/compact-backups"; echo '{}' >"$H/.claude/compact-backups/20261124-000000-other.jsonl"
@@ -222,12 +248,6 @@ tc_007_2() {
   chk "other device left out" lacks "$OUT" '저-기기 일'
   chk "no personal rule sentence" lacks "$OUT" '한글 응답'
   chk "no personal word" lacks "$OUT" '자기야'
-}
-# personal_settings [names...]: the user's settings.json registering those personal hook files
-personal_settings() {
-  local n hooks="[]"
-  for n in "$@"; do hooks=$(jq -c --arg c "bash ~/.claude/hooks/$n" '. + [{matcher:"",hooks:[{type:"command",command:$c}]}]' <<<"$hooks"); done
-  jq -n --argjson h "$hooks" '{hooks:{SessionStart:$h}}' >"$CONF/settings.json"
 }
 tc_008_1() {
   personal_settings handoff-open-tasks.sh clear-resume-wake.sh clear-resume-first-prompt.sh session-compact-recover.sh

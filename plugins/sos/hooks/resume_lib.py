@@ -11,6 +11,7 @@ Every function fails safe: a read error gives "nothing" (no list, no record) and
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -39,6 +40,7 @@ DEVICE_OK = re.compile(r"[A-Za-z0-9_-]{1,32}")
 PLATFORMS = (("darwin", "mac"), ("win", "windows"), ("cygwin", "windows"))
 CAP = 6000
 SHOWN_KEEP = 1000
+CLAIM_DAYS = 7
 OFF = frozenset({"false", "0", "no", "off"})
 # The personal hooks this plugin's hooks stand in for, by the job they share.
 PERSONAL = {
@@ -331,6 +333,33 @@ def record_shown(sid: str, handoff: Path, sections: tuple[Section, ...]) -> None
             tmp = path.with_suffix(f".{os.getpid()}.tmp")
             tmp.write_text("\n".join(new) + "\n", encoding="utf-8")
             os.replace(tmp, path)
+
+
+def claim(sid: str, who: str) -> tuple[str, bool] | None:
+    """(who hands the saved list to this conversation, whether this call settled it): the first to ask has it. One
+    file per session, made atomically, so of two hooks running side by side one wins. None when it cannot be told."""
+    folder = data_dir()
+    if folder is None or not sid:
+        return None
+    path = folder / "claims" / hashlib.sha256(sid.encode("utf-8")).hexdigest()
+    new = False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileExistsError):
+            tmp = path.with_name(f"{path.name}.{os.getpid()}")
+            tmp.write_text(who, encoding="utf-8")
+            try:
+                os.link(tmp, path)  # fails when it is there: never seen half written
+                new = True
+            finally:
+                tmp.unlink()
+            for old in path.parent.iterdir():
+                with contextlib.suppress(OSError):
+                    if time.time() - old.stat().st_mtime > CLAIM_DAYS * 86400:
+                        old.unlink()
+        return path.read_text(encoding="utf-8"), new
+    except (OSError, ValueError):
+        return None
 
 
 def log(hook: str, sid: str, decision: str) -> None:
