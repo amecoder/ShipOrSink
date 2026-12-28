@@ -17,9 +17,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DOCS = ("SPEC.md", "MEASURE.md")
 # Read by position, not as YAML. A line at the margin sits inside another value only when a quote or a bracket opened
-# above it, so the mark counts when no line above it starts a value with one (or with a YAML anchor, tag or alias).
+# above it, so the mark counts when no word above it starts with one (or with a YAML anchor, tag or alias).
 KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
-OPENS = re.compile(r"\s*(- +)*([^\W\d][\w-]*:\s+)?[\"'{\[&!*?]")
+OPENS = re.compile(r"(^|\s)[\"'{\[&!*?]")
 MARK = re.compile(r"status:\s+(approved|\"approved\"|'approved')\s*")
 STATUS = re.compile(r"[\"']?status[\"']?\s*:")
 SECONDS = 20
@@ -64,7 +64,7 @@ def approved(doc: Path) -> bool:
     if at is None or not MARK.fullmatch(head[at]):
         return False
     above = head[:at]
-    if any(OPENS.match(x) for x in above):
+    if any(OPENS.search(x) for x in above):
         return False
     if not all(KEY.match(x) for x in above if not x[0].isspace()):
         return False
