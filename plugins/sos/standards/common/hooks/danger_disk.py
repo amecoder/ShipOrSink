@@ -20,9 +20,9 @@ from __future__ import annotations
 import posixpath
 import re
 
-DISK_RE = re.compile(r"^/dev/(nvme|sd|hd|vd|xvd|mmcblk|r?disk|md|dm-|mapper/)")
+DISK_RE = re.compile(r"^/dev/(nvme|sd|hd|vd|xvd|nbd|mmcblk|r?disk|md|dm-|mapper/)")
 # short flags are read up to the first one that takes a value: `-c1:ZFS` holds no -Z
-WIPEFS_ERASE_RE = re.compile(r"^-[fnpqiJ]*[ao]")
+WIPEFS_ERASE_RE = re.compile(r"^-[bfnpqiJ]*[ao]")
 SGDISK_ZAP_RE = re.compile(r"^-[ogpvezGLVOFDEfP]*Z")
 
 WHY_DISK = (

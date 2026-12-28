@@ -412,8 +412,17 @@ def _unwrap(toks: list[str]) -> list[str]:
         if opt == "--":
             rest = rest[1:]
             break
-        rest = rest[2:] if opt in OPT_WRAPPERS[head] else rest[1:]
+        rest = rest[2:] if _takes_next(opt, OPT_WRAPPERS[head]) else rest[1:]
     return rest[1:] if head == "timeout" else rest
+
+
+def _takes_next(opt: str, arg_opts: frozenset[str]) -> bool:
+    """Whether the option's value is the next word: -u, --user, or a cluster ending in one (-nu root).
+    In -uroot the rest of the word is the value."""
+    if opt in arg_opts or opt.startswith("--"):
+        return opt in arg_opts
+    first = next((k for k, ch in enumerate(opt[1:], 1) if "-" + ch in arg_opts), 0)
+    return first == len(opt) - 1 and first > 0
 
 
 def lift(text: str) -> tuple[str, list[tuple[str, str]]]:
