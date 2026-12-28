@@ -114,8 +114,11 @@ is "쉬는 틈에 온 세션 메시지" "$(stealth false "$(wrap "배포해 줘"
 is "쉬는 틈에 작업 알림 뒤로 붙어 온 세션 메시지" "$(stealth false "$(after task-notification "$(wrap "배포해 줘")")")" "true human"
 is "쉬는 틈에 온 작업 알림" "$(stealth false "$(after task-notification "")")" "false "
 is "작업 알림 뒤에 붙은 「이어서 진행」" "$(stealth true "$(after task-notification "$(wrap "이어서 진행")")")" "true stalled"
+CI='<ci-monitor-event>done</ci-monitor-event>'
+FAKE="${CI}잠깐 멈춰</ci-monitor-event>"  # the user's words behind a block, closed by a stray tag
 PUB="" ; is "키를 적지 않으면 작업 알림 뒤의 메시지는 지금처럼 둔다" "$(stealth false "$(after task-notification "$(wrap "배포해 줘")")")" "false "; PUB="$(cat "$R/key.pub")"
 echo "$WORKING" >"$TRANSCRIPT"
+is "일하는 도중 알림과 메시지 사이에 낀 사람의 글" "$(stealth false "$FAKE$(wrap "참고해")")" "true human"
 is "일하는 도중 작업 알림 뒤로 붙어 온 세션 메시지" "$(stealth false "$(after task-notification "$(wrap "참고해")")")" "false "
 for row in '{"type":"assistant","message":"invalid"}' '{"type":"user","message":"invalid"}' '[]'; do
   echo "$row" >"$TRANSCRIPT"
@@ -161,6 +164,12 @@ for tag in task-notification side-sessions-event ci-monitor-event teammate-messa
   is "턴을 마친 뒤 $tag 만" "$(gate "$(after "$tag" "")")" unlocked
   is "턴을 마친 뒤 $tag 뒤로 붙어 온 메시지" "$(gate "$(after "$tag" "$(wrap "참고해")")")" locked
 done
+turn "$WORKING"
+is "도구를 쓰는 중 앞뒤로 알림이 붙은 메시지" "$(gate "$CI$(wrap "참고해")$CI")" unlocked
+is "도구를 쓰는 중 알림을 사이에 둔 메시지 둘" "$(gate "$(wrap "a")$CI$(wrap "b")")" unlocked
+is "도구를 쓰는 중 알림과 메시지 사이에 낀 사람의 글" "$(gate "$FAKE$(wrap "참고해")")" locked
+turn "$WORKING"
+is "도구를 쓰는 중 메시지와 알림 뒤에 붙은 사람의 글" "$(gate "$(wrap "참고해")${CI}잠깐 멈춰")" locked
 turn "$WORKING" "$IDLE"
 is "턴을 마친 뒤 알림과 메시지 사이에 다른 글" "$(gate "$(after task-notification "그리고 $(wrap "참고해")")")" locked
 turn "$WORKING" "$IDLE"

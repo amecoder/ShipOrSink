@@ -26,9 +26,14 @@ _TAGS = "|".join(APP_TAGS)
 _BLOCK = rf"<({_TAGS})(?:\s[^>]*)?>(?:(?!<(?:{_TAGS})[\s>]).)*</\1>"
 APP_EVENT = re.compile(rf"\s*(?:{_BLOCK}\s*)+", re.S)
 PEER_TAG = "<cross-session-message"
-# one block of the app's own, not another session's message. A notification may quote any tag; one whose closing
-# tag is missing runs to the end of the prompt.
-_EVENT = re.compile(rf"\s*(?:{NOTIFICATION}.*?(?:</task-notification>|\Z)|(?!{PEER_TAG}){_BLOCK})\s*", re.S)
+# One block of the app's own, not another session's message, up to its first closing tag: what the user wrote
+# after that must stay. A notification may quote any tag; one whose closing tag is missing runs to the end.
+# One that quotes a whole notification ends too early, and the turn is locked: the safe side.
+_EVENT = re.compile(
+    rf"\s*(?:{NOTIFICATION}.*?(?:</task-notification>|\Z)"
+    rf"|(?!{PEER_TAG})<({_TAGS})(?:\s[^>]*)?>(?:(?!</?(?:{_TAGS})[\s>]).)*</\1>)\s*",
+    re.S,
+)
 
 
 def from_app(prompt: str) -> bool:
@@ -36,9 +41,8 @@ def from_app(prompt: str) -> bool:
     return prompt.lstrip().startswith(NOTIFICATION) or bool(APP_EVENT.fullmatch(prompt))
 
 
-def after_events(prompt: str) -> str:
-    """The prompt without the app's own blocks it opens with: what came in behind them, if anything."""
-    at = 0
+def after_events(prompt: str, at: int = 0) -> str:
+    """The prompt from `at` on, without the app's own blocks it opens with: what came in behind them."""
     while at < len(prompt) and (event := _EVENT.match(prompt, at)):
         at = event.end()
     return prompt[at:]

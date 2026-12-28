@@ -55,8 +55,7 @@ OPENING = (
     r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
 )
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
-# Messages and nothing else: words of the user between two messages must not pass as a session's.
-PEER = re.compile(rf"\s*(?:{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*)+", re.S)
+PEER = re.compile(rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S)
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
     r"(?:https://(?:[^/@?#\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?"
@@ -68,9 +67,12 @@ def public_key() -> str:
 
 
 def from_session(prompt: str) -> bool:
-    """True when another session, not the user, wrote this prompt, also when it came in behind the app's own
-    blocks (a task's report, CI news)."""
-    return PEER.fullmatch(after_events(prompt)) is not None
+    """True when the prompt is messages from other sessions, with or without the app's own blocks around them
+    (a task's report, CI news), and nothing else: words of the user between two of them must not pass."""
+    rest, found = after_events(prompt), False
+    while message := PEER.match(rest):
+        rest, found = after_events(rest, message.end()), True
+    return found and not rest
 
 
 def claims_session(prompt: str) -> bool:
