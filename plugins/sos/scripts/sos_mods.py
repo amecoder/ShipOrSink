@@ -41,8 +41,8 @@ MODS = (
     Mod(
         "continue",
         "sos-continue",
-        "컨텍스트 자동 이어 가기 (설정 auto_continue)",
-        "/reload-plugins 를 치거나 새 창을 열어. sos 설정 auto_continue 도 켜야 비운다",
+        "대화 비우고 이어 가기 (/sos-clear, 설정 auto_continue)",
+        "/reload-plugins 를 치거나 새 창을 열어. /sos-clear 는 바로 쓸 수 있고, 자동 비우기는 sos 설정 auto_continue 도 켜야 해",
     ),
 )
 ACTIONS = {

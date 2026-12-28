@@ -119,7 +119,7 @@ for (const [why, answer, extra, word] of [
     expect(w.clears).toBe(0)
     expect(r.text).toContain('자동으로 비우지 않았다')
     expect(r.text).toContain(word)
-    expect(r.text).toContain('/clear')
+    expect(r.text).toContain('/sos-clear')
   })
 }
 

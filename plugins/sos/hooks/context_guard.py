@@ -51,6 +51,8 @@ FALLBACK_COMPACT = (
     "자동 compact 도 켜져 있으니 /clear 를 부탁하지 않고, 답 끝 「열린 작업」 목록을 최신으로 유지해 compact 뒤에도 "
     "남게 한다."
 )
+# The sos-continue mod adds this notice to every conversation when its /sos-clear is there.
+WHICH_CLEAR = " 대화에 「[sos-continue] /sos-clear 를 쓸 수 있다」 안내가 있으면 /clear 대신 /sos-clear 를 부탁한다."
 CONTINUE_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "sos_continue.py"
 ON = frozenset({"true", "1", "yes", "on"})
 MSG_COMPACT_ON = (
@@ -224,10 +226,11 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     ):  # offered with auto compact on too: the clear comes first when it can
         command = f"python3 {shlex.quote(str(CONTINUE_SCRIPT))} request"
         fallback = FALLBACK_COMPACT if compact else FALLBACK_ASK
-        return MSG_AUTO.format(
+        text = MSG_AUTO.format(
             n=int(percent), m=threshold, cmd=command, fallback=fallback
         )
-    text = MSG_COMPACT_ON if compact else MSG_COMPACT_OFF
+        return text if compact else text + WHICH_CLEAR
+    text = MSG_COMPACT_ON if compact else MSG_COMPACT_OFF + WHICH_CLEAR
     return text.format(n=int(percent), m=threshold)
 
 
