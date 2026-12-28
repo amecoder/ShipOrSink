@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""danger.py — four kinds of dangerous shell command, judged on tokens (stdlib only).
+"""danger.py — five kinds of dangerous shell command, judged on tokens (stdlib only).
 
 Called by hooklib.py analyze-guard (the standard guard, in repos where sos:setup ran) and by the sos
 plugin hook danger_guard.py (every repo). It reads the command and runs none of it. The one thing
@@ -13,6 +13,7 @@ it runs itself is `gh pr view` (danger_gh.py), to learn the branch `gh pr merge 
   protected_rm        recursive delete of a system folder, the home folder, a credential folder or a
                       Claude config folder (the folders themselves; most things below them stay open)
   self_approve_label  attach the ai-ready label, which only a person may attach
+  disk_wipe           erase or overwrite a disk device, --dry-run or not (danger_disk.py)
 
 analyze(command, cwd, home) returns [(kind, reason)]. decide(found, permission_mode) turns that into
 "deny", "ask" (remote exec while a person watches: default or plan mode) or "".
@@ -53,6 +54,7 @@ from danger_read import (  # noqa: E402
     shell_text,
     split_shell,
 )
+from danger_disk import disk_reason  # noqa: E402  # needs the sys.path line above
 from danger_gh import (  # noqa: E402
     api_effects,
     delete_head,
@@ -79,6 +81,7 @@ REMOTE = "remote_exec"
 BRANCH = "protected_branch"
 RM = "protected_rm"
 LABEL = "self_approve_label"
+DISK = "disk_wipe"
 TOO_DEEP = "too_deep"
 
 LANG_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby|deno|bun|php)$")
@@ -392,6 +395,8 @@ def _dispatch(head: str, toks: list[str], ctx: _Ctx) -> None:
             for kind, word in ctx.redirs:
                 if kind == "<<<":
                     _walk_child(word, ctx)
+    elif why := disk_reason(head, toks):
+        ctx.add(DISK, why)
 
 
 # ─── remote exec ──────────────────────────────────────────────────────────

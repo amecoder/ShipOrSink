@@ -27,7 +27,8 @@
 #     (이름 · %3a 인코딩 · --input/-F @파일 내용 · 목록 교체 PUT · 전부 삭제 · 이슈 PATCH labels · GraphQL 라벨 변경)
 #   - danger.py(플러그인 훅 danger-guard 와 같은 판정): 보호 브랜치(main·master·dev·develop·staging·production)
 #     삭제와 이름을 알 수 없는 삭제(변수·글로브·xargs·--prune·--mirror), 시스템·홈·자격증명·Claude 설정 폴더
-#     재귀 삭제(cd 추적·find -delete·xargs rm 포함), ai-ready 라벨 붙이기는 차단. 받은 코드를 셸로 실행
+#     재귀 삭제(cd 추적·find -delete·xargs rm 포함), ai-ready 라벨 붙이기, 디스크 장치
+#     지우기·덮어쓰기(mkfs·wipefs·dd of=/dev/sda 등, --dry-run 이 있어도)는 차단. 받은 코드를 셸로 실행
 #     (내려받기를 셸에 파이프 · 프로세스 치환 · sh -c 에 치환 · 받은 뒤 실행)은 permission_mode 가
 #     default·plan 이면 묻고(ask) 그 밖이면 차단
 #   - 테스트 영수증 게이트: git push / gh pr create 가 보내는 커밋의 트리가 영수증에 없으면 차단.
@@ -83,7 +84,7 @@ if [[ -n "$COMMAND" ]]; then
   has_flag SENSITIVE_PATH && block "modifying Claude Code hooks/settings/receipts from a tool call is not allowed (edit them outside the session)"
   has_flag ENVFILE && block ".env files may not be read or written by tool calls (use .env.example)"
 
-  # danger.py — 보호 브랜치 삭제 · 보호 폴더 재귀 삭제 · ai-ready 라벨은 늘 차단,
+  # danger.py — 보호 브랜치 삭제 · 보호 폴더 재귀 삭제 · ai-ready 라벨 · 디스크 지우기는 늘 차단,
   # 받은 코드 셸 실행은 사람이 보는 대화(default·plan)면 묻고(맨 끝에서) 그 밖이면 차단
   has_flag DANGER_DENY && block "$(values_of DANGER | head -1)"
   has_flag DANGER_ASK && ASK_REASON="$(values_of DANGER | head -1)"

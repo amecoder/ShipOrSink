@@ -3,7 +3,7 @@
 
 Judged by standards/common/hooks/danger.py, the same analyzer the standard guard uses:
 remote exec (asks while a person watches, denies otherwise), protected branch delete, recursive delete
-of a protected folder and attaching the ai-ready label (denied in every mode). The standard guard's
+of a protected folder, attaching the ai-ready label and wiping a disk (denied in every mode). The standard guard's
 other rules (main push, force push, the test receipt) run only in repos where sos:setup ran.
 
 Prints a PreToolUse decision as JSON, or nothing to allow. Input it cannot read is denied; the wrapper
