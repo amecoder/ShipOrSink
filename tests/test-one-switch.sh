@@ -117,13 +117,14 @@ os_003() {
   for c in 'git tag v1.2.0 origin/main' "git tag -a v1.2.0 -m 'sos 1.2.0' $h" 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0' \
     'gh release create v1.2.0' 'gh release create v1.2.0 --title v1.2.0 --notes-file n.md'; do is "passes: $c" 0 "$(guard "$c")"; done
   git -C "$R" commit -q --allow-empty -m "not merged"
+  git -C "$R" tag v1.2.0 origin/main
   for c in 'git tag v1.2.0' 'git tag v9 origin/main' 'git tag -f v1.2.0 origin/main' 'git tag -d v1.2.0' 'git tag v1.2.0 v9 origin/main' 'git push origin :v1.2.0' \
     'git push -f origin v1.2.0' 'git push origin v1.2.0 main' 'git push other v1.2.0' 'git push origin main' 'git push --tags' 'gh release create v9' \
     'gh release create --title v1.2.0 v9' 'gh release create v1.2.0 -R a/b' 'gh release create v1.2.0 --repo=a/b' 'gh release create v1.2.0 --target feat/demo' \
     'gh release delete v1.2.0' 'npm publish' 'docker push x'; do is "blocked: $c" 2 "$(guard "$c")"; done
   stop; chk "the loop asks for the release" contains "$OUT" 'v1.2.0'
   cli finish; is "no finish before the tag is out" 1 "$RC"
-  git -C "$R" tag v1.2.0 origin/main; git -C "$R" push -q origin v1.2.0; cli finish; is "finish after it" 0 "$RC"
+  git -C "$R" push -q origin v1.2.0; cli finish; is "finish after it" 0 "$RC"
   running $'until: release\nrelease_tag: v1.2.0\n'; set_state '.tasks[0].status = "draft" | .current = null'
   is "a task left as a draft: no release" 2 "$(guard 'gh release create v1.2.0')"
   cli finish; is "and it can finish" 0 "$RC"

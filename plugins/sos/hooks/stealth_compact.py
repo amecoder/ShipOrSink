@@ -148,23 +148,10 @@ def run_pre(data: dict[str, Any]) -> str | None:
     return instructions(snap, bool(state.get("paused")))
 
 
-def run_post(data: dict[str, Any]) -> dict[str, Any] | None:
-    if data.get("source") != "compact":
-        return None
-    hit = owned_run(data)
-    if hit is None:
-        return None
-    cwd, path, state = hit
+def context(cwd: Path, path: Path, state: dict[str, Any], lead: str) -> dict[str, Any]:
+    """What a conversation that lost its history reads first: the lead, the snapshot, STATE.md, the last decision."""
     root = Path(git(cwd, "rev-parse", "--show-toplevel") or cwd)
     fd = root / str(state.get("feature_dir") or "")
-    lead = (
-        "[sos 스텔스] 방금 대화가 압축됐다. 스텔스는 멈춰 있다"
-        f"({state.get('pause_reason')}). 평소처럼 사람과 대화하고, 사람이 「이어서 진행」이라고 "
-        "쓰기 전에는 스텔스 작업을 스스로 이어 가지 않는다."
-        if state.get("paused")
-        else "[sos 스텔스] 방금 대화가 압축됐다. 아래를 읽고 압축 전의 작업·단계를 그대로 "
-        "이어 간다. 사람에게 묻지 않는다."
-    )
     parts = [lead, snapshot(cwd, path, state)]
     state_md = read_capped(fd / "STATE.md", STATE_MD_MAX)
     if state_md:
@@ -178,6 +165,24 @@ def run_post(data: dict[str, Any]) -> dict[str, Any] | None:
             "additionalContext": "\n\n".join(parts),
         }
     }
+
+
+def run_post(data: dict[str, Any]) -> dict[str, Any] | None:
+    if data.get("source") != "compact":
+        return None
+    hit = owned_run(data)
+    if hit is None:
+        return None
+    cwd, path, state = hit
+    lead = (
+        "[sos 스텔스] 방금 대화가 압축됐다. 스텔스는 멈춰 있다"
+        f"({state.get('pause_reason')}). 평소처럼 사람과 대화하고, 사람이 「이어서 진행」이라고 "
+        "쓰기 전에는 스텔스 작업을 스스로 이어 가지 않는다."
+        if state.get("paused")
+        else "[sos 스텔스] 방금 대화가 압축됐다. 아래를 읽고 압축 전의 작업·단계를 그대로 "
+        "이어 간다. 사람에게 묻지 않는다."
+    )
+    return context(cwd, path, state, lead)
 
 
 def main() -> None:

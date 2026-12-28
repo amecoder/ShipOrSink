@@ -15,6 +15,8 @@ const ANSWER = '검증까지 끝냈어.\n\n---\n\n열린 작업 (이 세션)\n  
 const world = (on: any, auto: unknown = true, run: unknown = undefined) => {
   const w = {
     clears: 0,
+    refuse: false,
+    sent: [] as string[],
     cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' } as unknown,
     agents: async () => [] as unknown[],
     // each run of the script prints a new 16-hex id (second review: an id seen before is refused)
@@ -29,9 +31,9 @@ const world = (on: any, auto: unknown = true, run: unknown = undefined) => {
   on('agent.list', async () => ({ value: await w.agents() }))
   on('tool.list', () => ({ value: [{ name: 'Bash', description: '', mcp: false }, { name: 'CronList', description: '', mcp: false }] }))
   on('ui.toast', () => ({ value: undefined }))
-  on('prompt.submit', (_: any, e: any) => ({ text: e.text }))
+  on('prompt.submit', (_: any, e: any) => { w.sent.push(e.text); return { text: e.text } })
   on('turn.complete', (_: any, e: any) => ({ text: e.answer }))
-  on('command.run', { command: 'clear' }, () => { w.clears += 1; return { text: '' } })
+  on('command.run', { command: 'clear' }, () => { if (w.refuse) throw new Error('past a Stop'); w.clears += 1; return { text: '' } })
   on('tool.call', (_: any, e: any) => (e.tool === 'CronList' ? w.cron : w.bash(e)))
   const clock = mock.clock(on, { now: new Date('2026-12-27T12:00:00').getTime() })
   return { w, clock, start: ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true }) }
@@ -284,40 +286,31 @@ test('RD-002 auto_continue alone does not take the request naming a folder', asy
 
 // One switch (docs/features/2026-12-28_one-switch): a request that names a folder is a stealth run's, which must go on.
 const RUN_NOTE = '[sos-continue] 스텔스 이어 가기:'
-const listen = (on: any) => {
-  const sent: string[] = []
-  on('prompt.submit', (_: any, e: any, next: any) => { sent.push(e.text); return next(e) })
-  return sent
-}
-
 test('OS-006 a run whose clear is skipped goes on by a prompt of the mod', async ($: any, on: any) => {
   const { w, clock, start } = world(on, false, true)
-  const sent = listen(on)
   await start($)
   await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
   const r = await finish($, `${HEAD} 없음`)
   await clock.advance(5_000)
   expect(w.clears).toBe(0)
-  expect(sent.length).toBe(1)
-  expect(sent[0]).toContain(RUN_NOTE)
+  expect(w.sent.length).toBe(1)
+  expect(w.sent[0]).toContain(RUN_NOTE)
   expect(r.text).not.toContain('직접 입력해 줘')
 })
 
 test('OS-006 a run whose /clear fails goes on too, and one that cleared gets no prompt', async ($: any, on: any) => {
-  on('command.run', { command: 'clear' }, () => { throw new Error('past a Stop') })
-  const { clock, start } = world(on, false, true)
-  const sent = listen(on)
+  const { w, clock, start } = world(on, false, true)
+  w.refuse = true
   await start($)
   await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
   await finish($, APPROVED)
   await clock.advance(5_000)
-  expect(sent.length).toBe(1)
-  expect(sent[0]).toContain(RUN_NOTE)
+  expect(w.sent.length).toBe(1)
+  expect(w.sent[0]).toContain(RUN_NOTE)
 })
 
 test('OS-006 a cleared run, and a skipped request without a folder, send nothing', async ($: any, on: any) => {
   const { w, clock, start } = world(on, true, true)
-  const sent = listen(on)
   await start($)
   await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
   await finish($, APPROVED)
@@ -327,7 +320,7 @@ test('OS-006 a cleared run, and a skipped request without a folder, send nothing
   await finish($, '목록이 없는 답')
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
-  expect(sent).toEqual([])
+  expect(w.sent).toEqual([])
 })
 
 test('OS-007 after a prompt from a phone a run is cleared, other work is not', async ($: any, on: any) => {

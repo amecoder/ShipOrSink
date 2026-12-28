@@ -16,6 +16,9 @@ import type { Said } from './keep'
 // /clear to the engine. Any other command it passes on, and the /clear this mod runs from there keeps the session.
 
 export const KEEPALIVE = '[clear-keepalive]'
+// What a stealth run (docs/features/2026-12-28_one-switch) hears when its clear did not come: sos's stealth_loop knows
+// this beginning and does not take the prompt for a person's.
+export const RUN_NOTE = '[sos-continue] 스텔스 이어 가기:'
 export const ACCEPTED =
   '[sos-continue] mod 접수: 이 턴이 끝나고 세션이 쉬면 /clear 를 한 번 실행한다. 사용자에게 /clear 를 부탁하지 않는다. 답 끝 「열린 작업」에 이어 할 일을 (진행 중) 과 「/clear 뒤에 시작」으로 적는다.'
 // Added to every conversation, so Claude knows the command is there: an old or absent mod adds nothing.
@@ -219,7 +222,8 @@ const notTaken = async ($: EngineInterface, sid: string, agentId: unknown, comma
   if (sid !== (await $.session.id())) return '다른 세션의 요청이다'
   const outside = await notApp($)
   if (outside) return outside
-  if (lastOrigin === 'bridge') return '원격 접속(Remote Control)으로 받은 글의 턴이다'
+  // a stealth run pauses at a person's words: one still running after a phone's prompt has nobody talking in it
+  if (lastOrigin === 'bridge' && needs === 'auto_continue') return '원격 접속(Remote Control)으로 받은 글의 턴이다'
   return null
 }
 
@@ -256,8 +260,15 @@ const schedules = async ($: EngineInterface): Promise<string | null> => {
   }
 }
 
+// The turn of a stealth run ended for a clear that is not coming: a prompt starts the next one.
+const goOn = ($: EngineInterface, why: string): void => {
+  $.clock.after(CLEAR_DELAY_MS, async () => {
+    await $.prompt.submit({ text: `${RUN_NOTE} 비우지 않았다(${why}). 상태 파일을 읽고 다음 단계를 진행해.` })
+  })
+}
+
 // Clear shortly after the hook that asks for it has ended. `who` is a request's id, or TYPED for the person's command.
-const clearLater = ($: EngineInterface, who: string, seen: number): void => {
+const clearLater = ($: EngineInterface, who: string, seen: number, isRun = false): void => {
   if (running !== 0) return // that clear is this one
   const mine = ++latest
   $.clock.after(CLEAR_DELAY_MS, async () => {
@@ -275,6 +286,7 @@ const clearLater = ($: EngineInterface, who: string, seen: number): void => {
       if (running === mine) running = 0
       const what = who === TYPED ? '비우지 못했어' : '자동으로 비우지 못했다'
       $.ui.toast(`sos-continue: ${what}. /clear 를 직접 입력해 줘.`)
+      if (isRun) goOn($, '비우기가 실행되지 않았다')
       await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
     }
   })
@@ -303,10 +315,14 @@ const afterTurn = async (
   await $.store.delete(PENDING)
   const why = (await notNow($, e, p.feature)) ?? (prompts !== seen ? '새 글이 들어왔다' : null)
   if (!why) {
-    clearLater($, p.id, seen)
+    clearLater($, p.id, seen, p.feature !== undefined)
     return null
   }
   await note($, 'skip', { id: p.id, why })
+  if (p.feature !== undefined) {
+    goOn($, why)
+    return `자동으로 비우지 않았다: ${why}. 스텔스는 이어 간다.`
+  }
   return `자동으로 비우지 않았다: ${why}. ${toType()} 를 직접 입력해 줘.`
 }
 

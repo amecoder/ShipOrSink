@@ -26,7 +26,7 @@ const logAtom = atom({ plugin: 'sos-board', key: 'log' } as const, EMPTY_LOG, { 
 const groupsAtom = atom({ plugin: 'sos-board', key: 'groups' } as const, FIRST_GROUPS, { shape: 'groups-2' })
 const runningAtom = atom({ plugin: 'sos-board', key: 'running' } as const, false)
 const screenAtom = atom({ plugin: 'sos-board', key: 'screen' } as const, LIST, { shape: 'screen-2' })
-const optionsAtom = atom({ plugin: 'sos-board', key: 'options' } as const, null as Options | null, { shape: 'options-2' })
+const optionsAtom = atom({ plugin: 'sos-board', key: 'options' } as const, null as Options | null, { shape: 'options-3' })
 const savedAtom = atom({ plugin: 'sos-board', key: 'saved' } as const, [] as Saved[], { shape: 'saved-1' })
 
 export const GROUPS_KEY = 'groups'

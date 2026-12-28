@@ -45,19 +45,6 @@ MSG_AUTO = (
     "턴이 끝나면 mod 가 비우고 새 대화가 저장된 목록으로 이어 간다. 그 줄이 없거나 거절 줄이 있거나 조건을 못 채우면 "
     "{fallback}"
 )
-# run_to_done on: the command that names the approved feature's folder (sos_run_to_done.py judges the documents).
-MSG_RUN = (
-    "컨텍스트 {n}%(기준 {m}%). 승인된 일은 끝까지(run_to_done)가 켜져 있다. 지금 작업 하나만 검증까지 끝내고, 답 끝 "
-    "「열린 작업」에 이어서 할 일을 (진행 중) 과 「/clear 뒤에 시작」으로 남긴다. 승인된 기능 문서(docs/features/<이름>/ 의 "
-    "SPEC.md 와 MEASURE.md 모두 status: approved)를 따르는 일이고, 하던 일이 검증까지 끝났고, 사용자의 결정을 기다리지 "
-    "않으며, 백그라운드 작업·예약이 돌지 않으면([clear-keepalive] 예약과 [sos-keep] 작업은 세지 않는다) Bash 로 "
-    "`{cmd} --feature /절대/경로/docs/features/이름` 을 그 기능 폴더의 경로로 바꿔 실행해 자동 비우기를 요청한다. "
-    "이어서 할 일마다 그 기능 폴더 경로를 함께 적고, 다른 기능 폴더는 적지 않는다. 새 대화가 시작할 다른 일이 섞여 있으면 mod 가 비우지 않는다. {plain}"
-    "결과에 「[sos-continue] mod 접수」 줄이 있으면 /clear 를 부탁하지 않고 답을 끝낸다. 턴이 끝나면 mod 가 비우고 새 "
-    "대화가 저장된 목록으로 이어 간다. 그 줄이 없거나 거절 줄이 있거나 조건을 못 채우면 {fallback}"
-)
-PLAIN_AUTO = "승인된 문서가 없는 일이면 자동 이어 가기(auto_continue)도 켜져 있으니 `{cmd}` 를 실행한다. "
-PLAIN_NONE = "승인된 문서가 없는 일이면 요청하지 않는다. "
 FALLBACK_ASK = "지금처럼 사용자에게 /clear 를 요청한다."
 # auto compact on as well: it shrinks the conversation when no clear comes, so nobody is asked for /clear
 FALLBACK_COMPACT = (
@@ -234,23 +221,21 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
     if not should_notify(event, above, marker):
         return None
     compact = auto_compact_on(chain, global_config)
-    auto, run = clears_on("auto_continue"), clears_on("run_to_done")
     # offered with auto compact on too: the clear comes first when it can
-    if auto or run:
+    if auto_continue():
         command = f"python3 {shlex.quote(str(CONTINUE_SCRIPT))} request"
         fallback = FALLBACK_COMPACT if compact else FALLBACK_ASK
-        plain = (PLAIN_AUTO if auto else PLAIN_NONE).format(cmd=command)
-        text = (MSG_RUN if run else MSG_AUTO).format(
-            n=int(percent), m=threshold, cmd=command, fallback=fallback, plain=plain
+        text = MSG_AUTO.format(
+            n=int(percent), m=threshold, cmd=command, fallback=fallback
         )
         return text if compact else text + WHICH_CLEAR
     text = MSG_COMPACT_ON if compact else MSG_COMPACT_OFF + WHICH_CLEAR
     return text.format(n=int(percent), m=threshold)
 
 
-def clears_on(name: str) -> bool:
-    """The option (auto_continue or run_to_done) on and the open tasks saved at session end (resume_hooks, or the personal save hook)."""
-    if option(name, "false").strip().lower() not in ON:
+def auto_continue() -> bool:
+    """auto_continue on and the open tasks saved at session end (resume_hooks, or the personal save hook)."""
+    if option("auto_continue", "false").strip().lower() not in ON:
         return False
     try:
         import resume_lib  # pyright: ignore[reportMissingImports]  # a sibling module

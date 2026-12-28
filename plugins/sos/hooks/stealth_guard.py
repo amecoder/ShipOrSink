@@ -64,6 +64,14 @@ class Ctx:
     def defaults(self, at: Path) -> frozenset[str]:
         return frozenset(default_branches(at))
 
+    def on_default(self, at: Path, rev: str) -> bool:
+        """The commit is already on the remote's default branch (a tag must not carry unmerged work)."""
+        return any(
+            git(at, "merge-base", "--is-ancestor", rev, f"refs/remotes/origin/{b}")
+            is not None
+            for b in self.defaults(at)
+        )
+
 
 def extra_problem(command: str) -> str | None:
     extra = os.environ.get("CLAUDE_PLUGIN_OPTION_STEALTH_DENY", "")

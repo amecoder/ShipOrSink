@@ -8,9 +8,9 @@ const OFF = ['false', '0', 'no', 'off'] // what the sos hooks take for off
 const ON = ['true', '1', 'yes', 'on'] // and for on, where the option starts off
 
 export type Switch = 'restate_gate' | 'cycle_suggest' | 'decision_shape' | 'confusion_watch' | 'merge_docs_reminder' | 'danger_guard' | StartsOff
-type StartsOff = 'run_to_done' | 'keep_on_clear'
+type StartsOff = 'run_to_done' | 'keep_on_clear' | 'auto_continue'
 export type Choice = 'decision_mode' | 'grill_mode'
-const STARTS_OFF: StartsOff[] = ['run_to_done', 'keep_on_clear']
+const STARTS_OFF: StartsOff[] = ['run_to_done', 'keep_on_clear', 'auto_continue']
 const SWITCHES: Exclude<Switch, StartsOff>[] = ['restate_gate', 'cycle_suggest', 'decision_shape', 'confusion_watch', 'merge_docs_reminder', 'danger_guard']
 const DECISION_MODES = ['one', 'batch']
 const GRILL_MODES = ['batch', 'one', 'doc']
@@ -25,7 +25,8 @@ export const SECTIONS: { title: string; rows: Row[] }[] = [
     rows: [
       { kind: 'switch', field: 'restate_gate', title: '되짚기 장치', about: '승인하기 전에는 읽기만 해' },
       { kind: 'switch', field: 'cycle_suggest', title: '개발 사이클 제안', about: '큰 기능이면 /sos:cycle 을 권해' },
-      { kind: 'switch', field: 'run_to_done', title: '승인된 일은 끝까지', about: '문서를 승인했으면 묻지 않고 이어 가' },
+      { kind: 'switch', field: 'run_to_done', title: '승인된 일은 끝까지', about: '승인하면 문서에 적힌 데까지 묻지 않고 해' },
+      { kind: 'switch', field: 'auto_continue', title: '대화가 차면 스스로 비우기', about: '승인 문서가 없는 일도 비우고 이어 가' },
       { kind: 'switch', field: 'keep_on_clear', title: '/clear 때 세션 켜 두기', about: '앱에서 비워도 저절로 이어 가' },
       { kind: 'choice', field: 'decision_mode', title: '정할 것 묻기', values: [{ value: 'one', label: '하나씩' }, { value: 'batch', label: '한 번에' }] },
       { kind: 'choice', field: 'grill_mode', title: '캐묻기', values: [{ value: 'batch', label: '한 번에' }, { value: 'one', label: '하나씩' }, { value: 'doc', label: '문서로' }] },

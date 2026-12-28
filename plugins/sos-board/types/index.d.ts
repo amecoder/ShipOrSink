@@ -33,7 +33,7 @@ export type Gauge = { percent: number; limit: number | null; tries: number } // 
 export type Options = {
   restate_gate: boolean; cycle_suggest: boolean; decision_shape: boolean; confusion_watch: boolean
   merge_docs_reminder: boolean; danger_guard: boolean; decision_mode: string; grill_mode: string
-  run_to_done: boolean; keep_on_clear: boolean
+  run_to_done: boolean; keep_on_clear: boolean; auto_continue: boolean
 }
 
 // What was decided and how each task went, per repository (hooks/log.ts). Times are milliseconds since the epoch.

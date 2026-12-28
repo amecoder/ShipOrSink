@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Whether a feature folder holds approved work (docs/features/2026-12-28_run-to-done). It only reads.
+"""Approved work (docs/features/2026-12-28_run-to-done, 2026-12-28_one-switch). It only reads.
 
-Approved: the folder is docs/features/<name> of this repository (any of its worktrees), its SPEC.md and MEASURE.md
-both say `status: approved` in the frontmatter, `measure-check.py design` passes and the 「완료 기준요건」 table reads.
-sos_continue.py asks before it lets run_to_done clear a conversation. refusal() gives the reason word, None to go on.
+approved(): a document's frontmatter says `status: approved`; a stealth run starts only on documents that do
+(sos_stealth.py). refusal(): sos_continue.py asks before a request that names a feature folder clears a conversation:
+the folder is docs/features/<name> of this repository (any of its worktrees) and this session drives its stealth run,
+whose start judged the documents and keeps them locked. It gives the reason word, None to go on.
 """
 
 from __future__ import annotations
@@ -11,11 +12,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-DOCS = ("SPEC.md", "MEASURE.md")
 # Read by position, not as YAML. A line at the margin sits inside another value only when a quote or a bracket opened
 # above it, so the mark counts when no word above it starts with one.
 KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
@@ -25,10 +23,7 @@ STATUS = re.compile(r"[\"']?status[\"']?\s*:")
 SECONDS = 20
 REASONS = {
     "feature-path": "준 폴더가 이 저장소의 docs/features/<이름> 이 아니다",
-    "feature-docs": "기능 폴더에 SPEC.md 나 MEASURE.md 가 없다",
-    "feature-approval": "SPEC.md 와 MEASURE.md 머리에 모두 status: approved 가 있어야 한다(따옴표나 괄호로 시작하는 값보다 위에 쓴다)",
-    "feature-design": "MEASURE.md 의 측정 설계가 모자라다(measure-check.py design)",
-    "feature-criteria": "MEASURE.md 에 읽을 수 있는 「완료 기준요건」 표가 없다",
+    "feature-run": "이 세션이 돌리는 스텔스의 기능 폴더가 아니다. 스텔스를 시작한 일만 이렇게 비운다",
 }
 
 
@@ -74,30 +69,25 @@ def approved(doc: Path) -> bool:
     return not any(STATUS.match(x) for x in below)
 
 
-def check(command: str, doc: Path) -> bool:
-    run = subprocess.run(
-        [sys.executable, str(HERE / "measure-check.py"), command, str(doc)],
-        capture_output=True,
-        timeout=SECONDS,
-        check=False,
+def driven(folder: Path) -> bool:
+    """This session drives an unpaused stealth run of that feature."""
+    from sos_stealth import active, load  # pyright: ignore[reportMissingImports]  # it imports this module
+
+    found = load(folder)
+    top = git(folder, "--show-toplevel")
+    if found is None or top is None or not active(found[1]):
+        return False
+    state = found[1]
+    return (
+        state.get("session_id") == os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        and (top / str(state.get("feature_dir") or "")).resolve() == folder
     )
-    return run.returncode == 0
 
 
 def refusal(given: str) -> str | None:
-    """Why the folder is not approved work (a key of REASONS), or None when it is."""
+    """Why this folder's work may not clear the conversation (a key of REASONS), or None when it may."""
     folder = Path(given).resolve()
     # as given too: resolving takes `missing/..` away
     if not Path(given).is_dir() or not in_place(folder):
         return "feature-path"
-    docs = [folder / name for name in DOCS]
-    # a linked document could be another feature's approval
-    if any(doc.is_symlink() or not doc.is_file() for doc in docs):
-        return "feature-docs"
-    if not all(approved(doc) for doc in docs):
-        return "feature-approval"
-    measure = docs[1]
-    if not check("design", measure):
-        return "feature-design"
-    # `design` lets a document without the table pass (older ones): `criteria` does not
-    return None if check("criteria", measure) else "feature-criteria"
+    return None if driven(folder) else "feature-run"

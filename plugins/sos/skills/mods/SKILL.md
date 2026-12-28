@@ -15,7 +15,7 @@ mod 는 Claude 화면을 바꾸는 플러그인이다. sos 는 세 개를 따로
 |---|---|---|
 | `board` | `sos-board@shiporsink` | 답의 맥락 줄과 열린 작업 목록을 옆 패널에 모아 보인다. `/fold` 로 열고 닫는다 |
 | `marks` | `sos-marks@shiporsink` | 답의 강조 표시를 색으로 그린다. 좋은 결과는 초록, 문제는 빨강이다 |
-| `continue` | `sos-continue@shiporsink` | 사람이 `/sos-clear` 를 치면 세션을 켠 채 대화를 비우고 열린 작업을 이어 간다. 컨텍스트 가드가 기준을 넘고 Claude 가 비우기를 요청하면 턴이 끝난 뒤 `/clear` 를 한 번 실행한다. 이 자동 비우기는 sos 설정 `auto_continue` 나, 승인된 기능 문서가 있는 일만 이어 가는 `run_to_done` 을 켜야 한다. 설정 `keep_on_clear` 를 켜면 데스크톱 앱에서 `/clear` 만 쳐도 세션이 꺼지지 않는다 |
+| `continue` | `sos-continue@shiporsink` | 사람이 `/sos-clear` 를 치면 세션을 켠 채 대화를 비우고 열린 작업을 이어 간다. 컨텍스트 가드가 기준을 넘고 Claude 가 비우기를 요청하면 턴이 끝난 뒤 `/clear` 를 한 번 실행한다. 이 자동 비우기는 sos 설정 `auto_continue` 나, 승인된 일을 스텔스로 끝까지 하는 `run_to_done` 을 켜야 한다. 설정 `keep_on_clear` 를 켜면 데스크톱 앱에서 `/clear` 만 쳐도 세션이 꺼지지 않는다 |
 
 mod 는 샌드박스 밖에서 사용자 권한으로 도는 코드다. 그래서 따로 설치하고, 끄면 코드가 실행되지 않는다.
 

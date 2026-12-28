@@ -8,11 +8,12 @@ from __future__ import annotations
 # (stealth_loop.py, stealth_guard.py, restate_gate.py) read it and the model
 # changes it only through this CLI (stealth_guard blocks direct writes).
 #
+#   (where the run ends is SPEC.md's `until:`, sos_stealth_until)
 #   start  --feature-dir D --task ID:title:AC-01,AC-02 ... [--max-stops N]
 #                       start check + new state; every task names its ACs (sos_stealth_scope)
 #                       and the feature's MEASURE.md passes `measure-check.py design` and `criteria`
 #   status | path                                              print state JSON / its path
-#   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
+#   task ID [--status active|merged|draft|pr] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
 #                       (an equal frozen copy from an earlier task passes)
 #   done-check          run done.sh, judge only merged + current task ACs (0 / 1 fail / 2 broken)
@@ -29,7 +30,6 @@ import contextlib
 import fcntl
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +38,8 @@ from pathlib import Path
 from collections.abc import Generator
 from typing import Any
 
+import sos_stealth_until as ends  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+from sos_run_to_done import approved  # pyright: ignore[reportMissingImports]
 from sos_stealth_scope import (  # pyright: ignore[reportMissingImports]
     copies_match,
     done_acs,
@@ -47,9 +49,8 @@ from sos_stealth_scope import (  # pyright: ignore[reportMissingImports]
     start_problems,
 )
 
-DOC_NAMES = ("SPEC.md", "TC.md", "DESIGN.md")
-DONE_TASK = frozenset({"merged", "draft"})
-APPROVED_RE = re.compile(r"^status:\s*approved\s*$", re.MULTILINE)
+DOC_NAMES = ("SPEC.md", "TC.md", "DESIGN.md", "MEASURE.md")
+DONE_TASK = frozenset({"merged", "draft", "pr"})
 DEFAULT_MAX_STOPS = 300
 
 
@@ -191,8 +192,7 @@ def approval_problems(root: Path, feature_dir: str) -> list[str]:
         if not p.is_file():
             out.append(f"{feature_dir}/{name} 가 없어.")
             continue
-        head = "\n".join(p.read_text(encoding="utf-8").splitlines()[:15])
-        if not APPROVED_RE.search(head):
+        if not approved(p):
             out.append(
                 f"{feature_dir}/{name} 머리에 `status: approved` 가 없어(사람 승인 기록)."
             )
@@ -269,6 +269,8 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         problems += start_problems(
             tasks, approved.read_text(encoding="utf-8", errors="replace")
         )
+    until, tag, why = ends.read(root / a.feature_dir / "SPEC.md", len(tasks))
+    problems += why
     if a.max_stops < 1:
         problems.append("--max-stops 는 1 이상이야.")
     if problems:
@@ -285,6 +287,8 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         "session_id": "",
         "feature_dir": a.feature_dir,
         "branch": b,
+        "until": until,
+        "release_tag": tag,
         "tasks": tasks,
         "current": tasks[0]["id"],
         "stops": 0,
@@ -306,12 +310,36 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
     return 0
 
 
+def status_problem(state: dict[str, Any], status: str | None, pr: str) -> str:
+    """Why a task may not end this way in a run that ends at `until`, or ""."""
+    only_pr = state.get("until") == "pr"
+    if status == "merged" and only_pr:
+        return "이 스텔스는 PR 까지야(until: pr). 머지하지 않고 --status pr 로 적어."
+    if status == "pr" and not only_pr:
+        return "--status pr 은 until: pr 일 때만 써."
+    if status == "pr" and pr not in (state.get("pr_ok") or {}):
+        return f"먼저 관문을 통과해야 해: sos_stealth.py merge-ok --pr {pr or 'N'}"
+    return ""
+
+
+def finish_problem(cwd: Path, state: dict[str, Any]) -> str:
+    """A run that ends with a release is not finished before its tag is on the remote."""
+    tag = ends.open_tag(state)
+    if not tag or git(cwd, "ls-remote", "--tags", "origin", f"refs/tags/{tag}"):
+        return ""
+    return f"태그 {tag} 가 원격에 없어. 릴리스를 낸 뒤 끝내. 낼 수 없으면 `pause --reason <이유>` 로 멈춰."
+
+
 def cmd_task(path: Path, state: dict[str, Any], a: argparse.Namespace) -> int:
     hit = [t for t in state["tasks"] if t["id"] == a.id]
     if not hit:
         print(f"[sos stealth] 그런 작업이 없어: {a.id}", file=sys.stderr)
         return 1
     t = hit[0]
+    why = status_problem(state, a.status, str(a.pr or t.get("pr") or ""))
+    if why:
+        print(f"[sos stealth] {why}", file=sys.stderr)
+        return 1
     for key in ("status", "stage", "note"):
         if getattr(a, key) is not None:
             t[key] = getattr(a, key)
@@ -409,6 +437,14 @@ def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int, wait: bool) -> int:
             print("[sos stealth] 돌고 있는 스텔스가 없어.", file=sys.stderr)
             return 1
         path, fresh = found
+        if fresh.get("until") == "pr":
+            fresh.setdefault("pr_ok", {})[str(pr)] = head
+            save(path, fresh)
+            print(
+                f"관문을 통과했어. 이 스텔스는 PR 까지라 머지하지 않아. "
+                f"`task {fresh.get('current')} --status pr --pr {pr}` 로 적어."
+            )
+            return 0
         fresh.setdefault("merge_ok", {})[str(pr)] = head
         no_ci_heads = fresh.setdefault("merge_no_ci", {})
         if no_ci:
@@ -438,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("path")
     t = sub.add_parser("task")
     t.add_argument("id")
-    t.add_argument("--status", choices=["pending", "active", "merged", "draft"])
+    t.add_argument("--status", choices=["pending", "active", "merged", "draft", "pr"])
     t.add_argument("--stage")
     t.add_argument("--note")
     t.add_argument("--pr", type=int)
@@ -506,6 +542,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "pause":
             state.update(paused=True, pause_reason=a.reason)
         elif a.cmd == "finish":
+            why = finish_problem(cwd, state)
+            if why:
+                print(f"[sos stealth] {why}", file=sys.stderr)
+                return 1
             state.update(status="finished", paused=False)
         save(path, state)
     return 0

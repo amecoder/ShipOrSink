@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# run_to_done (docs/features/2026-12-28_run-to-done): the panel's two switches, the clear request for approved work
-# (sos_continue.py request --feature <folder>) with its refusals, what the mod, the restate gate and the context guard
-# make of it, the rule notice, and the old suites. RD-00N is AC-0N of SPEC.md.
+# run_to_done (docs/features/2026-12-28_run-to-done, changed by 2026-12-28_one-switch): the panel's two switches, the
+# clear request that names a feature folder (sos_continue.py request --feature <folder>) with its refusals, what the mod
+# and the restate gate make of it, how `status: approved` is read, the rule notice, and the old suites. RD-00N is AC-0N
+# of the first SPEC.md. The run itself is tests/test-one-switch.sh.
 # RD-005 runs whole old suites (minutes), which a full run has anyway: only when asked for by name.
 # Usage: test-run-to-done.sh [RD-NNN]; a prefix that matches no case exits 1. Needs the claude CLI.
 # shellcheck source=SCRIPTDIR/_resume_lib.sh
@@ -30,6 +31,11 @@ feature() {
   F="$P/docs/features/$1"; mkdir -p "$F"
   { approved "${2:-approved}"; echo '# 스펙'; } >"$F/SPEC.md"
   { approved "${3:-approved}"; measure_doc design "${4:-}" | awk 'NR == 1 && /^---$/ { skip = 1; next } skip && /^---$/ { skip = 0; next } !skip'; } >"$F/MEASURE.md"
+}
+drive() {  # drive <name> [session] [paused]: that feature is run in stealth by the session
+  mkdir -p "$P/.git/sos/stealth/main"
+  jq -nc --arg f "docs/features/$1" --arg s "${2:-$SID}" --argjson p "${3:-false}" '{status:"running",paused:$p,session_id:$s,feature_dir:$f,branch:"main",tasks:[]}' \
+    >"$P/.git/sos/stealth/main/state.json"
 }
 transcript() {  # transcript <tokens>
   mkdir -p "$CONF/projects/-x"
@@ -82,6 +88,8 @@ rule() {  # rule <option value> <input json>: the rule notice hook; sets RC and 
   OUT=$(env HOME="$H" CLAUDE_CONFIG_DIR="$CONF" CLAUDE_PLUGIN_OPTION_RUN_TO_DONE="$1" "$PY" "$RULE" <<<"$2" 2>&1); RC=$?
 }
 
+reads() { "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; from sos_run_to_done import approved; print("yes" if approved(Path(sys.argv[2])) else "no")' "$PLUGIN/scripts" "$1"; }
+
 rd_001() {
   chk "run_to_done is a boolean, off by default" jq -e '.userConfig.run_to_done | .type == "boolean" and .default == false' "$PJ"
   chk "README explains run_to_done" grep -qE '^\| `run_to_done` \|' "$ROOT/README.md"
@@ -91,11 +99,11 @@ rd_001() {
 
 rd_002() {
   transcript 150000
-  feature good; req request --feature docs/features/good; taken "relative folder"
+  feature good; drive good; req request --feature docs/features/good; taken "relative folder"
   req request --feature "$F"; taken "absolute folder"
   req request --feature "$F/"; taken "trailing slash"
-  feature '2026-12-28_한글 이름'; req request --feature "$F"; taken "a name with a space"
-  AT="$P/docs" req request --feature "$P/docs/features/good"; taken "from a subfolder"
+  feature '2026-12-28_한글 이름'; drive '2026-12-28_한글 이름'; req request --feature "$F"; taken "a name with a space"
+  drive good; AT="$P/docs" req request --feature "$P/docs/features/good"; taken "from a subfolder"
   git -C "$P" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m x
   git -C "$P" worktree add -q "$RT/tree" 2>/dev/null; mkdir -p "$RT/tree/docs/features"; cp -r "$P/docs/features/good" "$RT/tree/docs/features/"
   req request --feature "$RT/tree/docs/features/good"; taken "another worktree of this repository"
@@ -112,19 +120,12 @@ rd_002() {
     gbash "$c"; chk "stays denied: ${c#*sos_continue.py}" denied
   done
   RUN=false gbash "python3 $SCRIPT request --feature $a"; chk "run_to_done off: stays denied as before" denied
-  local m; m=$(guard true false)
-  chk "guard names the command" contains "$m" "python3 $SCRIPT request --feature "
-  chk "guard: no approved document, ask" contains "$m" '승인된 문서가 없는 일이면'
-  chk "guard: each item names the folder" contains "$m" '이어서 할 일마다 그 기능 폴더 경로를 함께 적고'
-  m=$(guard true true)
-  chk "guard, both on: the plain command too" contains "$m" "\`python3 $SCRIPT request\`"
-  chk "guard, both on: the folder command" contains "$m" "python3 $SCRIPT request --feature "
 }
 
 rd_003() {
   transcript 150000
   AUTO=false req request; refused off "no folder, auto_continue off"
-  feature good; RUN=false AUTO=true req request --feature "$F"; refused run-off "run_to_done off"
+  feature good; drive good; RUN=false AUTO=true req request --feature "$F"; refused run-off "run_to_done off"
   req request --feature "$P/docs/features/none"; refused feature-path "no such folder"
   mkdir -p "$P/docs/other"; cp -r "$F" "$P/docs/other/good"; req request --feature "$P/docs/other/good"; refused feature-path "outside docs/features"
   req request --feature "$P/docs/features"; refused feature-path "docs/features itself"
@@ -134,21 +135,19 @@ rd_003() {
   req request --feature "$o/docs/features/good"; refused feature-path "another repository"
   AT="$o" PROJ="$P" req request --feature "$o/docs/features/good"; refused feature-path "another repository the shell moved to"; rm -rf "$o"
   req request --feature "$P/docs/features/none/../good"; refused feature-path "a way through a folder that is not there"
-  feature nospec; rm "$F/SPEC.md"; req request --feature "$F"; refused feature-docs "no SPEC.md"
-  feature nomeasure; rm "$F/MEASURE.md"; req request --feature "$F"; refused feature-docs "no MEASURE.md"
-  feature draft draft; req request --feature "$F"; refused feature-approval "SPEC.md is a draft"
-  feature draft2 approved draft; req request --feature "$F"; refused feature-approval "MEASURE.md is a draft"
-  feature body; printf '# 스펙\n\nstatus: approved\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "the mark outside the head"
-  feature twice; printf -- '---\nstatus: draft\nstatus: approved\n---\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "two marks that disagree"
+  drive other; req request --feature "$F"; refused feature-run "a run of another feature"
+  drive good someone-else; req request --feature "$F"; refused feature-run "another session's run"
+  drive good "$SID" true; req request --feature "$F"; refused feature-run "a paused run"
+  rm -r "$P/.git/sos"; req request --feature "$F"; refused feature-run "no run"
   local head n=0
   for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'metadata: {\nstatus: approved\n  }' $'title: "x\nstatus: approved\n  "' $'설명:\n  "예시\nstatus: approved\n  "' $'list:\n  - {a: 1,\nstatus: approved\n  }' \
     $'description: "파일: \\"SPEC.md\\" # 예시\nstatus: approved\n  끝"' $'a: &x "b\nstatus: approved\n  "' $'status: approved\n  아님' $'metadata:\n  사용 예시: "문서 상단에\nstatus: approved\n를 입력하세요"' $'a: !!str "b\nstatus: approved\n  "' $'status: approved\n"status": draft'; do
-    n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "head ${head@Q}"
+    n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; is "no approval: ${head@Q}" no "$(reads "$F/SPEC.md")"
   done
-  feature korean; printf -- '---\ntitle: 검색 & 필터\n# "approved" 는 검토 뒤에만\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "이슈 #123"  # 설명\nrelated:\n  - "a: b"\nnote: |\n  "첫 줄\n  둘째 줄"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
-  feature nodesign; { approved; printf '## 가설\n\n없다\n'; } >"$F/MEASURE.md"; req request --feature "$F"; refused feature-design "the design is not filled"
-  feature nocrit approved approved none; req request --feature "$F"; refused feature-criteria "no criteria table"
-  feature good; transcript 1000; req request --feature "$F"; refused below "below the threshold"
+  feature korean; printf -- '---\ntitle: 검색 & 필터\n# "approved" 는 검토 뒤에만\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "이슈 #123"  # 설명\nrelated:\n  - "a: b"\nnote: |\n  "첫 줄\n  둘째 줄"\n---\n' >"$F/SPEC.md"; is "other plain keys beside it" yes "$(reads "$F/SPEC.md")"
+  printf '# 스펙\n\nstatus: approved\n' >"$F/SPEC.md"; is "the mark outside the head" no "$(reads "$F/SPEC.md")"
+  printf -- '---\nstatus: draft\nstatus: approved\n---\n' >"$F/SPEC.md"; is "two marks that disagree" no "$(reads "$F/SPEC.md")"
+  feature good; drive good; transcript 1000; req request --feature "$F"; refused below "below the threshold"
   req request --feature; is "no folder given: exit 2" 2 "$RC"
   req request --feature a b; is "an extra argument: exit 2" 2 "$RC"
 }
@@ -159,7 +158,7 @@ rd_004() {
     rule true "$in"; is "exit 0" 0 "$RC"
     is "names its event" "$(jq -r .hook_event_name <<<"$in")" "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")"
     text=$(jq -r .hookSpecificOutput.additionalContext <<<"$OUT")
-    for want_text in '다시 승인을 묻지 않' '완료 기준요건' '문서에 없는 결정' '되돌리기 어려운 행동' '세 번' '커밋' '되짚기 장치'; do
+    for want_text in '다시 묻지 않고' 'until' 'done.sh.approved' '스스로 approved' '되짚기 장치'; do
       chk "says 「$want_text」" contains "$text" "$want_text"
     done
     for off in false '' off 0; do rule "$off" "$in"; is "off (${off:-unset}): silent" "0:" "$RC:$OUT"; done
@@ -174,7 +173,8 @@ rd_004() {
 rd_005() {
   local t log
   chk "guard, both off: asks for /clear" contains "$(guard false false)" '직접 실행할 수 없다'
-  chk "guard, off: no folder command" lacks "$(guard false true)" '--feature'
+  chk "guard, run_to_done alone: asks for /clear too (the run's own loop clears)" contains "$(guard true false)" '직접 실행할 수 없다'
+  chk "guard, auto_continue: no folder command" lacks "$(guard false true)" '--feature'
   chk "guard, nothing saves the tasks: no command" lacks "$(guard true false false)" 'sos_continue.py'
   local suites=(auto-continue auto-continue-review sos-clear continue-mod context-guard restate-gate clear-keep mods)
   # side by side: each suite works in its own temp folder
