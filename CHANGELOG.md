@@ -21,6 +21,9 @@ claude plugin update sos@shiporsink
 claude plugin update sos-continue@shiporsink
 ```
 
+- **#142** `7e4e395` 수정: 비운 뒤 다음 일거리가 안 보이던 두 가지, sos 0.19.1
+  - `sos-continue` 0.2.1: 화면 종류가 비어 있으면 실행 환경 값(`CLAUDE_CODE_ENTRYPOINT`)으로 데스크톱 앱을 알아본다. 거절할 때 읽은 값을 보인다
+  - 새 훅 `resume_late.py`: 앱이 비운 뒤 첫 입력이 명령이면 새 대화를 깨워 목록을 보인다. 한 대화에 한 번만 준다
 - **#141** `b671e42` 문서: 자동 비우기의 맥 확인 상태
 - **#140** `3c86848` 수정: /sos-clear 가 없는 창에는 /clear 를 안내한다
   - `/sos-clear` 를 등록하지 못한 창에서 자동 비우기가 거절·취소·건너뛰어지면 `/clear` 를 알려 준다
