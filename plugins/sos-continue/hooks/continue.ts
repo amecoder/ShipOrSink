@@ -49,7 +49,7 @@ const PENDING = 'pending'
 const MAX = 200
 const CLEAR_DELAY_MS = 500
 
-type Pending = { id: string; sid: string }
+type Pending = { id: string; sid: string; feature?: string } // feature: the approved folder's name, when one was given
 type Row = { at: string; event: string; [key: string]: unknown }
 
 let surface: string | null = null
@@ -98,7 +98,10 @@ export const plain = (line: string): string => {
 
 // The numbered items of the answer's last 「열린 작업」 list; [] for none or 「열린 작업: 없음」. Blank lines right
 // under the heading are skipped; the list then runs to a blank line or a line that is neither indented nor numbered.
-export const openTasks = (answer: string): string[] => {
+export const openTasks = (answer: string): string[] => listed(answer).filter(l => ITEM.test(l))
+
+// That list's lines, the keyword lines under the items included.
+const listed = (answer: string): string[] => {
   const lines = unfenced(answer)
   const at = lines.reduce((last, line, i) => (HEADING.test(plain(line)) || INLINE.test(plain(line)) ? i : last), -1)
   if (at < 0 || INLINE.test(plain(lines[at] ?? ''))) return []
@@ -106,12 +109,39 @@ export const openTasks = (answer: string): string[] => {
   const from = rest.findIndex(l => l.trim() !== '')
   const body = from < 0 ? [] : rest.slice(from)
   const end = body.findIndex(l => l.trim() === '' || !(FLUSH.test(l) || /^\s/.test(l)))
-  return (end < 0 ? body : body.slice(0, end)).filter(l => ITEM.test(l))
+  return end < 0 ? body : body.slice(0, end)
 }
 
 // Whether some item is work the next conversation starts by itself.
 export const startable = (items: string[]): boolean =>
   items.some(i => i.includes('(진행 중)') || /\/clear`?\s*뒤에 시작/.test(i))
+
+const WORD = /[\p{L}\p{N}_-]/u
+
+// Whether the text names the folder: the whole name, not the start or the end of a longer one.
+const names = (text: string, folder: string): boolean =>
+  text.split(folder).slice(0, -1).some((before, i) => {
+    const after = text.split(folder)[i + 1] ?? ''
+    return !WORD.test(before.slice(-1)) && !WORD.test(after.slice(0, 1))
+  })
+
+// What the wake rules (plugins/sos/hooks/resume_lib.py RULES) have a new conversation start: (진행 중), and work said to
+// be for after /clear or for a new session, whatever its mark.
+const begins = (item: string): boolean => startable([item]) || /\/clear`?\s*뒤|새 세션/.test(item)
+
+// Every feature folder the text names is this one, and it names it.
+const FEATURE = /docs\/features\/([^\s/`'"),]+)/g
+const isAbout = (text: string, folder: string): boolean =>
+  names(text, folder) && [...text.matchAll(FEATURE)].every(m => m[1] === folder)
+
+// The first item the next conversation would start that is not the approved folder's, or null. An item is its numbered
+// line and the keyword lines under it.
+export const beyond = (answer: string, folder: string): string | null => {
+  const items = listed(answer).reduce<string[]>(
+    (all, line) => (ITEM.test(line) ? [...all, line] : all.length === 0 ? all : [...all.slice(0, -1), `${all[all.length - 1]}\n${line}`]), [])
+  const stray = items.find(i => begins(i) && (folder === '' || !isAbout(i, folder)))
+  return stray === undefined ? null : (stray.split('\n')[0] ?? '').trim()
+}
 
 // What the answer leaves for the next conversation, for keep_on_clear.
 export const saidOf = (answer: string): Said => {
@@ -157,6 +187,10 @@ export const isRequest = (command: unknown): boolean => {
 const optionFor = (command: string): 'run_to_done' | 'auto_continue' =>
   command.trim().match(COMMAND)?.[4] === undefined ? 'auto_continue' : 'run_to_done'
 
+// The last part of the folder a request names; undefined when it names none.
+const folderOf = (command: string): string | undefined =>
+  command.trim().match(COMMAND)?.[4]?.replace(/^ +--feature +/, '').replace(/^['"]|['"]$/g, '').replace(/\/+$/, '').split('/').pop()
+
 // Why an id is refused: it was taken before. Otherwise it is remembered (the last SEEN_MAX ids) and null comes back.
 const replayed = async ($: EngineInterface, id: string): Promise<string | null> => {
   const seen = ((await $.store.get(SEEN)) as string[] | undefined) ?? []
@@ -190,11 +224,16 @@ const notTaken = async ($: EngineInterface, sid: string, agentId: unknown, comma
 }
 
 // Why the conversation is not cleared after this turn, or null to clear it.
-const notNow = async ($: EngineInterface, e: { answer: string; reason: string; isAborted: boolean }): Promise<string | null> => {
+const notNow = async ($: EngineInterface, e: { answer: string; reason: string; isAborted: boolean }, feature?: string): Promise<string | null> => {
   if (e.reason !== 'answer' || e.isAborted) return '턴이 끝까지 가지 않았다'
   const items = openTasks(e.answer)
   if (items.length === 0) return '답 끝에 열린 작업 목록이 없다'
   if (!startable(items)) return '열린 작업에 이어 할 일((진행 중) 이나 「/clear 뒤에 시작」)이 없다'
+  // run_to_done carries on approved work alone; with auto_continue on as well, any work may go on
+  if (feature !== undefined && !isOn((await sosOptions($)).auto_continue)) {
+    const stray = beyond(e.answer, feature)
+    if (stray) return `이어 할 일에 승인된 기능 ${feature} 의 것이 아닌 일이 있다(${stray.slice(0, 60)})`
+  }
   if (DECISION.test(unfenced(e.answer).join('\n'))) return '답이 사용자의 결정을 묻는다'
   try {
     if ((await $.agent.list()).some(a => BUSY.has(a.status))) return '돌고 있는 에이전트가 있다'
@@ -262,7 +301,7 @@ const afterTurn = async (
     return wasCancelled ? `자동으로 비우지 않았다: 새 글이 들어왔다. ${toType()} 를 직접 입력해 줘.` : null
   }
   await $.store.delete(PENDING)
-  const why = (await notNow($, e)) ?? (prompts !== seen ? '새 글이 들어왔다' : null)
+  const why = (await notNow($, e, p.feature)) ?? (prompts !== seen ? '새 글이 들어왔다' : null)
   if (!why) {
     clearLater($, p.id, seen)
     return null
@@ -338,7 +377,7 @@ export const register: Register = on => {
       await note($, 'refuse', { id: m[1], why })
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }
     }
-    await $.store.set(PENDING, { id: m[1] ?? '', sid: m[2] ?? '' })
+    await $.store.set(PENDING, { id: m[1] ?? '', sid: m[2] ?? '', feature: folderOf(String(e.command)) })
     cancelled = false
     await note($, 'accept', { id: m[1] })
     return { ...ran, context: [...(ran.context ?? []), ACCEPTED] }

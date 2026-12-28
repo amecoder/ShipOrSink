@@ -280,3 +280,15 @@ test('CK-007-1 /sos-clear still clears while the task runs, also when its notice
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
 })
+
+test('RD-002 with run_to_done beside keep_on_clear one turn holds the session once and clears once', async ($: any, on: any) => {
+  on('tool.call', { tool: 'Bash' }, (_: any, e: any, next: any) => (String(e.command).startsWith('python3 ')
+    ? { result: {}, text: '[sos-continue] request id=00000000000000aa session=sess-aaaa-1111' } : next(e)))
+  const { w, clock, start } = world(on, { keep_on_clear: true, run_to_done: true })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'python3 /opt/sos/scripts/sos_continue.py request --feature /r/docs/features/a' })
+  await finish($, `${NEXT} docs/features/a`)
+  await clock.advance(5_000)
+  expect(w.starts.length).toBe(1)
+  expect(w.clears).toBe(1)
+})

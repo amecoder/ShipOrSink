@@ -196,11 +196,49 @@ test('R2-2 text and result that both say no jobs still clear', async ($: any, on
 
 // run_to_done (docs/features/2026-12-28_run-to-done): the request that names an approved feature's folder.
 const FOLDER = '/repo/docs/features/2026-12-28_x'
+const HEAD = '검증까지 끝냈어.\n\n---\n\n열린 작업 (이 세션)'
+const APPROVED = `${HEAD}\n  1. 지금 — 셋째 단계 하기 (진행 중) — \`/clear\` 뒤에 시작\n     측정 문서: docs/features/2026-12-28_x/MEASURE.md`
 
 test('RD-002 with run_to_done alone the request naming a folder is taken and clears once', async ($: any, on: any) => {
   const { w, clock, start } = world(on, false, true)
   await start($)
   expect(ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` }))).toContain('[sos-continue] mod 접수')
+  await finish($, APPROVED)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+for (const [why, answer] of [
+  ['work that names no feature', ANSWER],
+  ['another feature beside it', `${APPROVED}\n  2. 지금 — 다른 일 (진행 중) — docs/features/2026-12-29_other`],
+  ['a longer name that begins alike', `${HEAD}\n  1. 지금 — 일 (진행 중) — docs/features/2026-12-28_x-more/SPEC.md`],
+  ['other work planned for a new session', `${APPROVED}\n  2. 지금 — 새 세션에서 다른 일 구현 (예정)`],
+  ['other work whose detail says after /clear', `${APPROVED}\n  2. 지금 — 다른 일 (예정)\n     왜: /clear 뒤에 하기로 했어`],
+  ['another feature that only refers to the approved one', `${HEAD}\n  1. 지금 — docs/features/2026-12-29_y 구현 (진행 중)\n     왜: 참고 docs/features/2026-12-28_x/SPEC.md`],
+] as const) {
+  test(`RD-002 the clear is not run when the list would start ${why}`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on, false, true)
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}/` })
+    expect((await finish($, answer)).text).toContain('승인된 기능 2026-12-28_x')
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+  })
+}
+
+test('RD-002 waiting work beside the approved one does not hold the clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, false, true)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature '${FOLDER}'` })
+  await finish($, `${APPROVED}\n  2. 12-30 10:00 — 다른 일 (예정)\n  3. 지금 — 정하기 (결정 대기)`)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+test('RD-002 with auto_continue on as well any work goes on', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, true, true)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
   await finish($)
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
