@@ -57,3 +57,9 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 - **AC-15 (출력 스타일 · 요청 12·14)**: 출력 스타일이 ① 다른 기기에 넘긴다고 말하기 전에 최신 `HANDOFF.md` 의 그 기기 칸에 그 일이 있는지 보고 없으면 적는다, ② 파일·외부 상태를 바꾸는 결정의 묶음 위에 범위와 완료 조건을 「이해한」 문장으로 적는다, ③ 가드 알림이 비우기 요청 명령을 주면 조건을 채웠을 때 그 명령을 돌리고 「mod 접수」 줄이 있으면 `/clear` 를 부탁하지 않는다, ④ 열린 작업을 끝낼 때 `끝냄: <일>` 줄을 쓴다를 말한다. 스타일 공개 검사(O3)를 통과한다
 - **AC-16 (mod 묶기)**: 마켓플레이스에 `sos-continue`(`./plugins/sos-continue`)가 있고, `/sos:mods` 가 `continue` 를 알며(목록·설치·켜기·끄기), `tests/test-mods.sh` 가 그 mod 를 validate·test 하고 개인 낱말이 없음을 본다. README mod 표에 줄이 있다
 - **AC-17 (회귀)**: 기존 시험(`test-restate-gate.sh`, `test-context-guard.sh`, `test-mods.sh`, `test-sos-mods.sh`, `test-board-task-map.sh`, `test-output-style.sh`, `test-decision-shape.sh`, `test-decision-mode.sh`, 스텔스·측정 시험)이 이 기능 전과 같이 통과한다
+
+## 변경 델타
+
+| 날짜 | AC | 변경 | 이유 |
+|---|---|---|---|
+| 2026-12-28 | ~~AC-12·AC-13 의 안내 문구~~ → [`/sos-clear` 명세](../2026-12-28_sos-clear/SPEC.md) AC-07 | mod 가 비우지 않을 때 `/clear` 대신 `/sos-clear` 를 가리킨다. 접수·거절·비우기 조건은 그대로다 | 앱에서 `/clear` 를 치면 세션이 꺼져 이어지지 않는다 |

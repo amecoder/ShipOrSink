@@ -7,11 +7,20 @@ import type { EngineInterface, Register } from 'claude-code'
 // saves the open tasks and its wake hook starts the next turn from them. Anything that does not fit (another
 // session's id, a subagent, not the desktop app, a prompt that came over Remote Control, a decision still asked,
 // running agents or other schedules) leaves the conversation as it is and says why, so Claude or the person asks
-// for /clear as before. It reads no prompt text: a prompt is logged only by where it came from.
+// for a clear as before. No prompt text is kept: a prompt is logged only by where it came from.
+//
+// /sos-clear is the clear a person types (docs/features/2026-12-28_sos-clear). The desktop app stops a session with no
+// schedule, /loop or background task before it clears for a typed /clear, so no wake hook runs; it never hands that
+// /clear to the engine. Any other command it passes on, and the /clear this mod runs from there keeps the session.
 
 export const KEEPALIVE = '[clear-keepalive]'
 export const ACCEPTED =
   '[sos-continue] mod 접수: 이 턴이 끝나고 세션이 쉬면 /clear 를 한 번 실행한다. 사용자에게 /clear 를 부탁하지 않는다. 답 끝 「열린 작업」에 이어 할 일을 (진행 중) 과 「/clear 뒤에 시작」으로 적는다.'
+// Added to every conversation, so Claude knows the command is there: an old or absent mod adds nothing.
+export const NOTICE =
+  '[sos-continue] /sos-clear 를 쓸 수 있다. 사용자에게 대화 비우기를 부탁할 때 /clear 대신 /sos-clear 를 알려 준다. 앱에서 /clear 는 세션을 꺼서 열린 작업이 저절로 이어지지 않을 수 있다.'
+const TYPED = 'sos-clear'
+const TYPED_LINE = /^\s*\/sos-clear\s*$/
 // The script prints a fresh 16-hex id each run (secrets.token_hex(8)); an id seen before is refused.
 const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9_-]{1,128})$/m
 // Read on the line with markdown emphasis and a heading mark taken off, as sos's save hook reads it
@@ -46,6 +55,9 @@ let surface: string | null = null
 let lastOrigin: string | null = null
 let prompts = 0 // every prompt counts; a clear goes ahead only if none came since its turn ended
 let cancelled = false
+let latest = 0 // the clear on its way: a newer one takes its place, so two never run
+let running = 0 // the clear whose /clear has not answered yet (0: none)
+let unregistered = false // /sos-clear could not be registered: no notice names it
 
 const stamp = (ms: number): string => new Date(ms).toLocaleString('sv-SE')
 
@@ -149,7 +161,7 @@ const replayed = async ($: EngineInterface, id: string): Promise<string | null> 
   return null
 }
 
-const refuse = (why: string) => `[sos-continue] mod 거절: ${why}. 지금처럼 사용자에게 /clear 를 부탁한다.`
+const refuse = (why: string) => `[sos-continue] mod 거절: ${why}. 사용자에게 /sos-clear 를 부탁한다.`
 
 // Why a request heard in a Bash result is not taken, or null to take it.
 const notTaken = async ($: EngineInterface, sid: string, agentId: unknown): Promise<string | null> => {
@@ -189,17 +201,38 @@ const schedules = async ($: EngineInterface): Promise<string | null> => {
   }
 }
 
-const clearLater = ($: EngineInterface, p: Pending, seen: number): void => {
+// Clear shortly after the hook that asks for it has ended. `who` is a request's id, or TYPED for the person's command.
+const clearLater = ($: EngineInterface, who: string, seen: number): void => {
+  if (running !== 0) return // that clear is this one
+  const mine = ++latest
   $.clock.after(CLEAR_DELAY_MS, async () => {
-    if (prompts !== seen) return note($, 'cancel', { id: p.id, why: 'prompt' })
+    if (mine !== latest) return
+    if (prompts !== seen) {
+      if (who === TYPED) $.ui.toast('sos-continue: 새 글이 와서 비우지 않았어. 비우려면 /sos-clear 를 다시 입력해 줘.')
+      return note($, 'cancel', { id: who, why: 'prompt' })
+    }
+    running = mine
     try {
       await $.command.run({ command: 'clear' })
-      await note($, 'clear', { id: p.id })
+      if (running === mine) running = 0
+      await note($, 'clear', { id: who }).catch(() => undefined) // it did clear: a log that fails is no refusal
     } catch (err) {
-      await note($, 'clear-refused', { id: p.id, error: String((err as Error)?.message ?? err).slice(0, 200) })
-      $.ui.toast('sos-continue: 자동으로 비우지 못했다. /clear 를 직접 입력해 줘.')
+      if (running === mine) running = 0
+      const what = who === TYPED ? '비우지 못했어' : '자동으로 비우지 못했다'
+      $.ui.toast(`sos-continue: ${what}. /clear 를 직접 입력해 줘.`)
+      await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
     }
   })
+}
+
+// The person's /sos-clear: like /clear it asks nothing, and an accepted request is dropped (this clear does its work).
+const typedClear = async ($: EngineInterface): Promise<string> => {
+  // on its way before anything is awaited, so a conversation swapped meanwhile takes it back
+  clearLater($, TYPED, prompts)
+  cancelled = false
+  // only tidying: the clear is on its way whether or not this lands, and a request left behind names the old session
+  await $.store.delete(PENDING).catch(() => undefined)
+  return '대화를 비울게. 저장된 열린 작업이 있으면 새 대화가 이어 가.'
 }
 
 // What to show beneath the answer when this turn's request is not carried out, or null (cleared later, or no request).
@@ -210,16 +243,16 @@ const afterTurn = async (
   const wasCancelled = cancelled
   cancelled = false
   if (!p || p.sid !== (await $.session.id())) {
-    return wasCancelled ? '자동으로 비우지 않았다: 새 글이 들어왔다. /clear 를 직접 입력해 줘.' : null
+    return wasCancelled ? '자동으로 비우지 않았다: 새 글이 들어왔다. /sos-clear 를 직접 입력해 줘.' : null
   }
   await $.store.delete(PENDING)
   const why = (await notNow($, e)) ?? (prompts !== seen ? '새 글이 들어왔다' : null)
   if (!why) {
-    clearLater($, p, seen)
+    clearLater($, p.id, seen)
     return null
   }
   await note($, 'skip', { id: p.id, why })
-  return `자동으로 비우지 않았다: ${why}. /clear 를 직접 입력해 줘.`
+  return `자동으로 비우지 않았다: ${why}. /sos-clear 를 직접 입력해 줘.`
 }
 
 const show = async ($: EngineInterface, args: string): Promise<string> => {
@@ -234,13 +267,32 @@ const show = async ($: EngineInterface, args: string): Promise<string> => {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     surface = e.surface
+    // not immediate: typed while an answer is being written, it runs once that turn has ended
+    unregistered = await $.command.register({ name: TYPED, description: '세션을 켠 채 대화를 비우고 열린 작업을 이어 간다' }).then(() => false, () => true)
     await $.command.register({ name: 'sos-continue', description: 'sos-continue 기록 보기 (reset 이면 비우기)', argumentHint: '[reset]', immediate: true })
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'sos-continue' }, async ($, e) => ({ text: await show($, e.args), isTextDisplayOnly: true }))
 
+  on('command.run', { command: TYPED }, async $ => ({ text: await typedClear($), isTextDisplayOnly: true }))
+
+  on('classic.SessionStart', async ($, e, next) => {
+    const source = (e as { source?: string }).source
+    if (source === 'clear' || source === 'resume') {
+      // another conversation now: a clear still waiting was meant for the one before
+      latest += 1
+      prompts += 1 // and so was one a turn's end is still deciding on
+      running = 0
+    }
+    const started = await next(e)
+    if (unregistered) return started
+    return { ...started, additionalContext: [...(started.additionalContext ?? []), NOTICE] }
+  }).catch(($, e, next) => next(e))
+
   on('prompt.submit', async ($, e, next) => {
+    // the command line itself is no new prompt: counted, it would cancel its own clear
+    if (TYPED_LINE.test(String(e.text ?? ''))) return next(e)
     lastOrigin = (e.origin as { kind?: string } | undefined)?.kind ?? null
     prompts += 1
     const p = (await $.store.get(PENDING)) as Pending | undefined
