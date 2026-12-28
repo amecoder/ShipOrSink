@@ -24,9 +24,10 @@ from pathlib import Path
 
 REQUIRED = ("#", "기준요건", "확인 명령", "통과 기준")
 RESULT_COL = "결과"
-ROW_ID = re.compile(r"^K(\d+)(?:\s*\(\s*(전체|AC-\d\d(?:\s*,\s*AC-\d\d)*)\s*\))?$")
+AC = r"AC-(?:[1-9]\d{2,}|\d\d)"  # AC-01 … AC-99, AC-100 and on; AC-010 is no number of a SPEC
+ROW_ID = re.compile(rf"^K(\d+)(?:\s*\(\s*(전체|{AC}(?:\s*,\s*{AC})*)\s*\))?$")
 WHOLE = "전체"  # a feature-wide row: counts only when every AC named in the table is in scope
-AC_ID = re.compile(r"AC-\d\d")
+AC_ID = re.compile(AC)
 CODE = re.compile(r"^`([^`]+)`$")
 EXIT_RULE = re.compile(r"^exit\s+(\d+)$")
 # the searched text runs from the first 「 to the last 」 of the condition: it may hold 「 and 」 itself

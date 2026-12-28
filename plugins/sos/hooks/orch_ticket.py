@@ -36,6 +36,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from restate_app import PEER_TAG, after_events  # a sibling in hooks/
+
 TAIL_BYTES = 1024 * 1024
 INTERRUPTED = "[Request interrupted by user"
 FOLLOW_UPS = ("say", "revive")
@@ -53,8 +55,7 @@ OPENING = (
     r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
 )
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
-# Messages and nothing else: words of the user between two messages must not pass as a session's.
-PEER = re.compile(rf"\s*(?:{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*)+", re.S)
+PEER = re.compile(rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S)
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
     r"(?:https://(?:[^/@?#\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?"
@@ -66,13 +67,18 @@ def public_key() -> str:
 
 
 def from_session(prompt: str) -> bool:
-    """True when another session, not the user, wrote this prompt."""
-    return PEER.fullmatch(prompt) is not None
+    """True when the prompt is messages from other sessions, with or without the app's own blocks around them
+    (a task's report, CI news), and nothing else: words of the user between two of them must not pass."""
+    rest, found = after_events(prompt), False
+    while message := PEER.match(rest):
+        rest, found = after_events(rest, message.end()), True
+    return found and not rest
 
 
 def claims_session(prompt: str) -> bool:
-    """True when the prompt opens as another session's message, well formed or not."""
-    return prompt.lstrip().startswith("<cross-session-message")
+    """True when the prompt holds another session's message, well formed or not. One quoted inside a block of
+    the app's own does not count."""
+    return PEER_TAG in after_events(prompt)
 
 
 def armor(signature: bytes) -> str:

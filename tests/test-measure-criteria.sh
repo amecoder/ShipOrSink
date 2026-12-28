@@ -323,6 +323,17 @@ tc_006_4() {
   crepo; cdoc "$HEAD_ROW" "$SEP" "${TBL6[@]}"
   run_d --acs foo; is "--acs foo: exit 2" 2 "$RC"
 }
+tc_006_5() {  # the hundredth AC and on: three digits, not a two-digit prefix of them
+  crepo; cdoc "$HEAD_ROW" "$SEP" '| K1 (AC-100) | 백 | `true` | exit 0 |' '| K2 (AC-10, AC-1234) | 열 | `false` | exit 0 |'
+  run_d --acs AC-100; is "AC-100 in scope: exit 0" 0 "$RC"
+  chk "K1 ran" starts "$(result_of K1)" "PASS"
+  chk "AC-10 is not AC-100: K2 뒤 작업" starts "$(result_of K2)" "뒤 작업"
+  run_d --acs AC-1234; is "AC-1234 in scope: K2 judged, exit 1" 1 "$RC"
+  local bad_id
+  for bad_id in AC-1 AC-010 AC-01a; do
+    run_d --acs "$bad_id"; is "--acs $bad_id: exit 2" 2 "$RC"
+  done
+}
 
 tc_007_1() {
   crepo; measure_doc design none >"$D"

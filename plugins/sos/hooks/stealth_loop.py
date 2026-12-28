@@ -33,7 +33,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
-from orch_ticket import from_session, mid_turn, public_key  # noqa: E402
+from orch_ticket import claims_session, from_session, mid_turn, public_key  # noqa: E402
 from sos_stealth import branch_of, git, load, locked, next_task, save  # noqa: E402  # pyright: ignore[reportMissingImports]
 
 NOTIFICATION = "<task-notification>"
@@ -152,7 +152,7 @@ def stop_locked(cwd: Path, data: dict[str, Any]) -> dict[str, Any] | None:
 
 def run_prompt(data: dict[str, Any]) -> dict[str, Any] | None:
     prompt = str(data.get("prompt") or "")
-    if prompt.lstrip().startswith(NOTIFICATION):
+    if prompt.lstrip().startswith(NOTIFICATION) and not (public_key() and claims_session(prompt)):
         return None
     cwd = Path(str(data.get("cwd") or ".")).resolve()
     if public_key() and from_session(prompt) and mid_turn(data):

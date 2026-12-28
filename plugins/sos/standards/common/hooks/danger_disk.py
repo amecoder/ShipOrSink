@@ -79,7 +79,10 @@ def _target(head: str, arg: str) -> str:
 
 
 def _is_disk(path: str) -> bool:
-    return bool(path) and bool(DISK_RE.match(posixpath.normpath(path)))
+    norm = posixpath.normpath(path) if path else ""
+    if norm.startswith("//"):  # POSIX lets normpath keep exactly two; Linux and macOS read them as one
+        norm = norm[1:]
+    return bool(DISK_RE.match(norm))
 
 
 def _words(args: list[str]) -> list[str]:
