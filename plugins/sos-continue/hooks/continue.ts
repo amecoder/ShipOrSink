@@ -203,9 +203,10 @@ const schedules = async ($: EngineInterface): Promise<string | null> => {
 
 // Clear shortly after the hook that asks for it has ended. `who` is a request's id, or TYPED for the person's command.
 const clearLater = ($: EngineInterface, who: string, seen: number): void => {
+  if (running !== 0) return // that clear is this one
   const mine = ++latest
   $.clock.after(CLEAR_DELAY_MS, async () => {
-    if (mine !== latest || running !== 0) return
+    if (mine !== latest) return
     if (prompts !== seen) {
       if (who === TYPED) $.ui.toast('sos-continue: 새 글이 와서 비우지 않았어. 비우려면 /sos-clear 를 다시 입력해 줘.')
       return note($, 'cancel', { id: who, why: 'prompt' })
@@ -226,10 +227,10 @@ const clearLater = ($: EngineInterface, who: string, seen: number): void => {
 
 // The person's /sos-clear: like /clear it asks nothing, and an accepted request is dropped (this clear does its work).
 const typedClear = async ($: EngineInterface): Promise<string> => {
-  const seen = prompts
-  await $.store.delete(PENDING)
+  // on its way before anything is awaited, so a conversation swapped meanwhile takes it back
+  clearLater($, TYPED, prompts)
   cancelled = false
-  clearLater($, TYPED, seen)
+  await $.store.delete(PENDING)
   return '대화를 비울게. 저장된 열린 작업이 있으면 새 대화가 이어 가.'
 }
 
@@ -265,9 +266,9 @@ const show = async ($: EngineInterface, args: string): Promise<string> => {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     surface = e.surface
-    await $.command.register({ name: 'sos-continue', description: 'sos-continue 기록 보기 (reset 이면 비우기)', argumentHint: '[reset]', immediate: true })
     // not immediate: typed while an answer is being written, it runs once that turn has ended
     unregistered = await $.command.register({ name: TYPED, description: '세션을 켠 채 대화를 비우고 열린 작업을 이어 간다' }).then(() => false, () => true)
+    await $.command.register({ name: 'sos-continue', description: 'sos-continue 기록 보기 (reset 이면 비우기)', argumentHint: '[reset]', immediate: true })
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -280,6 +281,7 @@ export const register: Register = on => {
     if (source === 'clear' || source === 'resume') {
       // another conversation now: a clear still waiting was meant for the one before
       latest += 1
+      prompts += 1 // and so was one a turn's end is still deciding on
       running = 0
     }
     const started = await next(e)

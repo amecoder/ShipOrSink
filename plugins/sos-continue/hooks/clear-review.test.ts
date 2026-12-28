@@ -2,11 +2,18 @@ import { expect, mock, test } from 'claude-code/testing'
 
 // Regression cases from the first review of /sos-clear (docs/features/2026-12-28_sos-clear/STATE.md).
 
-const world = (on: any) => {
-  const w = { clears: 0, toasts: [] as string[], failRegister: false, hold: null as Promise<void> | null }
-  mock.store(on, {})
+const world = (on: any, beforeDelete?: () => Promise<void>) => {
+  const w = { clears: 0, toasts: [] as string[], failRegister: false, failLog: false, names: [] as string[], hold: null as Promise<void> | null }
+  if (beforeDelete) {
+    const kept = new Map<string, unknown>()
+    on('store.get', (_: any, e: any) => ({ value: kept.get(e.key) }))
+    on('store.set', (_: any, e: any) => { kept.set(e.key, e.value); return { value: undefined } })
+    on('store.delete', async (_: any, e: any) => { await beforeDelete(); kept.delete(e.key); return { value: undefined } })
+  } else mock.store(on, {})
   on('command.register', (_: any, e: any) => {
     if (w.failRegister && e.name === 'sos-clear') throw new Error('name taken')
+    if (w.failLog && e.name === 'sos-continue') throw new Error('name taken')
+    w.names.push(e.name)
     return { value: { command: e.name } }
   })
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -91,4 +98,47 @@ test('SCR-2 a refused clear that was typed over does not leave the command stuck
   await type($)
   await clock.advance(5_000)
   expect(w.clears).toBe(2)
+})
+
+// Second review: the narrow races around a running clear and a swapped conversation.
+
+test('SCR-5 typed while a clear runs, which then ends before the wait is over, it clears once', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  let release: () => void = () => {}
+  w.hold = new Promise<void>(r => { release = r })
+  await type($)
+  await clock.advance(600)
+  await type($)
+  release()
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+test('SCR-6 a conversation swapped while the command is still being taken is not cleared', async ($: any, on: any) => {
+  let release: () => void = () => {}
+  let asked: () => void = () => {}
+  const reached = new Promise<void>(r => { asked = r })
+  const gate = new Promise<void>(r => { release = r })
+  const { w, clock, start } = world(on, async () => { asked(); await gate })
+  await start($)
+  const typed = type($)
+  await reached
+  await $.classic.SessionStart({ source: 'resume' })
+  release()
+  await typed
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
+
+test('SCR-7 the command and its notice are there when the log command is refused', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  w.failLog = true
+  await start($)
+  expect(w.names).toContain('sos-clear')
+  const r = await $.classic.SessionStart({ source: 'startup' })
+  expect(r.additionalContext).toHaveLength(1)
+  await type($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
 })
