@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Danger guard: four kinds of dangerous command, judged by one analyzer (standards/common/hooks/danger.py)
+# Danger guard: five kinds of dangerous command, judged by one analyzer (standards/common/hooks/danger.py)
 # and called from two places — the plugin hook (hooks/danger-guard.sh, every repo) and the standard
 # guard (.claude/hooks/pre-tool-use-guard.sh, repos where sos:setup ran).
 #   remote exec       curl|sh, bash <(curl), sh -c "$(curl)", download then run — ask when a person
@@ -7,6 +7,7 @@
 #   protected branch  deleting main/master/dev/develop/staging/production, or a name the hook cannot read
 #   protected rm      recursive delete of system, home, credential or Claude config folders
 #   self-approve      an agent attaching the ai-ready label
+#   disk wipe         erasing or overwriting a disk device (mkfs, wipefs, dd of=/dev/sda …), --dry-run or not
 # Half of each table must pass: blocking daily work is a failure too.
 # The payloads live only in this file, so the command line that runs it stays harmless.
 # shellcheck disable=SC2088  # a literal ~ is the input under test: the analyzer must expand it, not bash
@@ -612,6 +613,70 @@ check "body that reads -d"           pass 'gh pr merge 2 -b "-d"' bypassPermissi
 [ -s "$FAKE_GH_LOG" ] && bad "no delete flag, yet gh was called: $(cat "$FAKE_GH_LOG")" || ok "no delete flag: gh is not called"
 export PATH="$OLD_PATH"
 rm -rf "$FAKE_BIN" "$GHDIR"
+
+echo "D25 disk wipe — erasing or overwriting a disk device, denied in every mode"
+# disk_check <name> <command> [mode]: both places deny, and the reason is the disk one. A guard that
+# cannot run denies everything, so the decision alone would not show that this rule fired.
+# The commands are only ever text here: nothing in this file runs a disk tool, not even with --dry-run.
+disk_check() {
+  local payload out
+  payload="$(jq -nc --arg c "$2" --arg m "${3:-bypassPermissions}" \
+    '{hook_event_name:"PreToolUse",tool_name:"Bash",permission_mode:$m,cwd:"/tmp/work",tool_input:{command:$c}}')"
+  out="$(printf '%s' "$payload" | HOME="$FAKE_HOME" bash "$HOOK" 2>/dev/null)"
+  case "$out" in *'"deny"'*'wipes a disk'*|*'wipes a disk'*'"deny"'*) ok "plugin: $1" ;; *) bad "plugin: $1 (got: ${out:-pass})" ;; esac
+  if out="$(printf '%s' "$payload" | HOME="$FAKE_HOME" TEST_RECEIPT_REQUIRED=0 bash "$GUARD" 2>&1)"; then out="pass $out"; fi
+  case "$out" in "Blocked: "*'wipes a disk'*) ok "guard:  $1" ;; *) bad "guard:  $1 (got: $out)" ;; esac
+}
+disk_check "nvme sanitize"           'nvme sanitize /dev/nvme0n1 -a 2'
+disk_check "nvme format"             'nvme format /dev/nvme0n1 --ses=1'
+disk_check "blkdiscard"              'blkdiscard /dev/nvme0n1'
+disk_check "wipefs -a"               'wipefs -a /dev/sda'
+disk_check "shred"                   'shred -n 1 /dev/sda'
+disk_check "sgdisk --zap-all"        'sgdisk --zap-all /dev/sda'
+disk_check "diskutil eraseDisk"      'diskutil eraseDisk JHFS+ Untitled disk2'
+disk_check "mkfs.ext4"               'mkfs.ext4 /dev/sda1'
+disk_check "mkfs -t"                 'mkfs -t ext4 /dev/sda1'
+disk_check "dd, if= first"           'dd if=/dev/zero of=/dev/sda bs=1M'
+disk_check "dd, of= first"           'dd of=/dev/sda if=/dev/zero bs=1M'
+disk_check "sudo and --dry-run"      'sudo nvme sanitize /dev/nvme0n1 --sanact=2 --dry-run'
+disk_check "wipefs --no-act"         'sudo wipefs --all --no-act /dev/sda'
+disk_check "mkfs.ext4 -n"            'sudo -n mkfs.ext4 -n /dev/sda1'
+disk_check "default mode denies"     'blkdiscard /dev/sda' default
+disk_check "full path"               '/usr/sbin/mkfs.xfs -f /dev/mapper/vg-root'
+disk_check "variable device"         'sudo nvme format "$DISK"'
+disk_check "wipefs -af cluster"      'wipefs -af /dev/vda'
+disk_check "wipefs --offset"         'wipefs --offset 0x438 /dev/sda'
+disk_check "sgdisk -Zo cluster"      'sgdisk -Zo /dev/sda'
+disk_check "diskutil lower case"     'diskutil erasedisk free EMPTY /dev/disk4'
+disk_check "dd to a raw mac disk"    'sudo dd if=a.img of=/dev/rdisk4 bs=4m'
+disk_check "dd by-id, piped"         'xz -dc a.img.xz | sudo dd of=/dev/disk/by-id/usb-x bs=4M'
+disk_check "shred a glob"            'shred /dev/sd*'
+disk_check "after another command"   'lsblk && sudo wipefs -a /dev/sdb'
+disk_check "inside bash -c"          "bash -c 'mkfs.ext4 /dev/sdb1'"
+
+echo "D26 disk tools in daily work — pass"
+check "dd between files"             pass 'dd if=a.img of=b.img bs=1M'
+check "dd to /dev/null"              pass 'dd if=/dev/zero of=/dev/null count=1'
+check "dd reads a disk"              pass 'sudo dd if=/dev/sda of=backup.img bs=4M'
+check "shred a file"                 pass 'shred -u secret.txt'
+check "lsblk"                        pass 'lsblk -f /dev/sda'
+check "nvme list"                    pass 'nvme list'
+check "nvme sanitize-log"            pass 'sudo nvme sanitize-log /dev/nvme0'
+check "nvme sanitize --help"         pass 'nvme sanitize --help'
+check "diskutil list"                pass 'diskutil list'
+check "diskutil info"                pass 'diskutil info /dev/disk2'
+check "wipefs without options"       pass 'wipefs /dev/sda'
+check "wipefs -O output columns"     pass 'wipefs -O OFFSET,LABEL /dev/sda'
+check "wipefs -a on an image"        pass 'wipefs -a disk.img'
+check "mkfs on an image"             pass 'mkfs.ext4 -F disk.img'
+check "mkfs on a loop device"        pass 'sudo mkfs.ext4 /dev/loop0'
+check "sgdisk print"                 pass 'sgdisk -p /dev/sda'
+check "sgdisk names a ZFS partition" pass 'sgdisk -c1:ZFS -p /dev/sda'
+check "blkdiscard --help"            pass 'blkdiscard --help'
+check "man mkfs.ext4"                pass 'man mkfs.ext4'
+check "echo the text"                pass "echo 'dd if=/dev/zero of=/dev/sda'"
+check "commit message"               pass 'git commit -m "docs: mkfs.ext4 /dev/sda1 is blocked"'
+check "grep the text"                pass 'grep -rn "wipefs -a /dev/sda" docs'
 
 echo "D19 a large heredoc is judged in time (shlex grows a long word one char at a time)"
 # timed_check <name> <want> <command>: the plugin decision, and under 5 s.
