@@ -16,20 +16,17 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DOCS = ("SPEC.md", "MEASURE.md")
-# a line of the frontmatter that starts at the margin: a plain key, a list item or a comment. Anything else (a flow
-# mapping's brace, a quoted key, `status :`) could say another status than a line reader sees, so it approves nothing.
-PLAIN = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
-OPENING = re.compile(
-    r"^\s*(- +)*([^\W\d][\w-]*:(\s+|$))?"
-)  # what stands before a line's value
-COMMENT = re.compile(r"\s#.*$")
-STATUS = re.compile(r"^status:\s*(.*?)\s*$")
-APPROVED = frozenset({"approved", '"approved"', "'approved'"})
+# Read by position, not as YAML. A line at the margin sits inside another value only when a quote or a bracket opened
+# above it, so the mark counts when no line above it starts a value with one (or with a YAML anchor, tag or alias).
+KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
+OPENS = re.compile(r"\s*(- +)*([^\W\d][\w-]*:\s+)?[\"'{\[&!*?]")
+MARK = re.compile(r"status:\s+(approved|\"approved\"|'approved')\s*")
+STATUS = re.compile(r"[\"']?status[\"']?\s*:")
 SECONDS = 20
 REASONS = {
     "feature-path": "준 폴더가 이 저장소의 docs/features/<이름> 이 아니다",
     "feature-docs": "기능 폴더에 SPEC.md 나 MEASURE.md 가 없다",
-    "feature-approval": "SPEC.md 와 MEASURE.md 머리에 모두 status: approved 가 있어야 한다",
+    "feature-approval": "SPEC.md 와 MEASURE.md 머리에 모두 status: approved 가 있어야 한다(따옴표나 괄호로 시작하는 값보다 위에 쓴다)",
     "feature-design": "MEASURE.md 의 측정 설계가 모자라다(measure-check.py design)",
     "feature-criteria": "MEASURE.md 에 읽을 수 있는 「완료 기준요건」 표가 없다",
 }
@@ -56,26 +53,22 @@ def in_place(folder: Path) -> bool:
     return git(folder, "--git-common-dir") == git(project, "--git-common-dir")
 
 
-def closes(line: str) -> bool:
-    """A bracket or quote that opens the line's value closes on that line: what follows is not its content."""
-    value = COMMENT.sub("", OPENING.sub("", line)).strip()
-    if value[:1] in ("{", "["):
-        return all(value.count(a) == value.count(b) for a, b in ("{}", "[]"))
-    return value[:1] not in ("'", '"') or (len(value) > 1 and value[-1] == value[0])
-
-
 def approved(doc: Path) -> bool:
-    """The frontmatter says `status: approved`, and nothing else about the status."""
+    """The frontmatter says `status: approved` once, above any value that could run over several lines."""
     lines = doc.read_text(encoding="utf-8").splitlines()
     if not lines or lines[0].strip() != "---":
         return False
     end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
-    filled = [x for x in lines[1:end] if x.strip()]
-    head = [x for x in filled if not x[0].isspace()]
-    if not all(map(PLAIN.match, head)) or not all(map(closes, filled)):
+    head = [x for x in lines[1:end] if x.strip()]
+    at = next((i for i, x in enumerate(head) if STATUS.match(x)), None)
+    if at is None or not MARK.fullmatch(head[at]):
         return False
-    said = [m.group(1) for m in map(STATUS.match, head) if m]
-    return bool(said) and all(value in APPROVED for value in said)
+    above = head[:at]
+    if any(OPENS.match(x) for x in above):
+        return False
+    if not all(KEY.match(x) for x in above if not x[0].isspace()):
+        return False
+    return not any(STATUS.match(x) for x in head[at + 1 :])
 
 
 def check(command: str, doc: Path) -> bool:
