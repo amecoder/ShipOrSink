@@ -37,17 +37,24 @@ approved_by: 사용자 (2026-12-28 「완료하고 릴리즈 및 적용 다하�
 
 | # | 기준요건 | 확인 명령 | 통과 기준 | 결과 |
 |---|---|---|---|---|
-| K1 (AC-01) | 켜져 있고 승인됐을 때만 시작하게 한다 | `bash tests/test-one-switch.sh OS-001` | exit 0 | |
-| K2 (AC-02) | `until` 대로 PR 이나 머지에서 끝난다 | `bash tests/test-one-switch.sh OS-002` | exit 0 | |
-| K3 (AC-03) | 적힌 태그의 릴리스만 연다 | `bash tests/test-one-switch.sh OS-003` | exit 0 | |
-| K4 (AC-04) | 대화가 차면 비울 틈을 준다 | `bash tests/test-one-switch.sh OS-004` | exit 0 | |
-| K5 (AC-05) | 새 대화가 같은 단계를 넘겨받는다 | `bash tests/test-one-switch.sh OS-005` | exit 0 | |
-| K6 (AC-06) | 못 비워도 멈추지 않는다 | `bash tests/test-one-switch.sh OS-006` | exit 0 | |
-| K7 (AC-07) | 원격에서 시작한 일도 비운다 | `bash tests/test-one-switch.sh OS-007` | exit 0 | |
-| K8 (AC-08) | 패널에서 켜고 끄면 설정이 바뀐다 | `bash tests/test-one-switch.sh OS-008` | exit 0 | |
-| K9 (AC-09) | 끄면 지금과 같다 | `bash tests/test-one-switch.sh OS-009` | exit 0 | |
-| K10 (AC-01, AC-05) | 앱에서 비우며 묻지 않고 적힌 데까지 간다 | — | 수동 | |
+| K1 (AC-01) | 켜져 있고 승인됐을 때만 시작하게 한다 | `bash tests/test-one-switch.sh OS-001` | exit 0 | PASS — exit 0, 끝 줄 「PASS=20 FAIL=0」 |
+| K2 (AC-02) | `until` 대로 PR 이나 머지에서 끝난다 | `bash tests/test-one-switch.sh OS-002` | exit 0 | PASS — exit 0, 끝 줄 「PASS=27 FAIL=0」 |
+| K3 (AC-03) | 적힌 태그의 릴리스만 연다 | `bash tests/test-one-switch.sh OS-003` | exit 0 | PASS — exit 0, 끝 줄 「PASS=63 FAIL=0」 |
+| K4 (AC-04) | 대화가 차면 비울 틈을 준다 | `bash tests/test-one-switch.sh OS-004` | exit 0 | PASS — exit 0, 끝 줄 「PASS=17 FAIL=0」 |
+| K5 (AC-05) | 새 대화가 같은 단계를 넘겨받는다 | `bash tests/test-one-switch.sh OS-005` | exit 0 | PASS — exit 0, 끝 줄 「PASS=41 FAIL=0」 |
+| K6 (AC-06) | 못 비워도 멈추지 않는다 | `bash tests/test-one-switch.sh OS-006` | exit 0 | PASS — exit 0, 끝 줄 「PASS=25 FAIL=0」 |
+| K7 (AC-07) | 원격에서 시작한 일도 비운다 | `bash tests/test-one-switch.sh OS-007` | exit 0 | PASS — exit 0, 끝 줄 「PASS=2 FAIL=0」 |
+| K8 (AC-08) | 패널에서 켜고 끄면 설정이 바뀐다 | `bash tests/test-one-switch.sh OS-008` | exit 0 | PASS — exit 0, 끝 줄 「PASS=6 FAIL=0」 |
+| K9 (AC-09) | 끄면 지금과 같다 | `bash tests/test-one-switch.sh OS-009` | exit 0 | PASS — exit 0, 끝 줄 「PASS=12 FAIL=0」 |
+| K10 (AC-01, AC-05) | 앱에서 비우며 묻지 않고 적힌 데까지 간다 | — | 수동 | 아직 재지 않음 |
 
 ## 결과
 
-<ship 전에 같은 명령으로 다시 재서 적는다>
+2026-12-29, 커밋 `9cd9dba` 와 시험 틀 한 줄, 리눅스.
+
+- `measure-check.py criteria --run`: CRITERIA 9/9 (수동 1). 새 시험은 구현 전 58개 실패에서 0개 실패가 됐다
+- 기준선과 같은 자리: 찬 대화의 Stop 훅이 비우기를 시킨 것 0번 → 1번, 비운 뒤의 새 세션이 이어 간 것 0번 → 1번, 승인된 태그의 `git tag`·`gh release create` 는 모두 머지된 뒤 exit 2 → 0, 패널의 `auto_continue` 0 → 있음. 스텔스 중 컨텍스트 가드는 그대로 조용하다
+- 실제 엔진: 앱과 같은 방식(stream-json, Claude Code 2.1.358)으로 띄운 세션에서 승인 글 하나로 시작해 한 번 비우고, 질문 0번으로 `until: pr` 에서 끝났다. 162초. 플러그인 복사본의 설정 값(기준 25%)과 `gh` 는 시험용이다. 첫 실행에서는 하위 에이전트의 보고가 스텔스를 멈추는 문제가 나와 고쳤다
+- 전체 검사: 셸 63묶음, bats 467개(건너뜀 19) 실패 0. `test-measure-criteria-wiring.sh` 는 시험 틀에 `until:` 을 더한 뒤 다시 돌렸다
+- 리뷰: codex 세 번, [필수] 9·5·0
+- 남은 것: K10. 데스크톱 앱에서 처음부터 끝까지 돌려 본다. 그때까지 판정하지 않는다

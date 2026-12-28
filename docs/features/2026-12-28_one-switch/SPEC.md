@@ -18,7 +18,7 @@ approved_by: 사용자 (2026-12-28 「완료하고 릴리즈 및 적용 다하�
 
 ## 용어
 
-- **승인된 일**: 기능 폴더의 `SPEC.md`·`TC.md`·`DESIGN.md`·`MEASURE.md` 머리에 모두 `status: approved` 가 있고, `done.sh.approved` 와 측정 설계, 「완료 기준요건」 표가 있는 일. 스텔스 시작 점검이 보는 것에 `MEASURE.md` 의 승인 표시를 더한 것이다
+- **승인된 일**: 기능 폴더의 `SPEC.md`·`TC.md`·`DESIGN.md`·`MEASURE.md` 머리에 모두 `status: approved` 가 있고, `done.sh.approved` 와 측정 설계, 「완료 기준요건」 표가 있는 일. 스텔스 시작 점검이 보는 것에 `MEASURE.md` 의 승인 표시를 더한 것이다(스위치를 켰을 때만)
 - **끝나는 곳**: `SPEC.md` 머리의 `until:` 값. `pr`, `merge`, `release` 가운데 하나다
 
 ## Acceptance Criteria
@@ -38,9 +38,9 @@ approved_by: 사용자 (2026-12-28 「완료하고 릴리즈 및 적용 다하�
 | 곳 | 바꾸는 것 |
 |---|---|
 | `plugins/sos/scripts/sos_stealth.py` | `until`·`release_tag` 읽기와 시작 점검, 작업 상태 `pr`, `MEASURE.md` 승인 점검 |
-| `plugins/sos/hooks/stealth_guard.py`, `sos_stealth_cmds.py` | 끝나는 곳에 맞춘 머지·태그·릴리스 판정 |
+| `plugins/sos/hooks/stealth_guard.py`, `plugins/sos/scripts/sos_stealth_until.py` (새) | 끝나는 곳에 맞춘 머지·태그·릴리스 판정 |
 | `plugins/sos/hooks/stealth_loop.py` | 사용량이 차면 비우기를 시키고, 접수되면 턴을 끝내게 둔다 |
-| `plugins/sos/hooks/stealth_handoff.py` (새) | 비우며 끝난 세션이 남긴 표시를 새 세션이 넘겨받는다 |
+| `plugins/sos/hooks/stealth_handoff.py` (새) | 비우며 끝난 세션이 남긴 표시를 새 세션이 넘겨받는다. 저장된 목록이 없으면 첫 턴을 깨운다 |
 | `plugins/sos/scripts/sos_continue.py`, `sos_run_to_done.py` | `--feature` 요청은 이 세션이 돌리는 스텔스의 폴더일 때만 받는다 |
 | `plugins/sos-continue/hooks/continue.ts` | 스텔스의 요청이면 원격이어도 받는다. 건너뛰면 스텔스를 다시 잇는다 |
 | `plugins/sos/hooks/run_to_done.py` | 알림 문구. 승인되면 스텔스를 시작하게 한다 |
@@ -53,6 +53,8 @@ approved_by: 사용자 (2026-12-28 「완료하고 릴리즈 및 적용 다하�
 - **P2**: mod 가 비우기를 건너뛰었을 때 새 턴을 스스로 시작할 수 있다
 
 둘 가운데 하나라도 안 되면 구현하지 않고 멈춰서 알린다.
+
+2026-12-28 별도 세션(Claude Code 2.1.358)에서 둘 다 됐다. 앱 창이 아니라 터미널에서 확인했다.
 
 ## 바뀌는 결정
 
