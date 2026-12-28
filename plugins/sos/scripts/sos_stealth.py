@@ -8,11 +8,12 @@ from __future__ import annotations
 # (stealth_loop.py, stealth_guard.py, restate_gate.py) read it and the model
 # changes it only through this CLI (stealth_guard blocks direct writes).
 #
-#   start  --feature-dir D --task ID:title:AC-01,AC-02 ... [--max-stops N]
+#   (where the run ends is SPEC.md's `until:`, sos_stealth_until)
+#   start  --feature-dir D --task ID:title:AC-01,AC-02 ... [--max-stops N] [--switch]
 #                       start check + new state; every task names its ACs (sos_stealth_scope)
 #                       and the feature's MEASURE.md passes `measure-check.py design` and `criteria`
 #   status | path                                              print state JSON / its path
-#   task ID [--status active|merged|draft] [--pr N] [--note T] [--stage S] [--retried]
+#   task ID [--status active|merged|draft|pr] [--pr N] [--note T] [--stage S] [--retried]
 #   freeze                                                     done.sh -> done.sh.frozen, once
 #                       (an equal frozen copy from an earlier task passes)
 #   done-check          run done.sh, judge only merged + current task ACs (0 / 1 fail / 2 broken)
@@ -29,7 +30,6 @@ import contextlib
 import fcntl
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +38,9 @@ from pathlib import Path
 from collections.abc import Generator
 from typing import Any
 
+import sos_stealth_until as ends  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
+from sos_option import option  # pyright: ignore[reportMissingImports]
+from sos_run_to_done import approved  # pyright: ignore[reportMissingImports]
 from sos_stealth_scope import (  # pyright: ignore[reportMissingImports]
     copies_match,
     done_acs,
@@ -48,8 +51,8 @@ from sos_stealth_scope import (  # pyright: ignore[reportMissingImports]
 )
 
 DOC_NAMES = ("SPEC.md", "TC.md", "DESIGN.md")
-DONE_TASK = frozenset({"merged", "draft"})
-APPROVED_RE = re.compile(r"^status:\s*approved\s*$", re.MULTILINE)
+ON = frozenset({"true", "1", "yes", "on"})
+DONE_TASK = frozenset({"merged", "draft", "pr"})
 DEFAULT_MAX_STOPS = 300
 
 
@@ -183,16 +186,16 @@ def next_task(state: dict[str, Any]) -> str | None:
     return None
 
 
-def approval_problems(root: Path, feature_dir: str) -> list[str]:
+def approval_problems(root: Path, feature_dir: str, switch: bool) -> list[str]:
     fd = root / feature_dir
     out = []
-    for name in DOC_NAMES:
+    # with run_to_done on, the start asks nobody: the measure document needs its own approval too
+    for name in (*DOC_NAMES, "MEASURE.md") if switch else DOC_NAMES:
         p = fd / name
         if not p.is_file():
             out.append(f"{feature_dir}/{name} 가 없어.")
             continue
-        head = "\n".join(p.read_text(encoding="utf-8").splitlines()[:15])
-        if not APPROVED_RE.search(head):
+        if not approved(p):
             out.append(
                 f"{feature_dir}/{name} 머리에 `status: approved` 가 없어(사람 승인 기록)."
             )
@@ -248,7 +251,9 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
     a.feature_dir = fd.relative_to(root).as_posix()
     from sos_stealth_merge import measure_problems  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
-    problems = approval_problems(root, a.feature_dir)
+    # the option reaches hooks for certain and this script only from the user's settings: the hook's command says it
+    switch = a.switch or option("run_to_done", "false").strip().lower() in ON
+    problems = approval_problems(root, a.feature_dir, switch)
     problems += measure_problems(root / a.feature_dir, "design")
     problems += measure_problems(root / a.feature_dir, "criteria")
     b = branch_of(cwd) or ""
@@ -269,6 +274,8 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         problems += start_problems(
             tasks, approved.read_text(encoding="utf-8", errors="replace")
         )
+    until, tag, why = ends.read(root / a.feature_dir / "SPEC.md", len(tasks))
+    problems += why
     if a.max_stops < 1:
         problems.append("--max-stops 는 1 이상이야.")
     if problems:
@@ -285,6 +292,8 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
         "session_id": "",
         "feature_dir": a.feature_dir,
         "branch": b,
+        "until": until,
+        "release_tag": tag,
         "tasks": tasks,
         "current": tasks[0]["id"],
         "stops": 0,
@@ -306,12 +315,78 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_task(path: Path, state: dict[str, Any], a: argparse.Namespace) -> int:
+def gh(cwd: Path, *args: str) -> str:
+    """Output of a gh command, "" when it fails."""
+    from sos_stealth_merge import run  # pyright: ignore[reportMissingImports]
+
+    if os.environ.get("GH_REPO"):
+        return ""  # the answer would be about another repository
+    rc, out = run(["gh", *args], cwd, 60, merge_err=False)
+    return out.strip() if rc == 0 else ""
+
+
+def status_problem(
+    cwd: Path, state: dict[str, Any], tid: str, status: str | None, pr: str
+) -> str:
+    """Why a task may not end this way in a run that ends at `until`, or ""."""
+    only_pr = state.get("until") == "pr"
+    if status == "merged" and only_pr:
+        return "이 스텔스는 PR 까지야(until: pr). 머지하지 않고 --status pr 로 적어."
+    if status == "pr" and not only_pr:
+        return "--status pr 은 until: pr 일 때만 써."
+    head = git(cwd, "rev-parse", "HEAD")
+    if status == "pr" and (not head or (state.get("pr_ok") or {}).get(pr) != head):
+        return (
+            f"지금 커밋이 관문을 통과해야 해: sos_stealth.py merge-ok --pr {pr or 'N'}"
+        )
+    if status == "merged" and state.get("until") == "release":
+        if pr not in (state.get("merge_ok") or {}):
+            return f"릴리스까지 가는 스텔스는 관문을 통과한 PR 만 머지로 적어: sos_stealth.py merge-ok --pr {pr or 'N'}"
+        if any(str(t.get("pr") or "") == pr for t in state["tasks"] if t["id"] != tid):
+            return f"PR {pr} 는 다른 작업의 것이야. 이 작업의 PR 번호를 적어."
+    return ""
+
+
+def merge_commit(cwd: Path, pr: str) -> str:
+    """The commit the merged PR left on the default branch, "" when it is not merged."""
+    query = 'select(.state == "MERGED") | .mergeCommit.oid'
+    return gh(cwd, "pr", "view", pr, "--json", "state,mergeCommit", "--jq", query)
+
+
+def finish_problem(cwd: Path, state: dict[str, Any]) -> str:
+    """A run that ends with a release is not finished before that release is published."""
+    tag = ends.open_tag(state)
+    query = "select(.isDraft | not) | .tagName"
+    if not tag or tag == gh(
+        cwd, "release", "view", tag, "--json", "tagName,isDraft", "--jq", query
+    ):
+        if not tag or ends.same_on_remote(cwd, tag, git):
+            return ""
+        return f"원격의 태그 {tag} 를 읽지 못했거나 여기의 태그와 다른 커밋이야. 한 번 더 해 보고, 같으면 `pause --reason <이유>` 로 멈춰."
+    return f"GitHub 릴리스 {tag} 가 없어. 릴리스를 낸 뒤 끝내. 낼 수 없으면 `pause --reason <이유>` 로 멈춰."
+
+
+def cmd_task(
+    cwd: Path, path: Path, state: dict[str, Any], a: argparse.Namespace
+) -> int:
     hit = [t for t in state["tasks"] if t["id"] == a.id]
     if not hit:
         print(f"[sos stealth] 그런 작업이 없어: {a.id}", file=sys.stderr)
         return 1
     t = hit[0]
+    pr = str(a.pr or t.get("pr") or "")
+    why = status_problem(cwd, state, a.id, a.status, pr)
+    if why:
+        print(f"[sos stealth] {why}", file=sys.stderr)
+        return 1
+    if a.status == "merged" and state.get("until") == "release":
+        t["commit"] = merge_commit(cwd, pr)
+        if not t["commit"]:
+            print(
+                f"[sos stealth] PR {pr} 가 GitHub 에서 머지된 것을 확인하지 못했어.",
+                file=sys.stderr,
+            )
+            return 1
     for key in ("status", "stage", "note"):
         if getattr(a, key) is not None:
             t[key] = getattr(a, key)
@@ -409,6 +484,14 @@ def cmd_merge_ok(cwd: Path, state: dict[str, Any], pr: int, wait: bool) -> int:
             print("[sos stealth] 돌고 있는 스텔스가 없어.", file=sys.stderr)
             return 1
         path, fresh = found
+        if fresh.get("until") == "pr":
+            fresh.setdefault("pr_ok", {})[str(pr)] = head
+            save(path, fresh)
+            print(
+                f"관문을 통과했어. 이 스텔스는 PR 까지라 머지하지 않아. "
+                f"`task {fresh.get('current')} --status pr --pr {pr}` 로 적어."
+            )
+            return 0
         fresh.setdefault("merge_ok", {})[str(pr)] = head
         no_ci_heads = fresh.setdefault("merge_no_ci", {})
         if no_ci:
@@ -433,12 +516,13 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("start")
     s.add_argument("--feature-dir", required=True)
     s.add_argument("--task", action="append", default=[])
+    s.add_argument("--switch", action="store_true")
     s.add_argument("--max-stops", type=int, default=DEFAULT_MAX_STOPS)
     sub.add_parser("status")
     sub.add_parser("path")
     t = sub.add_parser("task")
     t.add_argument("id")
-    t.add_argument("--status", choices=["pending", "active", "merged", "draft"])
+    t.add_argument("--status", choices=["pending", "active", "merged", "draft", "pr"])
     t.add_argument("--stage")
     t.add_argument("--note")
     t.add_argument("--pr", type=int)
@@ -500,12 +584,16 @@ def main(argv: list[str] | None = None) -> int:
             print("[sos stealth] 이미 끝난 스텔스야.", file=sys.stderr)
             return 1
         if a.cmd == "task":
-            return cmd_task(path, state, a)
+            return cmd_task(cwd, path, state, a)
         if a.cmd == "freeze":
             return cmd_freeze(cwd, state)
         if a.cmd == "pause":
             state.update(paused=True, pause_reason=a.reason)
         elif a.cmd == "finish":
+            why = finish_problem(cwd, state)
+            if why:
+                print(f"[sos stealth] {why}", file=sys.stderr)
+                return 1
             state.update(status="finished", paused=False)
         save(path, state)
     return 0

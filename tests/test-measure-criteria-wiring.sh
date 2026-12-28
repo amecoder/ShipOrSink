@@ -32,7 +32,7 @@ OK_ROW='| K1 (AC-01) | 저장소를 읽을 수 있다 | `git status --short` | e
 srepo() {
   local r; r="$(mk_repo)"; TMPS+=("$r")
   mkdir -p "$r/$F" "$r/docs"
-  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\n---\n' >"$r/$F/$d.md"; done
+  for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\nuntil: merge\n---\n' >"$r/$F/$d.md"; done
   measure_doc design "$1" >"$r/$F/MEASURE.md"
   printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\necho "DONE 1/1"\nexit 0\n' >"$r/$F/done.sh"
   chmod +x "$r/$F/done.sh"; cp "$r/$F/done.sh" "$r/$F/done.sh.approved"

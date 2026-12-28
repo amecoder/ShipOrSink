@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Whether a feature folder holds approved work (docs/features/2026-12-28_run-to-done). It only reads.
+"""Approved work (docs/features/2026-12-28_run-to-done, 2026-12-28_one-switch). It only reads.
 
-Approved: the folder is docs/features/<name> of this repository (any of its worktrees), its SPEC.md and MEASURE.md
-both say `status: approved` in the frontmatter, `measure-check.py design` passes and the 「완료 기준요건」 table reads.
-sos_continue.py asks before it lets run_to_done clear a conversation. refusal() gives the reason word, None to go on.
+approved(): a document's frontmatter says `status: approved`; a stealth run starts only on documents that do
+(sos_stealth.py). refusal(): sos_continue.py asks before a request that names a feature folder clears a conversation:
+the folder is docs/features/<name> of this repository (any of its worktrees) and this session drives its stealth run,
+whose start judged the documents and keeps them locked. It gives the reason word, None to go on.
 """
 
 from __future__ import annotations
@@ -11,24 +12,19 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-DOCS = ("SPEC.md", "MEASURE.md")
 # Read by position, not as YAML. A line at the margin sits inside another value only when a quote or a bracket opened
 # above it, so the mark counts when no word above it starts with one.
 KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
 OPENS = re.compile(r"(^|\s)[\"'{\[]")
-MARK = re.compile(r"status:\s+(approved|\"approved\"|'approved')\s*")
-STATUS = re.compile(r"[\"']?status[\"']?\s*:")
+CLOSED = re.compile(
+    r"""[^\W\d][\w-]*:\s+("[^"\\]*"|'[^']*')\s*"""
+)  # one line, opened and closed
 SECONDS = 20
 REASONS = {
     "feature-path": "준 폴더가 이 저장소의 docs/features/<이름> 이 아니다",
-    "feature-docs": "기능 폴더에 SPEC.md 나 MEASURE.md 가 없다",
-    "feature-approval": "SPEC.md 와 MEASURE.md 머리에 모두 status: approved 가 있어야 한다(따옴표나 괄호로 시작하는 값보다 위에 쓴다)",
-    "feature-design": "MEASURE.md 의 측정 설계가 모자라다(measure-check.py design)",
-    "feature-criteria": "MEASURE.md 에 읽을 수 있는 「완료 기준요건」 표가 없다",
+    "feature-run": "이 세션이 돌리는 스텔스의 기능 폴더가 아니다. 스텔스를 시작한 일만 이렇게 비운다",
 }
 
 
@@ -53,51 +49,62 @@ def in_place(folder: Path) -> bool:
     return git(folder, "--git-common-dir") == git(project, "--git-common-dir")
 
 
-def approved(doc: Path) -> bool:
-    """The frontmatter says `status: approved` once, above any value that could run over several lines."""
-    lines = doc.read_text(encoding="utf-8").splitlines()
+def head_value(doc: Path, key: str) -> str | None:
+    """The value of `key:` in the frontmatter when it stands there once, above any value that could run over several
+    lines and with nothing indented right under it. None otherwise."""
+    try:
+        lines = doc.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
     if not lines or lines[0].strip() != "---":
-        return False
+        return None
     end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
     head = [x for x in lines[1:end] if x.strip()]
-    at = next((i for i, x in enumerate(head) if STATUS.match(x)), None)
-    if at is None or not MARK.fullmatch(head[at]):
-        return False
-    above = head[:at]
-    if any(OPENS.search(x) for x in above if not x.lstrip().startswith("#")):
-        return False
+    any_spelling = re.compile(rf"[\"']?{re.escape(key)}[\"']?\s*:")
+    at = next((i for i, x in enumerate(head) if any_spelling.match(x)), None)
+    if at is None or not head[at].startswith(f"{key}: "):
+        return None
+    above, below = head[:at], head[at + 1 :]
+    if any(
+        OPENS.search(x)
+        for x in above
+        if not x.lstrip().startswith("#") and not CLOSED.fullmatch(x)
+    ):
+        return None
     if not all(KEY.match(x) for x in above if not x[0].isspace()):
-        return False
-    below = head[at + 1 :]
+        return None
     if below and below[0][0].isspace():
-        return False  # an indented line right under the mark goes on with its value
-    return not any(STATUS.match(x) for x in below)
+        return None  # an indented line right under it goes on with its value
+    if any(any_spelling.match(x) for x in below):
+        return None
+    value = head[at].split(":", 1)[1].strip()
+    return value[1:-1] if value[:1] in "\"'" and value[-1:] == value[:1] else value
 
 
-def check(command: str, doc: Path) -> bool:
-    run = subprocess.run(
-        [sys.executable, str(HERE / "measure-check.py"), command, str(doc)],
-        capture_output=True,
-        timeout=SECONDS,
-        check=False,
+def approved(doc: Path) -> bool:
+    """The frontmatter says `status: approved`."""
+    return head_value(doc, "status") == "approved"
+
+
+def driven(folder: Path) -> bool:
+    """This session drives an unpaused stealth run of that feature."""
+    from sos_stealth import active, load  # pyright: ignore[reportMissingImports]  # it imports this module
+
+    found = load(folder)
+    top = git(folder, "--show-toplevel")
+    if found is None or top is None or not active(found[1]):
+        return False
+    state = found[1]
+    return (
+        state.get("session_id") == os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        and (top / str(state.get("feature_dir") or "")).resolve() == folder
     )
-    return run.returncode == 0
 
 
 def refusal(given: str) -> str | None:
-    """Why the folder is not approved work (a key of REASONS), or None when it is."""
+    """Why this folder's work may not clear the conversation (a key of REASONS), or None when it may."""
     folder = Path(given).resolve()
     # as given too: resolving takes `missing/..` away
     if not Path(given).is_dir() or not in_place(folder):
         return "feature-path"
-    docs = [folder / name for name in DOCS]
-    # a linked document could be another feature's approval
-    if any(doc.is_symlink() or not doc.is_file() for doc in docs):
-        return "feature-docs"
-    if not all(approved(doc) for doc in docs):
-        return "feature-approval"
-    measure = docs[1]
-    if not check("design", measure):
-        return "feature-design"
-    # `design` lets a document without the table pass (older ones): `criteria` does not
-    return None if check("criteria", measure) else "feature-criteria"
+    return None if driven(folder) else "feature-run"
