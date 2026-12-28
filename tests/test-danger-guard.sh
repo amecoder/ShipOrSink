@@ -655,6 +655,8 @@ disk_check "after another command"   'lsblk && sudo wipefs -a /dev/sdb'
 disk_check "inside bash -c"          "bash -c 'mkfs.ext4 /dev/sdb1'"
 disk_check "wipefs -ba cluster"      'sudo wipefs -ba /dev/sda'
 disk_check "sudo -nu root cluster"   'sudo -nu root nvme sanitize /dev/nvme0 --sanact=2'
+disk_check "doas -nu root cluster"   'doas -nu root mkfs.ext4 /dev/sda1'
+disk_check "timeout -vs TERM cluster" 'timeout -vs TERM 10 wipefs -a /dev/sda'
 disk_check "dd to a network disk"    'sudo dd if=a.img of=/dev/nbd0'
 disk_check "mkfs on its partition"   'sudo mkfs.ext4 /dev/nbd0p1'
 check "sudo -nu root rm -rf /etc"    deny 'sudo -nu root rm -rf /etc'
