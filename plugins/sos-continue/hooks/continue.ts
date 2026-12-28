@@ -20,7 +20,7 @@ export const ACCEPTED =
 export const NOTICE =
   '[sos-continue] /sos-clear 를 쓸 수 있다. 사용자에게 대화 비우기를 부탁할 때 /clear 대신 /sos-clear 를 알려 준다. 앱에서 /clear 는 세션을 꺼서 열린 작업이 저절로 이어지지 않을 수 있다.'
 const TYPED = 'sos-clear'
-const TYPED_LINE = /^\s*\/sos-clear(\s|$)/
+const TYPED_LINE = /^\s*\/sos-clear\s*$/
 // The script prints a fresh 16-hex id each run (secrets.token_hex(8)); an id seen before is refused.
 const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9_-]{1,128})$/m
 // Read on the line with markdown emphasis and a heading mark taken off, as sos's save hook reads it
@@ -56,6 +56,8 @@ let lastOrigin: string | null = null
 let prompts = 0 // every prompt counts; a clear goes ahead only if none came since its turn ended
 let cancelled = false
 let latest = 0 // the clear on its way: a newer one takes its place, so two never run
+let running = 0 // the clear whose /clear has not answered yet (0: none)
+let unregistered = false // /sos-clear could not be registered: no notice names it
 
 const stamp = (ms: number): string => new Date(ms).toLocaleString('sv-SE')
 
@@ -203,15 +205,18 @@ const schedules = async ($: EngineInterface): Promise<string | null> => {
 const clearLater = ($: EngineInterface, who: string, seen: number): void => {
   const mine = ++latest
   $.clock.after(CLEAR_DELAY_MS, async () => {
-    if (mine !== latest) return
+    if (mine !== latest || running !== 0) return
     if (prompts !== seen) {
       if (who === TYPED) $.ui.toast('sos-continue: 새 글이 와서 비우지 않았어. 비우려면 /sos-clear 를 다시 입력해 줘.')
       return note($, 'cancel', { id: who, why: 'prompt' })
     }
+    running = mine
     try {
       await $.command.run({ command: 'clear' })
+      if (running === mine) running = 0
       await note($, 'clear', { id: who })
     } catch (err) {
+      if (running === mine) running = 0
       await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
       const what = who === TYPED ? '비우지 못했어' : '자동으로 비우지 못했다'
       $.ui.toast(`sos-continue: ${what}. /clear 를 직접 입력해 줘.`)
@@ -262,7 +267,7 @@ export const register: Register = on => {
     surface = e.surface
     await $.command.register({ name: 'sos-continue', description: 'sos-continue 기록 보기 (reset 이면 비우기)', argumentHint: '[reset]', immediate: true })
     // not immediate: typed while an answer is being written, it runs once that turn has ended
-    await $.command.register({ name: TYPED, description: '세션을 켠 채 대화를 비우고 열린 작업을 이어 간다' })
+    unregistered = await $.command.register({ name: TYPED, description: '세션을 켠 채 대화를 비우고 열린 작업을 이어 간다' }).then(() => false, () => true)
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -271,7 +276,14 @@ export const register: Register = on => {
   on('command.run', { command: TYPED }, async $ => ({ text: await typedClear($), isTextDisplayOnly: true }))
 
   on('classic.SessionStart', async ($, e, next) => {
+    const source = (e as { source?: string }).source
+    if (source === 'clear' || source === 'resume') {
+      // another conversation now: a clear still waiting was meant for the one before
+      latest += 1
+      running = 0
+    }
     const started = await next(e)
+    if (unregistered) return started
     return { ...started, additionalContext: [...(started.additionalContext ?? []), NOTICE] }
   }).catch(($, e, next) => next(e))
 
