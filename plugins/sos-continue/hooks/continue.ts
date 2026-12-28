@@ -26,7 +26,8 @@ export const NOTICE =
   '[sos-continue] /sos-clear 를 쓸 수 있다. 사용자에게 대화 비우기를 부탁할 때 /clear 대신 /sos-clear 를 알려 준다. 앱에서 /clear 는 세션을 꺼서 열린 작업이 저절로 이어지지 않을 수 있다.'
 const TYPED = 'sos-clear'
 const APP_ENTRY = 'claude-desktop'
-const OWN_NEWS = /^\s*<(agent-message|task-notification)[\s>]/
+// the whole text is such reports, as in the sos plugin's stealth_loop.py (HANDBACK): words beside one are a person's
+const OWN_NEWS = /^\s*(?:<(agent-message|task-notification)(?:\s[^>]*)?>(?:(?!<\/\1>)[\s\S])*<\/\1>\s*)+$/
 const TYPED_LINE = /^\s*\/sos-clear\s*$/
 // The script prints a fresh 16-hex id each run (secrets.token_hex(8)); an id seen before is refused.
 const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9_-]{1,128})$/m

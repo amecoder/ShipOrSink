@@ -105,6 +105,7 @@ os_001() {
   chk "the rule's command says so" contains "$text" 'start --switch --feature-dir'
   repo; printf -- '---\nstatus: "approved"\nuntil: merge\n---\n' >"$R/$F/SPEC.md"; start; is "a quoted value above until" 0 "$RC"
   repo; printf -- '---\ntags: [ui, api]\nstatus: approved\nuntil: merge\n---\n' >"$R/$F/SPEC.md"; RUN=false start; is "a list on one line above the mark" 0 "$RC"
+  repo; printf -- '---\nuntil: merge\ntags: [ui, # api]\nstatus: approved\n]\n---\n' >"$R/$F/SPEC.md"; RUN=false start; is "a list a comment leaves open: not approved" 1 "$RC"
 }
 
 os_002() {
@@ -145,6 +146,8 @@ os_003() {
   is "a tag on unmerged work is not pushed" 2 "$(guard 'git push origin v1.2.0')"; is "nor released" 2 "$(guard 'gh release create v1.2.0')"
   git -C "$R" update-ref refs/remotes/origin/master feat/demo; git -C "$R" remote set-head origin main
   is "nor pushed when only an old master holds it" 2 "$(guard 'git push origin v1.2.0')"
+  git -C "$R" remote set-head origin -d; is "nor without a record of the default branch" 2 "$(guard 'git push origin v1.2.0')"
+  git -C "$R.git" symbolic-ref HEAD refs/heads/main; is "nor when only the remote says it is main" 2 "$(guard 'git push origin v1.2.0')"
   git -C "$R" tag -f v1.2.0 origin/main >/dev/null
   for c in 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0'; do is "passes: $c" 0 "$(guard "$c")"; done
   is "no release before the tag is pushed" 2 "$(guard 'gh release create v1.2.0')"

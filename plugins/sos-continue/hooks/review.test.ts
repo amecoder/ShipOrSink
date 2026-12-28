@@ -369,3 +369,13 @@ test('OS-006 a subagent report in the last turn does not take the clear back, a 
   await clock.advance(5_000)
   expect(w.clears).toBe(1)
 })
+
+test('OS-006 a person quoting a report and asking to stop takes the clear back', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, false, true)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` })
+  await $.prompt.submit({ text: '<agent-message from="a1">보고</agent-message> 잠깐 멈춰', wait: false })
+  await finish($, APPROVED)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})

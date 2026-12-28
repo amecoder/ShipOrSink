@@ -90,6 +90,18 @@ def tagged(args: list[str], tag: str) -> str | None:
     return pos[1] if len(pos) == 2 else "HEAD"
 
 
+def default_refs(at: Path, git: Callable[..., str | None]) -> list[str]:
+    """The remote's default branch: as recorded here, else as the remote says, else every usual name that exists."""
+    named = git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if named:
+        return [named]
+    said = (git(at, "ls-remote", "--symref", "origin", "HEAD") or "").split()
+    if said[:1] == ["ref:"] and said[1].startswith("refs/heads/"):
+        return ["refs/remotes/origin/" + said[1].removeprefix("refs/heads/")]
+    refs = [f"refs/remotes/origin/{b}" for b in USUAL]
+    return [r for r in refs if git(at, "rev-parse", "--verify", "-q", r)]
+
+
 def ships(
     at: Path, state: dict[str, Any], rev: str, git: Callable[..., str | None]
 ) -> bool:
@@ -98,12 +110,11 @@ def ships(
     def holds(old: str, new: str) -> bool:
         return git(at, "merge-base", "--is-ancestor", old, new) is not None
 
-    # the branch the remote names; a repository without that record may use either usual name
-    named = git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
-    bases = [named] if named else [f"refs/remotes/origin/{b}" for b in USUAL]
+    bases = default_refs(at, git)
     commits = [str(t.get("commit") or "") for t in state.get("tasks", [])]
     return (
-        any(holds(rev, b) for b in bases)
+        bool(bases)
+        and all(holds(rev, b) for b in bases)
         and all(commits)
         and all(holds(c, rev) for c in commits)
     )

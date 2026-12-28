@@ -18,9 +18,9 @@ from pathlib import Path
 # above it, so the mark counts when no word above it starts with one.
 KEY = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
 OPENS = re.compile(r"(^|\s)[\"'{\[]")
-# a value that opens and closes on its own line: a simple quote, or a flow list or map with neither inside
+# a value that opens and closes on its own line: a simple quote, or a flow list or map with none of these or a # inside
 CLOSED = re.compile(
-    r"""[^\W\d][\w-]*:\s+("[^"\\]*"|'[^']*'|\[[^\[\]{}"']*\]|\{[^\[\]{}"']*\})\s*"""
+    r"""[^\W\d][\w-]*:\s+("[^"\\]*"|'[^']*'|\[[^\[\]{}"'#]*\]|\{[^\[\]{}"'#]*\})\s*"""
 )
 SECONDS = 20
 REASONS = {
