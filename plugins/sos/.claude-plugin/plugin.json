@@ -90,8 +90,20 @@
     "auto_continue": {
       "type": "boolean",
       "title": "컨텍스트 자동 이어 가기",
-      "description": "켜면 컨텍스트 가드가 기준을 넘었을 때 Claude 가 조건(지금 일을 검증까지 끝냄, 사용자 결정을 기다리지 않음, 백그라운드 작업·예약 없음)을 채우면 비우기를 요청하고, sos-continue mod(/sos:mods install continue)가 턴이 끝난 뒤 /clear 를 한 번 실행한다. 새 대화는 저장된 열린 작업으로 이어 간다. 데스크톱 앱에서만 비우고, 터미널·원격 접속·mod 가 없을 때는 지금처럼 /clear 를 부탁한다. 저장·이어 하기 훅(resume_hooks)이 꺼져 있으면 비우지 않는다. 기본 꺼짐.",
+      "description": "켜면 컨텍스트 가드가 기준을 넘었을 때 Claude 가 조건(지금 일을 검증까지 끝냄, 사용자 결정을 기다리지 않음, 백그라운드 작업·예약 없음 — [clear-keepalive] 예약과 [sos-keep] 작업은 세지 않음)을 채우면 비우기를 요청하고, sos-continue mod(/sos:mods install continue)가 턴이 끝난 뒤 /clear 를 한 번 실행한다. 새 대화는 저장된 열린 작업으로 이어 간다. 데스크톱 앱에서만 비우고, 터미널·원격 접속·mod 가 없을 때는 지금처럼 /clear 를 부탁한다. 저장·이어 하기 훅(resume_hooks)이 꺼져 있으면 비우지 않는다. 기본 꺼짐.",
       "default": false
+    },
+    "keep_on_clear": {
+      "type": "boolean",
+      "title": "/clear 때 세션 켜 두기",
+      "description": "켜면 데스크톱 앱에서 /clear 만 쳐도 세션이 꺼지지 않고, 새 대화가 저장된 열린 작업을 입력 없이 이어 간다. 답 끝 「열린 작업」에 이어 할 일((진행 중) 이나 「/clear 뒤에 시작」)이 있을 때 sos-continue mod(/sos:mods install continue)가 자기만 하는 백그라운드 작업 [sos-keep] 을 하나 띄워 둔다. 붙잡힌 세션마다 메모리를 더 쓴다(약 340MB). 앱이 바뀌면 안 될 수 있다. 맥 앱에서는 확인하지 않았다. 기본 꺼짐.",
+      "default": false
+    },
+    "keep_hours": {
+      "type": "number",
+      "title": "세션을 켜 두는 시간",
+      "description": "keep_on_clear 가 세션을 붙잡아 두는 시간. 마지막 답이 끝난 때부터 센다. 1~24 의 정수, 기본 8. 그 밖의 값은 8 로 본다.",
+      "default": 8
     },
     "resume_hooks": {
       "type": "boolean",

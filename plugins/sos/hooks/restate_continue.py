@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The one write-free command a locked turn lets through for auto-continue (docs/features/2026-12-27_auto-continue).
+"""What a locked turn lets through for the sos-continue mod (docs/features/2026-12-27_auto-continue, _28_clear-keep).
 
 `python3 <this plugin's scripts/sos_continue.py> request` asks the sos-continue mod to clear this session after the
 turn. The script writes nothing: it prints a request line that only this session's mod acts on.
@@ -8,15 +8,22 @@ Only the whole command counts, judged before it is split into parts: the program
 path of this plugin's own script (as it resolves, so no `..`, no link elsewhere, no relative path a `cd` could
 redirect) and the one argument `request`, quoted or not. Anything else in the same call (`cd`, a variable, `&&`,
 `;`, a pipe, a redirection, a substitution, a second line) keeps the turn locked.
+
+The mod's own two calls for keep_on_clear pass too: a background `sleep <seconds>` and TaskStop. The engine numbers
+a mod's call `toolu_plugin_…`; the model's calls never carry that, so the model's sleep and TaskStop stay locked.
 """
 
 from __future__ import annotations
 
+import re
 import shlex
 from pathlib import Path
+from typing import Any
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "sos_continue.py"
 SHELL_CHARS = frozenset(";&|<>`$()\n\r\\*?[]{}~#")
+MOD_CALL = "toolu_plugin_"
+SLEEP = re.compile(r"sleep [1-9][0-9]{0,6}")
 
 
 def request_command(command: str) -> bool:
@@ -28,3 +35,17 @@ def request_command(command: str) -> bool:
     except ValueError:
         return False
     return argv == ["python3", str(SCRIPT), "request"]
+
+
+def keep_call(data: dict[str, Any]) -> bool:
+    """True for a mod's own background `sleep <seconds>` or TaskStop call."""
+    if not str(data.get("tool_use_id") or "").startswith(MOD_CALL):
+        return False
+    if data.get("tool_name") == "TaskStop":
+        return True
+    given = data.get("tool_input")
+    if data.get("tool_name") != "Bash" or not isinstance(given, dict):
+        return False
+    return given.get("run_in_background") is True and bool(
+        SLEEP.fullmatch(str(given.get("command") or ""))
+    )
