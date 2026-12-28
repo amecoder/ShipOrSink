@@ -26,6 +26,7 @@ approved_by: 사용자 (2026-12-28 「구현 뒤 설정 만들기」)
 | SC-007-1 | AC-07 | N | 자동 비우기 거절·건너뜀 | 문구에 `/sos-clear` | `mod` |
 | SC-007-2 | AC-07 | N | 가드 알림 세 갈래 | 부탁하는 두 갈래에 `/sos-clear` 와 `/clear` 고르는 조건이 있고, compact 만 켠 갈래에는 없음 | `sh` |
 | SC-007-3 | AC-07 | N | 출력 스타일 | 고르는 규칙이 있음 | `sh` |
+| SC-007-4 | AC-07 | E | `/sos-clear` 등록에 실패한 창에서 자동 비우기 거절·취소·건너뜀 | 문구에 `/clear` 가 있고 `/sos-clear` 는 없음 | `mod` |
 | SC-008-1 | AC-08 | R | 사람이 `/clear` 실행 | 엔진의 비우기 1번, mod 기록·알림 없음 | `mod` |
 | SC-008-2 | AC-08 | N | mod 코드와 시험 중 도구 호출 | `CronCreate` 0번 | `mod` |
 | SC-009-1 | AC-09 | N | 마켓플레이스·폴더·README·mods 설명 | 시험용 mod 0, `/sos-clear` 있음 | `sh` |

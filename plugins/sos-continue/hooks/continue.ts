@@ -57,7 +57,10 @@ let prompts = 0 // every prompt counts; a clear goes ahead only if none came sin
 let cancelled = false
 let latest = 0 // the clear on its way: a newer one takes its place, so two never run
 let running = 0 // the clear whose /clear has not answered yet (0: none)
-let unregistered = false // /sos-clear could not be registered: no notice names it
+let unregistered = false // /sos-clear could not be registered: nothing names it
+
+// The clear to ask a person for: only one that is there.
+const toType = (): string => (unregistered ? '/clear' : `/${TYPED}`)
 
 const stamp = (ms: number): string => new Date(ms).toLocaleString('sv-SE')
 
@@ -161,7 +164,7 @@ const replayed = async ($: EngineInterface, id: string): Promise<string | null> 
   return null
 }
 
-const refuse = (why: string) => `[sos-continue] mod 거절: ${why}. 사용자에게 /sos-clear 를 부탁한다.`
+const refuse = (why: string) => `[sos-continue] mod 거절: ${why}. 사용자에게 ${toType()} 를 부탁한다.`
 
 // Why a request heard in a Bash result is not taken, or null to take it.
 const notTaken = async ($: EngineInterface, sid: string, agentId: unknown): Promise<string | null> => {
@@ -243,7 +246,7 @@ const afterTurn = async (
   const wasCancelled = cancelled
   cancelled = false
   if (!p || p.sid !== (await $.session.id())) {
-    return wasCancelled ? '자동으로 비우지 않았다: 새 글이 들어왔다. /sos-clear 를 직접 입력해 줘.' : null
+    return wasCancelled ? `자동으로 비우지 않았다: 새 글이 들어왔다. ${toType()} 를 직접 입력해 줘.` : null
   }
   await $.store.delete(PENDING)
   const why = (await notNow($, e)) ?? (prompts !== seen ? '새 글이 들어왔다' : null)
@@ -252,7 +255,7 @@ const afterTurn = async (
     return null
   }
   await note($, 'skip', { id: p.id, why })
-  return `자동으로 비우지 않았다: ${why}. /sos-clear 를 직접 입력해 줘.`
+  return `자동으로 비우지 않았다: ${why}. ${toType()} 를 직접 입력해 줘.`
 }
 
 const show = async ($: EngineInterface, args: string): Promise<string> => {

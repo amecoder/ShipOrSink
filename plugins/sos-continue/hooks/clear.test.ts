@@ -13,9 +13,14 @@ const world = (on: any, auto = true) => {
   const w = {
     clears: 0, refuse: false, toasts: [] as string[], specs: [] as any[], tools: [] as string[],
     agents: [] as unknown[], cron: 'No scheduled jobs.', beneath: {} as Record<string, unknown>,
+    failRegister: false,
   }
   mock.store(on, {})
-  on('command.register', (_: any, e: any) => { w.specs.push(e); return { value: { command: e.name } } })
+  on('command.register', (_: any, e: any) => {
+    if (w.failRegister && e.name === 'sos-clear') throw new Error('name taken')
+    w.specs.push(e)
+    return { value: { command: e.name } }
+  })
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SID }))
   on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: auto } } } } }))
@@ -194,6 +199,23 @@ test('SC-007-1 a refused or skipped automatic clear points at /sos-clear', async
   await $.tool.call({ tool: 'Bash', command: REQUEST })
   await $.prompt.submit({ text: '잠깐', origin: { kind: 'composer' }, wait: false })
   expect((await finish($)).text).toContain('/sos-clear 를 직접 입력해 줘')
+})
+
+test('SC-007-4 with /sos-clear not registered, the same three point at /clear', async ($: any, on: any) => {
+  const { w, start } = world(on)
+  w.failRegister = true
+  await start($, 'terminal')
+  const r = await $.tool.call({ tool: 'Bash', command: REQUEST })
+  const said = [(r.context ?? []).join('\n')]
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: REQUEST })
+  said.push((await finish($, '목록 없는 답')).text)
+  await $.tool.call({ tool: 'Bash', command: REQUEST })
+  await $.prompt.submit({ text: '잠깐', origin: { kind: 'composer' }, wait: false })
+  said.push((await finish($)).text)
+  expect(said[0]).toContain('사용자에게 /clear 를 부탁한다')
+  for (const text of said.slice(1)) expect(text).toContain(' /clear 를 직접 입력해 줘')
+  for (const text of said) expect(text).not.toContain('/sos-clear')
 })
 
 test('SC-008-1 a typed /clear passes untouched', async ($: any, on: any) => {
