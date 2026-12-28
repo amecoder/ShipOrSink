@@ -653,6 +653,12 @@ disk_check "dd by-id, piped"         'xz -dc a.img.xz | sudo dd of=/dev/disk/by-
 disk_check "shred a glob"            'shred /dev/sd*'
 disk_check "after another command"   'lsblk && sudo wipefs -a /dev/sdb'
 disk_check "inside bash -c"          "bash -c 'mkfs.ext4 /dev/sdb1'"
+disk_check "wipefs -ba cluster"      'sudo wipefs -ba /dev/sda'
+disk_check "sudo -nu root cluster"   'sudo -nu root nvme sanitize /dev/nvme0 --sanact=2'
+disk_check "dd to a network disk"    'sudo dd if=a.img of=/dev/nbd0'
+disk_check "mkfs on its partition"   'sudo mkfs.ext4 /dev/nbd0p1'
+check "sudo -nu root rm -rf /etc"    deny 'sudo -nu root rm -rf /etc'
+check "sudo -uroot rm -rf /etc"      deny 'sudo -uroot rm -rf /etc'
 
 echo "D26 disk tools in daily work — pass"
 check "dd between files"             pass 'dd if=a.img of=b.img bs=1M'
@@ -667,6 +673,7 @@ check "diskutil list"                pass 'diskutil list'
 check "diskutil info"                pass 'diskutil info /dev/disk2'
 check "wipefs without options"       pass 'wipefs /dev/sda'
 check "wipefs -O output columns"     pass 'wipefs -O OFFSET,LABEL /dev/sda'
+check "sudo -nu root lsblk"          pass 'sudo -nu root lsblk'
 check "wipefs -a on an image"        pass 'wipefs -a disk.img'
 check "mkfs on an image"             pass 'mkfs.ext4 -F disk.img'
 check "mkfs on a loop device"        pass 'sudo mkfs.ext4 /dev/loop0'
