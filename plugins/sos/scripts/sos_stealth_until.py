@@ -18,7 +18,6 @@ from typing import Any
 from sos_run_to_done import head_value  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
 UNTIL = ("pr", "merge", "release")
-USUAL = ("main", "master")
 TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 TAG_VALUES = frozenset({"-m", "--message", "-F", "--file"})
 SHELL_CHARS = frozenset(";&|<>`$()\n\r\\*?[]{}~#")
@@ -90,16 +89,10 @@ def tagged(args: list[str], tag: str) -> str | None:
     return pos[1] if len(pos) == 2 else "HEAD"
 
 
-def default_refs(at: Path, git: Callable[..., str | None]) -> list[str]:
-    """The remote's default branch as recorded here, else every usual name that exists.
-
-    The remote is not asked: the guard has 10 seconds in all, and a hook that runs out of time blocks nothing.
-    """
-    named = git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
-    if named:
-        return [named]
-    refs = [f"refs/remotes/origin/{b}" for b in USUAL]
-    return [r for r in refs if git(at, "rev-parse", "--verify", "-q", r)]
+def default_ref(at: Path, git: Callable[..., str | None]) -> str | None:
+    """The remote's default branch as recorded here. Never guessed from its name, and the remote is not asked:
+    the guard has 10 seconds in all, and a hook that runs out of time blocks nothing."""
+    return git(at, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or None
 
 
 def ships(
@@ -110,11 +103,11 @@ def ships(
     def holds(old: str, new: str) -> bool:
         return git(at, "merge-base", "--is-ancestor", old, new) is not None
 
-    bases = default_refs(at, git)
+    base = default_ref(at, git)
     commits = [str(t.get("commit") or "") for t in state.get("tasks", [])]
     return (
-        bool(bases)
-        and all(holds(rev, b) for b in bases)
+        base is not None
+        and holds(rev, base)
         and all(commits)
         and all(holds(c, rev) for c in commits)
     )

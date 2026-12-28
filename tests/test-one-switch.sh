@@ -32,7 +32,7 @@ repo() {
   measure_doc design >"$R/$F/MEASURE.md"
   printf '#!/bin/sh\ncheck() { echo "PASS $1"; }\ncheck AC-01\ncheck AC-02\necho "DONE 2/2"\n' >"$R/$F/done.sh"; cp "$R/$F/done.sh" "$R/$F/done.sh.approved"
   git -C "$R" add -A; git -C "$R" commit -qm init
-  git init -q --bare "$R.git"; git -C "$R" remote add origin "$R.git"; git -C "$R" push -q origin main
+  git init -q --bare "$R.git"; git -C "$R" remote add origin "$R.git"; git -C "$R" push -q origin main; git -C "$R" remote set-head origin main
   git -C "$R" checkout -qb feat/demo
 }
 start() { OUT=$(cd "$R" && CLAUDE_PLUGIN_OPTION_RUN_TO_DONE="${RUN-true}" python3 "$CLI" start --feature-dir "$F" "${@:---task=T1:one:AC-01,AC-02}" 2>&1); RC=$?; }
@@ -135,6 +135,8 @@ os_002() {
 os_003() {
   local v c h rel=$'until: release\nrelease_tag: v1.2.0\n'
   for v in $'until: release\n' $'until: release\nrelease_tag: -f\n' $'until: release\nrelease_tag: a b\n'; do repo "$v"; start; is "tag ${v@Q}: refused" 1 "$RC"; chk "names release_tag" contains "$OUT" release_tag; done
+  repo "$rel"; git -C "$R" remote set-head origin -d; start; is "no record of the default branch: no start" 1 "$RC"
+  chk "and it says how to record it" contains "$OUT" 'git remote set-head origin -a'
   running $'until: release\nrelease_tag: v1.2.0\n'
   is "before the merge: tag blocked" 2 "$(guard 'git tag v1.2.0 origin/main')"
   is "before the merge: release blocked" 2 "$(guard 'gh release create v1.2.0')"
@@ -145,10 +147,12 @@ os_003() {
   for c in 'git tag v1.2.0 origin/main' "git tag -a v1.2.0 -m 'sos 1.2.0' $h"; do is "passes: $c" 0 "$(guard "$c")"; done
   git -C "$R" tag v1.2.0 feat/demo~0; git -C "$R" commit -q --allow-empty -m "not merged"; git -C "$R" tag -f v1.2.0 >/dev/null
   is "a tag on unmerged work is not pushed" 2 "$(guard 'git push origin v1.2.0')"; is "nor released" 2 "$(guard 'gh release create v1.2.0')"
-  git -C "$R" update-ref refs/remotes/origin/master feat/demo; git -C "$R" remote set-head origin main
+  git -C "$R" update-ref refs/remotes/origin/master feat/demo
   is "nor pushed when only an old master holds it" 2 "$(guard 'git push origin v1.2.0')"
-  git -C "$R" remote set-head origin -d; is "nor without a record of the default branch" 2 "$(guard 'git push origin v1.2.0')"
   git -C "$R" tag -f v1.2.0 origin/main >/dev/null
+  git -C "$R" remote set-head origin -d; is "no record of the default branch: nothing is guessed" 2 "$(guard 'git push origin v1.2.0')"
+  git -C "$R" update-ref refs/remotes/origin/trunk origin/main; git -C "$R" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+  is "passes on a default branch of any name" 0 "$(guard 'git push origin v1.2.0')"; git -C "$R" remote set-head origin main
   for c in 'git push origin v1.2.0' 'git push -q origin refs/tags/v1.2.0'; do is "passes: $c" 0 "$(guard "$c")"; done
   is "no release before the tag is pushed" 2 "$(guard 'gh release create v1.2.0')"
   git -C "$R" push -q origin feat/demo:refs/tags/v1.2.0; is "nor over another commit's tag on the remote" 2 "$(guard 'gh release create v1.2.0')"

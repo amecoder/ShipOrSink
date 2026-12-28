@@ -275,6 +275,10 @@ def cmd_start(cwd: Path, a: argparse.Namespace) -> int:
             tasks, approved.read_text(encoding="utf-8", errors="replace")
         )
     until, tag, why = ends.read(root / a.feature_dir / "SPEC.md", len(tasks))
+    if until == "release" and ends.default_ref(cwd, git) is None:
+        why.append(
+            "릴리스까지 가려면 원격의 기본 브랜치 기록이 있어야 해. `git remote set-head origin -a` 를 돌리고 다시 시작해."
+        )
     problems += why
     if a.max_stops < 1:
         problems.append("--max-stops 는 1 이상이야.")

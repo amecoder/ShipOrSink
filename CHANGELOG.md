@@ -15,7 +15,7 @@
 
 - `until: pr`: PR 까지. 작업이 하나일 때만 쓴다
 - `until: merge`: 관문을 통과하면 머지까지
-- `until: release`: 모두 머지한 뒤 `release_tag: v1.2.0` 처럼 적은 태그의 GitHub 릴리스까지
+- `until: release`: 모두 머지한 뒤 `release_tag: v1.2.0` 처럼 적은 태그의 GitHub 릴리스까지. 원격의 기본 브랜치 기록이 없는 저장소는 `git remote set-head origin -a` 를 한 번 돌려야 시작한다
 
 승인 문서가 없는 일도 스스로 비우는 `auto_continue` 스위치도 패널에 생겼다.
 
