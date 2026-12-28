@@ -228,7 +228,12 @@ test('RD-002 with both options off the request naming a folder is refused', asyn
 test('RD-002 each form needs its own option', async ($: any, on: any) => {
   const { start } = world(on, false, true)
   await start($)
-  expect(ctx(await $.tool.call({ tool: 'Bash', command: CMD }))).toContain('auto_continue')
+  // the second one's path only looks like the form that names a folder
+  for (const command of [CMD, 'python3 "/opt/a request --feature b/scripts/sos_continue.py" request']) {
+    const said = ctx(await $.tool.call({ tool: 'Bash', command }))
+    expect(said).toContain('[sos-continue] mod 거절')
+    expect(said).toContain('auto_continue')
+  }
 })
 
 test('RD-002 auto_continue alone does not take the request naming a folder', async ($: any, on: any) => {

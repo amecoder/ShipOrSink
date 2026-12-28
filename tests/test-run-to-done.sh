@@ -140,9 +140,10 @@ rd_003() {
   feature body; printf '# 스펙\n\nstatus: approved\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "the mark outside the head"
   feature twice; printf -- '---\nstatus: draft\nstatus: approved\n---\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "two marks that disagree"
   local head n=0
-  for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'status: approved\n"status": draft'; do
+  for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'metadata: {\nstatus: approved\n  }' $'title: "x\nstatus: approved\n  "' $'status: approved\n"status": draft'; do
     n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "head ${head@Q}"
   done
+  feature korean; printf -- '---\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "x"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
   feature nodesign; { approved; printf '## 가설\n\n없다\n'; } >"$F/MEASURE.md"; req request --feature "$F"; refused feature-design "the design is not filled"
   feature nocrit approved approved none; req request --feature "$F"; refused feature-criteria "no criteria table"
   feature good; transcript 1000; req request --feature "$F"; refused below "below the threshold"
@@ -173,9 +174,12 @@ rd_005() {
   chk "guard, both off: asks for /clear" contains "$(guard false false)" '직접 실행할 수 없다'
   chk "guard, off: no folder command" lacks "$(guard false true)" '--feature'
   chk "guard, nothing saves the tasks: no command" lacks "$(guard true false false)" 'sos_continue.py'
-  for t in auto-continue auto-continue-review sos-clear continue-mod context-guard restate-gate clear-keep mods; do
+  local suites=(auto-continue auto-continue-review sos-clear continue-mod context-guard restate-gate clear-keep mods)
+  # side by side: each suite works in its own temp folder
+  printf '%s\n' "${suites[@]}" | xargs -P 4 -I{} bash -c 'bash "$1/tests/test-$3.sh" >"$2/$3.log" 2>&1; echo $? >"$2/$3.rc"' _ "$ROOT" "$RT" {}
+  for t in "${suites[@]}"; do
     log="$RT/$t.log"
-    if bash "$ROOT/tests/test-$t.sh" >"$log" 2>&1; then ok "test-$t.sh passes"; else bad "test-$t.sh: $(grep -E '^  FAIL' "$log" | head -3)"; fi
+    if [ "$(cat "$RT/$t.rc" 2>/dev/null)" = 0 ]; then ok "test-$t.sh passes"; else bad "test-$t.sh: $(grep -E '^  FAIL' "$log" | head -3)"; fi
   done
 }
 

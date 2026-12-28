@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 DOCS = ("SPEC.md", "MEASURE.md")
 # a line of the frontmatter that starts at the margin: a plain key, a list item or a comment. Anything else (a flow
 # mapping's brace, a quoted key, `status :`) could say another status than a line reader sees, so it approves nothing.
-PLAIN = re.compile(r"[A-Za-z_][\w-]*:(\s|$)|- |#")
+PLAIN = re.compile(r"[^\W\d][\w-]*:(\s|$)|- |#")
 STATUS = re.compile(r"^status:\s*(.*?)\s*$")
 APPROVED = frozenset({"approved", '"approved"', "'approved'"})
 SECONDS = 20
@@ -52,6 +52,14 @@ def in_place(folder: Path) -> bool:
     return git(folder, "--git-common-dir") == git(project, "--git-common-dir")
 
 
+def closes(line: str) -> bool:
+    """A bracket or quote that opens the value closes on its line: the next lines are then keys, not its content."""
+    value = line.partition(":")[2].strip()
+    if value[:1] in ("{", "["):
+        return all(value.count(a) == value.count(b) for a, b in ("{}", "[]"))
+    return value[:1] not in ("'", '"') or (len(value) > 1 and value[-1] == value[0])
+
+
 def approved(doc: Path) -> bool:
     """The frontmatter says `status: approved`, and nothing else about the status."""
     lines = doc.read_text(encoding="utf-8").splitlines()
@@ -59,7 +67,7 @@ def approved(doc: Path) -> bool:
         return False
     end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
     head = [x for x in lines[1:end] if x.strip() and not x[0].isspace()]
-    if not all(PLAIN.match(x) for x in head):
+    if not all(PLAIN.match(x) and closes(x) for x in head):
         return False
     said = [m.group(1) for m in map(STATUS.match, head) if m]
     return bool(said) and all(value in APPROVED for value in said)

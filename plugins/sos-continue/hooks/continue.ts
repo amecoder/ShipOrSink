@@ -33,7 +33,7 @@ const INLINE = /^열린 작업\s*:\s*\S/
 const FLUSH = /^\d+\.\s/
 // The request command, whole: python3, an absolute path to scripts/sos_continue.py (quoted or not), request, and for
 // run_to_done (docs/features/2026-12-28_run-to-done) the approved feature's folder, which the script judges. The same rule as sos's restate_continue: any shell character in the call means it is not that command.
-const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request(?: +--feature +(?:'[^'-][^']*'|"[^"-][^"]*"|[^\s'"-][^\s'"]*))?$/
+const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request( +--feature +(?:'[^'-][^']*'|"[^"-][^"]*"|[^\s'"-][^\s'"]*))?$/
 const SHELL_CHARS = /[;&|<>`$()\n\r\\*?[\]{}~#]/
 const SEEN = 'seen'
 const SEEN_MAX = 100
@@ -155,7 +155,7 @@ export const isRequest = (command: unknown): boolean => {
 
 // The option a request needs: run_to_done where it names a folder, auto_continue where it does not.
 const optionFor = (command: string): 'run_to_done' | 'auto_continue' =>
-  / request +--feature /.test(command) ? 'run_to_done' : 'auto_continue'
+  command.trim().match(COMMAND)?.[4] === undefined ? 'auto_continue' : 'run_to_done'
 
 // Why an id is refused: it was taken before. Otherwise it is remembered (the last SEEN_MAX ids) and null comes back.
 const replayed = async ($: EngineInterface, id: string): Promise<string | null> => {

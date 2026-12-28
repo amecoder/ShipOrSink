@@ -234,7 +234,8 @@ def guard(payload: dict[str, Any], threshold: int) -> str | None:
         return None
     compact = auto_compact_on(chain, global_config)
     auto, run = clears_on("auto_continue"), clears_on("run_to_done")
-    if auto or run:  # offered with auto compact on too: the clear comes first when it can
+    # offered with auto compact on too: the clear comes first when it can
+    if auto or run:
         command = f"python3 {shlex.quote(str(CONTINUE_SCRIPT))} request"
         fallback = FALLBACK_COMPACT if compact else FALLBACK_ASK
         plain = (PLAIN_AUTO if auto else PLAIN_NONE).format(cmd=command)
