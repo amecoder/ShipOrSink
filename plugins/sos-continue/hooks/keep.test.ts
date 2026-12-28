@@ -181,6 +181,9 @@ test('CK-004-5 a left task lasts on after a short answer, and is not stopped wit
   await finish($, '알겠어.')
   expect(w.starts.length).toBe(1)
   expect(w.stops).toEqual(['left'])
+  await $.classic.Stop({ background_tasks: [{ id: 'task-1', type: 'shell', status: 'running', description: DESCRIPTION }] })
+  await finish($, '응.')
+  expect(w.stops).toEqual(['left'])
   w.options = {}
   await $.classic.Stop({ background_tasks: [{ id: 'alike', type: 'shell', status: 'running', description: '[sos-keep] build' }] })
   await finish($)

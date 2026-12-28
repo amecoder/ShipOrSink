@@ -99,10 +99,10 @@ function queue($: EngineInterface, change: () => Promise<void>): Promise<void> {
 
 async function settle($: EngineInterface, said: Said): Promise<void> {
   const options = await sosOptions($)
-  if (said !== 'no-list') last = said === 'next'
   // an answer without a list goes by the last one, which is what gets saved; after a reload, by the task still there
-  const isWanted = last ?? left.length > 0
-  return isOn(options.keep_on_clear) && isWanted ? hold($, holdMs(options.keep_hours)) : release($)
+  if (said !== 'no-list') last = said === 'next'
+  else if (last === null && left.length > 0) last = true
+  return isOn(options.keep_on_clear) && last === true ? hold($, holdMs(options.keep_hours)) : release($)
 }
 
 // After a turn that ended with an answer in the desktop app.
