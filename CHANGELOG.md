@@ -33,6 +33,8 @@ claude plugin update sos-board@shiporsink
 claude plugin update sos-marks@shiporsink
 ```
 
+- **#147** `2443d07` 빌드: sos 0.21.0
+  - 릴리스 리뷰에서 나온 문제를 고쳤다: 전에 쓴 태그로 끝나던 것, 사람이 멈춘 턴을 mod 가 잇던 것, 릴리스할 기본 브랜치를 이름으로 짐작하던 것, 한 줄 배열 아래의 승인 표시를 못 읽던 것
 - **#146** `5ae7381` 기능: 승인된 일은 스위치 하나로 비우며 끝까지
   - `run_to_done` 이 스텔스를 시작하고, 대화가 차면 비운 뒤 새 대화가 같은 단계에서 이어 간다. 끝나는 곳은 `SPEC.md` 머리의 `until:`(`pr`·`merge`·`release`)이다
   - 옮기는 법: 스텔스로 돌릴 `SPEC.md` 머리에 `until: merge` 한 줄을 더한다. 0.20.0 에서 `SPEC.md` 와 `MEASURE.md` 만으로 `run_to_done` 을 쓰던 일은 `TC.md`·`DESIGN.md`·`done.sh.approved` 도 있어야 한다
