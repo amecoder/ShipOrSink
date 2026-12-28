@@ -140,10 +140,10 @@ rd_003() {
   feature body; printf '# 스펙\n\nstatus: approved\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "the mark outside the head"
   feature twice; printf -- '---\nstatus: draft\nstatus: approved\n---\n' >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "two marks that disagree"
   local head n=0
-  for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'metadata: {\nstatus: approved\n  }' $'title: "x\nstatus: approved\n  "' $'status: approved\n"status": draft'; do
+  for head in $'metadata: {\nstatus: approved\n}' $'status: approved\nstatus : draft' $'metadata:\n  status: approved' $'metadata: {\nstatus: approved\n  }' $'title: "x\nstatus: approved\n  "' $'설명:\n  "예시\nstatus: approved\n  "' $'list:\n  - {a: 1,\nstatus: approved\n  }' $'status: approved\n"status": draft'; do
     n=$((n + 1)); feature "yaml$n"; printf -- '---\n%s\n---\n' "$head" >"$F/SPEC.md"; req request --feature "$F"; refused feature-approval "head ${head@Q}"
   done
-  feature korean; printf -- '---\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "x"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
+  feature korean; printf -- '---\nstatus: approved\n담당자: 홍길동\ntags: [a, b]\ntitle: "x"  # 설명\nrelated:\n  - "a: b"\n---\n' >"$F/SPEC.md"; req request --feature "$F"; taken "other plain keys beside it"
   feature nodesign; { approved; printf '## 가설\n\n없다\n'; } >"$F/MEASURE.md"; req request --feature "$F"; refused feature-design "the design is not filled"
   feature nocrit approved approved none; req request --feature "$F"; refused feature-criteria "no criteria table"
   feature good; transcript 1000; req request --feature "$F"; refused below "below the threshold"
