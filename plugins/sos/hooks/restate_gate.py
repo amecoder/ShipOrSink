@@ -59,7 +59,7 @@ from restate_state import (  # noqa: E402
 from orch_ticket import accept, claims_session, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
 from restate_app import from_app  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
-from restate_continue import request_command  # noqa: E402  # sys.path above
+from restate_continue import keep_call, request_command  # noqa: E402  # sys.path above
 from restate_tables import (  # noqa: E402  # sys.path above
     FIND_ACTIONS,
     GH_READ,
@@ -725,7 +725,7 @@ def run_tool(data: dict[str, Any]) -> None:
     except Exception as exc:  # a folder, a broken file or an unreadable one in its place: deny (fail-closed)
         log_error("tool", exc)
         locked = True
-    if not locked:
+    if not locked or keep_call(data):  # the sos-continue mod's own call, not the model's
         return
     JUDGING["tool_locked"] = True
     timer = hasattr(signal, "setitimer")  # not on Windows

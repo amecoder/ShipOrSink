@@ -1,4 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
+import { isOn, isOwnNotice, keepAfter, seeTasks, sosOptions } from './keep'
+import type { Said } from './keep'
 
 // Auto-continue after the sos context guard (docs/features/2026-12-27_auto-continue in the ShipOrSink repo).
 // Claude runs sos's `sos_continue.py request` when the turn's work is done; the script prints a request line with
@@ -36,8 +38,6 @@ const SHELL_CHARS = /[;&|<>`$()\n\r\\*?[\]{}~#]/
 const SEEN = 'seen'
 const SEEN_MAX = 100
 const SCRIPT_END = '/scripts/sos_continue.py'
-const ON = new Set(['true', '1', 'yes', 'on'])
-const PLUGIN_ID = 'sos@shiporsink'
 const FENCE = /^\s*(```|~~~)/
 const ITEM = /^\s*\d+\.\s/
 const NO_JOBS = /^no scheduled jobs\.?$/i
@@ -113,6 +113,13 @@ export const openTasks = (answer: string): string[] => {
 export const startable = (items: string[]): boolean =>
   items.some(i => i.includes('(진행 중)') || /\/clear`?\s*뒤에 시작/.test(i))
 
+// What the answer leaves for the next conversation, for keep_on_clear.
+export const saidOf = (answer: string): Said => {
+  const isListed = unfenced(answer).some(line => HEADING.test(plain(line)) || INLINE.test(plain(line)))
+  if (!isListed) return 'no-list'
+  return startable(openTasks(answer)) ? 'next' : 'nothing'
+}
+
 type Jobs = 'none' | 'other' | 'unknown'
 
 // What one part of an answer (its text or its result) says, or null when that part is empty.
@@ -146,16 +153,7 @@ export const isRequest = (command: unknown): boolean => {
   return path.endsWith(SCRIPT_END) && !path.split('/').includes('..')
 }
 
-// The sos option auto_continue as the settings hold it (the mod cannot see sos's environment); off when unreadable.
-const autoOn = async ($: EngineInterface): Promise<boolean> => {
-  try {
-    const all = (await $.settings.read()) as { pluginConfigs?: Record<string, { options?: Record<string, unknown> }> }
-    const value = all?.pluginConfigs?.[PLUGIN_ID]?.options?.auto_continue
-    return value === true || (typeof value === 'string' && ON.has(value.trim().toLowerCase()))
-  } catch {
-    return false
-  }
-}
+const autoOn = async ($: EngineInterface): Promise<boolean> => isOn((await sosOptions($)).auto_continue)
 
 // Why an id is refused: it was taken before. Otherwise it is remembered (the last SEEN_MAX ids) and null comes back.
 const replayed = async ($: EngineInterface, id: string): Promise<string | null> => {
@@ -270,6 +268,12 @@ const afterTurn = async (
   return `자동으로 비우지 않았다: ${why}. ${toType()} 를 직접 입력해 줘.`
 }
 
+// keep_on_clear: hold the session, or let it go, by what the answer leaves for the next conversation.
+const keepTurn = async ($: EngineInterface, e: { answer: string; reason: string; isAborted: boolean }): Promise<void> => {
+  if (e.reason !== 'answer' || e.isAborted || (await notApp($)) !== null) return
+  await keepAfter($, saidOf(e.answer))
+}
+
 const show = async ($: EngineInterface, args: string): Promise<string> => {
   if (args.trim() === 'reset') {
     await $.store.delete(LOG)
@@ -308,7 +312,9 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     // the command line itself is no new prompt: counted, it would cancel its own clear
     if (TYPED_LINE.test(String(e.text ?? ''))) return next(e)
-    lastOrigin = (e.origin as { kind?: string } | undefined)?.kind ?? null
+    const kind = (e.origin as { kind?: string } | undefined)?.kind ?? null
+    if (isOwnNotice(kind, String(e.text ?? ''))) return { drop: 'sos-continue: 세션을 켜 두던 작업이 끝났다' }
+    lastOrigin = kind
     prompts += 1
     const p = (await $.store.get(PENDING)) as Pending | undefined
     if (p) {
@@ -335,11 +341,18 @@ export const register: Register = on => {
     return { ...ran, context: [...(ran.context ?? []), ACCEPTED] }
   }).catch(($, e, next) => next(e))
 
+  on('classic.Stop', async ($, e, next) => {
+    if (e.background_tasks) seeTasks(e.background_tasks)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.complete', async ($, e, next) => {
     const seen = prompts // before any await: a prompt arriving while this hook checks still cancels
     const done = await next(e)
     if (e.agentId !== undefined) return done
+    const kept = keepTurn($, e) // beside the clear's own checks, which must not start later for it
     const said = await afterTurn($, e, seen)
+    await kept
     return said ? { ...done, text: said } : done
   }).catch(($, e, next) => next(e))
 }
