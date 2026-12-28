@@ -7,6 +7,32 @@
 
 ## 다음 릴리스
 
+## 0.21.0 (2026-12-29)
+
+패널의 「승인된 일은 끝까지」(`run_to_done`) 스위치 하나로 스텔스와 자동 비우기가 함께 돈다. 문서를 승인하면 묻지 않고 시작한다. 대화가 차면 비우고, 새 대화가 같은 작업과 단계에서 이어 간다. 기본은 꺼짐이다.
+
+어디까지 갈지는 승인하는 `SPEC.md` 머리에 적는다.
+
+- `until: pr`: PR 까지. 작업이 하나일 때만 쓴다
+- `until: merge`: 관문을 통과하면 머지까지
+- `until: release`: 모두 머지한 뒤 `release_tag: v1.2.0` 처럼 적은 태그의 GitHub 릴리스까지
+
+승인 문서가 없는 일도 스스로 비우는 `auto_continue` 스위치도 패널에 생겼다.
+
+**옮기는 법**: 스텔스(`/sos:cycle --stealth`)로 돌릴 `SPEC.md` 머리에 `until:` 한 줄을 더한다. 지금처럼 머지까지 가려면 `until: merge` 다. 없으면 시작하지 않는다. 0.20.0 에서 `run_to_done` 을 쓰던 일은 `TC.md`·`DESIGN.md`·`done.sh.approved` 도 있어야 한다.
+
+아직 확인하지 못한 것이 있다. 앱과 같은 방식으로 띄운 세션에서는 승인부터 PR 까지 갔지만, 데스크톱 앱 창에서 처음부터 끝까지 돌려 보지는 않았다. `until: release` 의 실제 GitHub 릴리스와 맥 앱도 확인하지 않았다.
+
+터미널에서 아래를 차례로 치고 새 창을 연다. 셋째 줄부터는 그 mod 를 깔아 둔 사람만 친다. sos-marks 는 sos-board 와 버전만 맞췄고 내용은 그대로다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-continue@shiporsink
+claude plugin update sos-board@shiporsink
+claude plugin update sos-marks@shiporsink
+```
+
 - **#146** `5ae7381` 기능: 승인된 일은 스위치 하나로 비우며 끝까지
   - `run_to_done` 이 스텔스를 시작하고, 대화가 차면 비운 뒤 새 대화가 같은 단계에서 이어 간다. 끝나는 곳은 `SPEC.md` 머리의 `until:`(`pr`·`merge`·`release`)이다
   - 옮기는 법: 스텔스로 돌릴 `SPEC.md` 머리에 `until: merge` 한 줄을 더한다. 0.20.0 에서 `SPEC.md` 와 `MEASURE.md` 만으로 `run_to_done` 을 쓰던 일은 `TC.md`·`DESIGN.md`·`done.sh.approved` 도 있어야 한다
