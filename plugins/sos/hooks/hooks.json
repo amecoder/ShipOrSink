@@ -49,6 +49,11 @@
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/resume_wake.py\"",
             "timeout": 10,
             "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_to_done.py\"",
+            "timeout": 5
           }
         ]
       },
@@ -154,6 +159,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/resume_first.py\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_to_done.py\"",
             "timeout": 5
           }
         ]

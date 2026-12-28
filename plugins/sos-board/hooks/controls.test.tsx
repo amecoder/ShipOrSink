@@ -216,6 +216,34 @@ test('a switch and a choice are saved as pressed, and drawn as saved', async ($:
   await ui.unmount()
 })
 
+test('RD-001 the two options that start off are off unless turned on', () => {
+  expect(optionsFrom(sosSettings({}))).toMatchObject({ run_to_done: false, keep_on_clear: false })
+  expect(optionsFrom(sosSettings({ run_to_done: true, keep_on_clear: 'ON' }))).toMatchObject({ run_to_done: true, keep_on_clear: true })
+  expect(optionsFrom(sosSettings({ run_to_done: 'x', keep_on_clear: false }))).toMatchObject({ run_to_done: false, keep_on_clear: false })
+})
+
+test('RD-001 the switches for approved work and for /clear are saved as pressed', async ($: any, on: any) => {
+  const opts: Opts = { set: [] }
+  world(on, opts)
+  await start($)
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'open:settings' })
+  const all = await texts(ui)
+  expect(all).toContain('승인된 일은 끝까지')
+  expect(all).toContain('/clear 때 세션 켜 두기')
+  for (const field of ['run_to_done', 'keep_on_clear']) {
+    expect((await button(ui, `set:${field}`)).props.label).toContain('꺼짐')
+    await ui.press({ key: `set:${field}` })
+    expect((await button(ui, `set:${field}`)).props.label).toContain('켜짐')
+    await ui.press({ key: `set:${field}` })
+  }
+  expect(opts.set).toEqual([
+    { key: 'sos.run_to_done', value: true }, { key: 'sos.run_to_done', value: false },
+    { key: 'sos.keep_on_clear', value: true }, { key: 'sos.keep_on_clear', value: false },
+  ])
+  await ui.unmount()
+})
+
 test('the danger guard is turned off only after a second press; on needs one', async ($: any, on: any) => {
   const opts: Opts = { set: [] }
   world(on, opts)

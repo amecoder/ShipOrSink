@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Whether a feature folder holds approved work (docs/features/2026-12-28_run-to-done). It only reads.
+
+Approved: the folder is docs/features/<name> of this repository (any of its worktrees), its SPEC.md and MEASURE.md
+both say `status: approved` in the frontmatter, `measure-check.py design` passes and the 「완료 기준요건」 table reads.
+sos_continue.py asks before it lets run_to_done clear a conversation. refusal() gives the reason word, None to go on.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DOCS = ("SPEC.md", "MEASURE.md")
+STATUS = re.compile(r"^status:\s*(.*?)\s*$")
+APPROVED = frozenset({"approved", '"approved"', "'approved'"})
+SECONDS = 20
+REASONS = {
+    "feature-path": "준 폴더가 이 저장소의 docs/features/<이름> 이 아니다",
+    "feature-docs": "기능 폴더에 SPEC.md 나 MEASURE.md 가 없다",
+    "feature-approval": "SPEC.md 와 MEASURE.md 머리에 모두 status: approved 가 있어야 한다",
+    "feature-design": "MEASURE.md 의 측정 설계가 모자라다(measure-check.py design)",
+    "feature-criteria": "MEASURE.md 에 읽을 수 있는 「완료 기준요건」 표가 없다",
+}
+
+
+def git(folder: Path, what: str) -> Path | None:
+    run = subprocess.run(
+        ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", what],
+        capture_output=True,
+        text=True,
+        timeout=SECONDS,
+        check=False,
+    )
+    return Path(run.stdout.rstrip("\n")).resolve() if run.returncode == 0 else None
+
+
+def in_place(folder: Path) -> bool:
+    """True for docs/features/<name> of the repository this process runs in, whichever worktree holds it."""
+    if not folder.is_dir():
+        return False
+    top = git(folder, "--show-toplevel")
+    if top is None or folder.parent != top / "docs" / "features":
+        return False
+    return git(folder, "--git-common-dir") == git(Path.cwd(), "--git-common-dir")
+
+
+def approved(doc: Path) -> bool:
+    """The frontmatter says `status: approved`, and nothing else about the status."""
+    lines = doc.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    end = next((i for i, x in enumerate(lines[1:], 1) if x.strip() == "---"), 0)
+    said = [m.group(1) for m in map(STATUS.match, lines[1:end]) if m]
+    return bool(said) and all(value in APPROVED for value in said)
+
+
+def check(command: str, doc: Path) -> bool:
+    run = subprocess.run(
+        [sys.executable, str(HERE / "measure-check.py"), command, str(doc)],
+        capture_output=True,
+        timeout=SECONDS,
+        check=False,
+    )
+    return run.returncode == 0
+
+
+def refusal(given: str) -> str | None:
+    """Why the folder is not approved work (a key of REASONS), or None when it is."""
+    folder = Path(given).resolve()
+    if not in_place(folder):
+        return "feature-path"
+    docs = [folder / name for name in DOCS]
+    # a linked document could be another feature's approval
+    if any(doc.is_symlink() or not doc.is_file() for doc in docs):
+        return "feature-docs"
+    if not all(approved(doc) for doc in docs):
+        return "feature-approval"
+    measure = docs[1]
+    if not check("design", measure):
+        return "feature-design"
+    # `design` lets a document without the table pass (older ones): `criteria` does not
+    return None if check("criteria", measure) else "feature-criteria"

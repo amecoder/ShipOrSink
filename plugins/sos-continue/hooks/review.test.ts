@@ -12,7 +12,7 @@ const CMD = 'python3 /opt/sos/scripts/sos_continue.py request'
 let runs = 0
 const ANSWER = '검증까지 끝냈어.\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 로그인 오류 고치기 (진행 중) — `/clear` 뒤에 시작'
 
-const world = (on: any, auto: unknown = true) => {
+const world = (on: any, auto: unknown = true, run: unknown = undefined) => {
   const w = {
     clears: 0,
     cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' } as unknown,
@@ -24,7 +24,7 @@ const world = (on: any, auto: unknown = true) => {
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SID }))
-  const options = auto === 'missing' ? {} : { auto_continue: auto }
+  const options = { ...(auto === 'missing' ? {} : { auto_continue: auto }), run_to_done: run }
   on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options } } } }))
   on('agent.list', async () => ({ value: await w.agents() }))
   on('tool.list', () => ({ value: [{ name: 'Bash', description: '', mcp: false }, { name: 'CronList', description: '', mcp: false }] }))
@@ -192,4 +192,35 @@ test('R2-2 text and result that both say no jobs still clear', async ($: any, on
   await finish($)
   await clock.advance(1_000)
   expect(w.clears).toBe(1)
+})
+
+// run_to_done (docs/features/2026-12-28_run-to-done): the request that names an approved feature's folder.
+const FOLDER = '/repo/docs/features/2026-12-28_x'
+
+test('RD-002 with run_to_done alone the request naming a folder is taken and clears once', async ($: any, on: any) => {
+  const { w, clock, start } = world(on, false, true)
+  await start($)
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` }))).toContain('[sos-continue] mod 접수')
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+test('RD-002 the folder may be quoted; anything more is no request', async ($: any, on: any) => {
+  const { start } = world(on, false, true)
+  await start($)
+  for (const folder of [`'${FOLDER}'`, `"${FOLDER} 이름"`, 'docs/features/x']) {
+    expect(ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${folder}` }))).toContain('mod 접수')
+  }
+  for (const rest of ['--feature', '--feature --x', `--feature ${FOLDER} more`, `--feature ${FOLDER}; ls`, `--other ${FOLDER}`]) {
+    expect(ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} ${rest}` }))).not.toContain('mod 접수')
+  }
+})
+
+test('RD-002 with both options off the request naming a folder is refused', async ($: any, on: any) => {
+  const { start } = world(on, false, false)
+  await start($)
+  const said = ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` }))
+  expect(said).toContain('[sos-continue] mod 거절')
+  expect(said).toContain('run_to_done')
 })

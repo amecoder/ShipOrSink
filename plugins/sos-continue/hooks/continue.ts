@@ -31,9 +31,9 @@ const REQUEST = /^\[sos-continue\] request id=([0-9a-f]{16}) session=([A-Za-z0-9
 const HEADING = /^열린 작업(\s*\(이 세션\))?$/
 const INLINE = /^열린 작업\s*:\s*\S/
 const FLUSH = /^\d+\.\s/
-// The request command, whole: python3, an absolute path to scripts/sos_continue.py (quoted or not), request. The
-// same rule as sos's restate_continue: any shell character in the call means it is not that command.
-const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request$/
+// The request command, whole: python3, an absolute path to scripts/sos_continue.py (quoted or not), request, and for
+// run_to_done (docs/features/2026-12-28_run-to-done) the approved feature's folder, which the script judges. The same rule as sos's restate_continue: any shell character in the call means it is not that command.
+const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request(?: +--feature +(?:'[^'-][^']*'|"[^"-][^"]*"|[^\s'"-][^\s'"]*))?$/
 const SHELL_CHARS = /[;&|<>`$()\n\r\\*?[\]{}~#]/
 const SEEN = 'seen'
 const SEEN_MAX = 100
@@ -153,7 +153,11 @@ export const isRequest = (command: unknown): boolean => {
   return path.endsWith(SCRIPT_END) && !path.split('/').includes('..')
 }
 
-const autoOn = async ($: EngineInterface): Promise<boolean> => isOn((await sosOptions($)).auto_continue)
+// Either option takes a request: which one its form needs, the script has judged.
+const clearsOn = async ($: EngineInterface): Promise<boolean> => {
+  const options = await sosOptions($)
+  return isOn(options.auto_continue) || isOn(options.run_to_done)
+}
 
 // Why an id is refused: it was taken before. Otherwise it is remembered (the last SEEN_MAX ids) and null comes back.
 const replayed = async ($: EngineInterface, id: string): Promise<string | null> => {
@@ -178,7 +182,7 @@ const notApp = async ($: EngineInterface): Promise<string | null> => {
 // Why a request heard in a Bash result is not taken, or null to take it.
 const notTaken = async ($: EngineInterface, sid: string, agentId: unknown): Promise<string | null> => {
   if (agentId !== undefined) return '하위 에이전트의 요청이다'
-  if (!(await autoOn($))) return 'sos 설정 auto_continue 가 꺼져 있다'
+  if (!(await clearsOn($))) return 'sos 설정 auto_continue 와 run_to_done 이 모두 꺼져 있다'
   if (sid !== (await $.session.id())) return '다른 세션의 요청이다'
   const outside = await notApp($)
   if (outside) return outside
