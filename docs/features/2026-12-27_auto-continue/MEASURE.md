@@ -68,7 +68,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/restate_tables.py plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
 | K21 | mod 가 validate 를 통과 | `claude plugin validate plugins/sos-continue` | exit 0 | |
 | K23 | 리뷰 1차 회귀 케이스 | `bash tests/test-auto-continue-review.sh` | exit 0 | |
-| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 아직 — 맥에서 확인할 것(아래 「확인하지 못한 것」) |
+| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 아직 — 2026-12-28 맥 세션이 알린 상태: `auto_continue` 를 켰고, 컨텍스트가 기준 아래라 요청 스크립트가 `reason=below` 로 거절했다. 가드가 기준을 넘을 때의 결과를 기다린다(아래 「확인하지 못한 것」) |
 
 ## 결과
 
@@ -100,11 +100,18 @@ GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, �
 
 판정: 채택. 반증 조건(보여 주지 않은 목록·다른 기기 목록 삭제, 개인 훅과 이중 동작, 다른 세션·하위 에이전트 요청으로 비움, 한 요청에 두 번 비움, 잠긴 턴의 다른 쓰기 통과)은 시험에서 하나도 일어나지 않았다.
 
+## 맥에서 확인한 것
+
+2026-12-28 맥 앱에서 사람이 `/sos-clear` 를 쳤을 때 맥 세션이 알린 결과다(sos 0.19.0, sos-continue 0.2.0, Claude Code 2.1.358). 자동 비우기도 같은 방식으로 `/clear` 를 실행하지만, 자동으로 비운 것은 아니라서 K22 는 아직이다.
+
+- 예약이 없어도 mod 가 실행한 `/clear` 에 앱이 세션을 끄지 않았다(요청 8번, D11). 앱 로그의 그 시각 전후에 이 세션의 `Stopping session` 이 0건이다
+- 예약이 없을 때 `CronList` 는 `No scheduled jobs.` 한 줄을 낸다(D33). mod 가 「예약 없음」으로 읽는 모양이다
+
 ## 확인하지 못한 것
 
 - 맥 앱에서 실제로 비우고 이어 가는지(K22): mod 시험 도구는 엔진의 `/clear` 를 흉내만 낸다. 맥에서 `auto_continue` 를 켜고 `/sos:mods install continue` 뒤, 가드가 알릴 때 요청 → 「mod 접수」 → 턴 뒤 `/clear` → 새 대화 첫 글이 `[clear-resume]` 인지, 앱 로그에 `Stopping session` 이 없는지 본다
-- `[clear-keepalive]` 예약 없이도 앱이 세션을 끄지 않는지(요청 8번, D11), 허락을 묻는 모드에서 `$.command.run` 이 묻는지
-- 실제 `CronList` 출력 모양: 머리글 줄이 있으면 mod 가 「예약 목록을 읽지 못했다」로 늘 비우지 않는다(D33)
+- 허락을 묻는 모드에서 `$.command.run` 이 묻는지
+- 예약이 있을 때의 실제 `CronList` 출력 모양: 머리글 줄이 있으면 mod 가 「예약 목록을 읽지 못했다」로 늘 비우지 않는다(D33)
 - 실제 엔진에서 `$.settings.read()` 가 `pluginConfigs` 를 돌려주는지(D26)
 - 실제 엔진에서 `prompt.submit` 의 `origin.kind` 가 원격 접속 글에 `bridge` 로 오는지(D9), 다른 세션 메시지가 `prompt.submit` 을 일으켜 대기 중인 비우기를 취소하는지
 - 리눅스·터미널: 터미널은 접수하지 않으므로(D12) 동작이 바뀌지 않는다. 리눅스 데스크톱 앱은 시험하지 않았다
