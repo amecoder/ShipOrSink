@@ -68,7 +68,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/restate_tables.py plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_late.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
 | K21 | mod 가 validate 를 통과 | `claude plugin validate plugins/sos-continue` | exit 0 | |
 | K23 | 리뷰 1차 회귀 케이스 | `bash tests/test-auto-continue-review.sh` | exit 0 | |
-| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 실패 — 2026-12-28 14:34 무렵(맥 세션이 알린 결과, sos-continue 0.2.0): 가드 알림(40%)과 요청 접수까지 됐고, mod 가 「데스크톱 앱이 아니다」로 거절해 비우지 못했다. 원인과 고친 것은 D39, 0.2.1 로 다시 시험한다 |
+| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 실패 — 2026-12-28 14:34 무렵(맥 세션이 알린 결과, sos-continue 0.2.0): 가드 알림(40%)과 요청 접수까지 됐고, mod 가 「데스크톱 앱이 아니다」로 거절해 비우지 못했다. 원인과 고친 것은 D39. 맥은 재시험 대기(0.4.0 으로 올린 뒤). 참고: 리눅스 앱에서는 됐다(2026-12-29 00:20, sos 0.20.0, sos-continue 0.3.0). 맥의 통과로 세지 않는다 |
 
 ## 결과
 
@@ -110,6 +110,7 @@ GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, �
 
 ## 확인하지 못한 것
 
+- 리눅스 앱에서 `auto_continue` 로 스스로 비운 결과(2026-12-29): 00:20:10 요청 접수, 00:20:28 비움, 새 대화가 `[clear-resume]` 로 입력 없이 이어 갔다. 이 세션의 `Stopping session` 은 0건이다. 시각은 sos-continue 의 기록과 앱 로그에서 읽었다
 - 맥 앱에서 실제로 비우고 이어 가는지(K22): mod 시험 도구는 엔진의 `/clear` 를 흉내만 낸다. 맥에서 `auto_continue` 를 켜고 `/sos:mods install continue` 뒤, 가드가 알릴 때 요청 → 「mod 접수」 → 턴 뒤 `/clear` → 새 대화 첫 글이 `[clear-resume]` 인지, 앱 로그에 `Stopping session` 이 없는지 본다
 - 허락을 묻는 모드에서 `$.command.run` 이 묻는지
 - 예약이 있을 때의 실제 `CronList` 출력 모양: 머리글 줄이 있으면 mod 가 「예약 목록을 읽지 못했다」로 늘 비우지 않는다(D33)
