@@ -86,6 +86,7 @@ from sos_evidence import (  # noqa: E402  # pyright: ignore[reportMissingImports
 )
 from sos_evidence_run import Proc, ac_ids, ac_key  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_results import git, sos_root, write_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_tree import own_changes  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 
 CHECK = "effects"
 DEFAULT_TIMEOUT = 900
@@ -459,7 +460,7 @@ def moved(ctx: Ctx) -> str | None:
     head = git(ctx.root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     if head != ctx.head:
         return f"기록하는 동안 HEAD 가 바뀌었어({ctx.head[:12]} → {(head or '?')[:12]}). 다시 돌려."
-    dirty = git(ctx.root, "status", "--porcelain")
+    dirty = own_changes(ctx.root)
     if dirty is None or dirty:
         return "기록하는 동안 작업 트리가 바뀌었어. 되돌리고 다시 돌려."
     return None
@@ -536,7 +537,7 @@ def cmd_run(cwd: Path, base_ref: str) -> int:
         return finish(None, Outcome("ERROR", ctx))
     # an earlier PASS of this HEAD and base must not outlive a run that breaks off
     write_result(ctx.store, CHECK, ctx.head, ctx.base, "ERROR", [RUNNING_NOTE])
-    dirty = git(ctx.root, "status", "--porcelain")
+    dirty = own_changes(ctx.root)
     if dirty is None or dirty:
         why = (
             "git status 가 실패했어."

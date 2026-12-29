@@ -53,6 +53,7 @@ from sos_results import (  # pyright: ignore[reportMissingImports]  # a sibling 
     sos_root,
 )
 from sos_stealth_scope import copies_match, done_acs, judge  # pyright: ignore[reportMissingImports]
+from sos_tree import own_changes  # pyright: ignore[reportMissingImports]
 
 HERE = Path(__file__).resolve().parent
 GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence", "effects")
@@ -159,11 +160,11 @@ def criteria_why(rc: int, out: str) -> str:
     return f"MEASURE.md 완료 기준요건 검사(measure-check.py criteria --run) 실패: {why}"
 
 
-def tree_problems(root: Path, git: Any) -> list[str]:
-    status = git(root, "status", "--porcelain")
-    if status is None:
+def tree_problems(root: Path) -> list[str]:
+    changes = own_changes(root)
+    if changes is None:
         return ["`git status` 를 읽지 못했어."]
-    if status != "":
+    if changes:
         return ["작업 트리에 커밋하지 않은 변경이 있어. 커밋·푸시한 것만 검사한다."]
     return []
 
@@ -374,14 +375,14 @@ def gate(
     only when everything else passed, then the PR head is read again.
     """
     head = git(root, "rev-parse", "HEAD") or ""
-    problems = tree_problems(root, git)
+    problems = tree_problems(root)
     clean = not problems
     found, spent = check_problems(root, head, git, pr)
     problems += found + measure_problems(fd, "result")
     found, spent = done_problems(root, fd, required, spent)
     problems += found
     # done.sh may have changed the tree: look again right before the criteria commands run
-    clean = clean and not tree_problems(root, git)
+    clean = clean and not tree_problems(root)
     found, spent = criteria_gate_problems(root, fd, required, spent, clean)
     problems += found
     no_ci = False

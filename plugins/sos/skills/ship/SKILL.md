@@ -39,7 +39,7 @@ description: >-
    python3 "$SOS_ROOT/scripts/sos_evidence.py" run origin/main --preview-dir docs/features/<기능>/preview   # 기준 브랜치에 맞춘다. 시안이 없으면 --preview-dir 를 뺀다
    python3 "$SOS_ROOT/scripts/sos_effects.py" run origin/main   # 백엔드 증거: 변경 전·후 커밋에서 effects.sh 시나리오의 효과를 기록한다
    ```
-   마지막 줄 `EVIDENCE <상태> <설명>` 의 설명을 PR 표의 증거 줄에 옮긴다. `N/A` 는 화면 파일을 바꾸지 않은 것이다. `SKIP` 은 찍거나 올릴 수 없는 것(「지원 안 함: 네이티브 화면」, 「건너뜀: gh 2.45.0」 등)이라 표에 이유를 적고 넘어간다. `FAIL`(E2E 실패, 앱이 뜨지 않음, 시간 초과)이면 PR 을 만들지 않고 `sos:done` 으로 돌아간다. `ERROR` 는 출력대로 고친다(커밋하지 않은 변경 등). 찍은 파일은 작업 트리 밖에 남고 커밋하지 않는다. 화면 AC 의 E2E 제목에는 `AC-01` 처럼 AC ID 가 있어야 시나리오로 잡힌다.
+   마지막 줄 `EVIDENCE <상태> <설명>` 의 설명을 PR 표의 증거 줄에 옮긴다. `N/A` 는 화면 파일을 바꾸지 않은 것이다. `SKIP` 은 찍거나 올릴 수 없는 것(「지원 안 함: 네이티브 화면」, 「건너뜀: gh 2.45.0」 등)이라 표에 이유를 적고 넘어간다. `FAIL`(E2E 실패, 앱이 뜨지 않음, 시간 초과)이면 PR 을 만들지 않고 `sos:done` 으로 돌아간다. `ERROR` 는 출력대로 고친다(커밋하지 않은 변경 등). 세션이 끝날 때 훅이 남긴 기록(`HANDOFF.md` 의 열린 작업 목록, `.claude/sessions/`)은 커밋하지 않은 변경으로 세지 않으니, 검사를 통과시키려고 PR 에 넣지 않는다. 찍은 파일은 작업 트리 밖에 남고 커밋하지 않는다. 화면 AC 의 E2E 제목에는 `AC-01` 처럼 AC ID 가 있어야 시나리오로 잡힌다.
 
    백엔드 증거는 마지막 줄 `EFFECTS <상태> <설명>` 의 설명을 PR 표의 「백엔드 증거」 줄에 옮긴다. `N/A` 는 백엔드 파일을 바꾸지 않은 것이다. `SKIP` 은 「건너뜀: effects.sh 없음」이나 「건너뜀: AC 시나리오 없음」이라 표에 이유를 적는다. `FAIL`(HEAD 시나리오 실패, 효과 JSON 아님, 시간 초과)이면 PR 을 만들지 않고 `sos:done` 으로 돌아간다. `ERROR` 는 출력대로 고친다. 효과 기록 스크립트 약속, 설정 열쇠, 상태별 뜻은 [backend-evidence.md](../../references/backend-evidence.md) 에 있다.
 

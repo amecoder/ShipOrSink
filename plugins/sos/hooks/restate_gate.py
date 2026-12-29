@@ -10,13 +10,11 @@ Two modes, both called through the wrapper restate-gate.sh:
                 hands out work (orch_ticket.py; only when the plugin option orch_public_key is set).
       locked:   everything else, including an approval mixed with other lines, so a new instruction
                 cannot ride through next to "응". The model is told that only reading works.
-      unchanged: prompts that start with <task-notification> (a background task finished). They are
-                 not the user's words, so the state the user set stays.
+      unchanged: prompts the app sends (restate_app); a user line behind a session notice is judged alone.
   tool (PreToolUse on every tool, and PreSkillShellCommand)  denies a tool in a locked turn unless it
       only reads.
 
-No state file means unlocked: a new session has a new id and no file.
-Subagent tool calls carry the parent's session id, so they are gated by the same state.
+No state file means unlocked (a new session). Subagent calls carry the parent's session id and its state.
 
 Off unless the user turned on the plugin option `restate_gate` (the wrapper checks it). The option
 `approval_words` (comma separated) replaces the built-in approval words. Approval words are matched
@@ -57,7 +55,7 @@ from restate_state import (  # noqa: E402
     write_state,
 )
 from orch_ticket import accept, claims_session, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
-from restate_app import from_app  # noqa: E402  # sys.path above
+from restate_app import after_events, cut_short, from_app, users_words  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
 from restate_continue import keep_call, request_command  # noqa: E402  # sys.path above
 from restate_tables import (  # noqa: E402  # sys.path above
@@ -107,7 +105,7 @@ EN_SKIP = re.compile(r"skip\s+(?:restate|approval)(?![\w-])", re.I)
 # The previous reply asked for approval when it has one of these
 # (decision block, numbered question, restatement, "진행할까?").
 MARKERS = ("내 추천은", "추천:", "이해했어", "이해한", "진행할까")
-# The same markers when the reply is written in English, matched without case.
+# The English markers, matched without case.
 EN_MARKERS = re.compile(
     r"\b(?:i understand|i understood|my recommendation is|recommended:|shall i proceed)",
     re.I,
@@ -370,8 +368,13 @@ def decide(
     """(state, reason) for this prompt, or None when the prompt is not the user's words."""
     if from_app(prompt):
         return None
-    if SKIP in prompt or en_skip(prompt):
+    words = users_words(prompt)
+    said = after_events(words)  # words quoted in app blocks approve nothing
+    if cut_short(prompt, said):
+        return "locked", "mixed"
+    if SKIP in said or en_skip(said):
         return "unlocked", "skip"
+    prompt = words
     kind = approval(prompt, custom)
     # "둘다 고치자?" asks, "둘 다 보류하자" refuses
     if kind == "none" and not custom and "?" not in prompt and not NEGATION.search(prompt):

@@ -48,6 +48,7 @@ from sos_shell_cmds import (
     targets,
     VALUE_LETTERS,
 )
+from sos_shell_data import PYTHON_FLAGS, writer_paths
 from sos_shell_git import git_targets
 from sos_shell_patch import patch_targets
 from sos_shell_writers import writer_targets
@@ -261,6 +262,19 @@ def has_code_flag(kind: str, args: Sequence[str]) -> bool:
     return False
 
 
+def inline_writer(c: Call) -> list[str] | None:
+    """The paths `python -c <code>` writes when that is all it does (sos_shell_data).
+
+    The code is read from the raw tokens, since `args` loses a closing `)`. A `$` or
+    backtick in it may be expanded by the shell before Python reads it.
+    """
+    rest = [a for a in c.args if a not in PYTHON_FLAGS]
+    if len(rest) != 2 or rest[0] != "-c" or "-c" not in c.rest[:-1]:
+        return None
+    code = c.rest[c.rest.index("-c") + 1]
+    return None if set(code) & set("$`") else writer_paths(code)
+
+
 def interp_targets(c: Call) -> list[Target]:
     """Fragments of inline interpreter code (and its arguments)."""
     m = INTERP_RE.match(c.name)
@@ -269,7 +283,10 @@ def interp_targets(c: Call) -> list[Target]:
     kind = "python" if m.group(1).startswith("python") else m.group(1)
     kind = "node" if kind == "nodejs" else kind
     if has_code_flag(kind, c.args):
-        return fragments(c.args, c.bases)
+        paths = inline_writer(c) if kind == "python" else None
+        return (
+            fragments(c.args, c.bases) if paths is None else targets(paths, c.bases)
+        )
     if c.stdin == "<<":
         return fragments(c.rest, c.bases)
     return []

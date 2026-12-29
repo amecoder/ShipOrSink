@@ -93,6 +93,7 @@ from sos_evidence_store import (  # noqa: E402  # pyright: ignore[reportMissingI
 from sos_results import git, sos_root, write_result  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_stealth import load, running  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 from sos_stealth_scope import required_acs  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
+from sos_tree import own_changes  # noqa: E402  # pyright: ignore[reportMissingImports]  # see above
 
 CHECK = "evidence"
 GH_MIN_ATTACH = (2, 99, 0)
@@ -527,7 +528,7 @@ def moved(ctx: Ctx) -> str | None:
     head = git(ctx.root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     if head != ctx.head:
         return f"찍는 동안 HEAD 가 바뀌었어({ctx.head[:12]} → {(head or '?')[:12]}). 다시 찍어."
-    dirty = git(ctx.root, "status", "--porcelain")
+    dirty = own_changes(ctx.root)
     if dirty is None or dirty:
         return "찍는 동안 작업 트리가 바뀌었어. 바뀐 것을 되돌리고 다시 찍어."
     return None
@@ -631,7 +632,7 @@ def cmd_run(
     ctx = Ctx(root, store, head, base, preview)
     # an earlier PASS of this HEAD and base must not outlive a run that breaks off
     write_result(store, CHECK, head, base, "ERROR", [RUNNING_NOTE])
-    dirty = git(root, "status", "--porcelain")
+    dirty = own_changes(root)
     if dirty is None:
         return finish(ctx, Outcome("ERROR", "git status 가 실패했어."))
     if dirty:

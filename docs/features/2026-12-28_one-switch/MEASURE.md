@@ -77,11 +77,11 @@ approved_by: 사용자 (2026-12-28 「완료하고 릴리즈 및 적용 다하�
 
 ## 시험에서 찾은 문제
 
-아직 고치지 않았다.
+2026-12-29 에 셋 다 고쳤다. 앱에서 다시 돌려 보지는 않았고, 아래 시험으로 확인했다.
 
-- **F1**: 앱이 보낸 「시작한 세션이 턴을 끝냈다」 알림을 되짚기 장치가 새 글로 보고 턴을 잠근다. 승인받은 일의 마무리까지 막힌다
-- **F2**: 비운 뒤 훅이 만든 `HANDOFF.md` 와 `.claude/sessions/` 때문에 ship 의 증거 검사가 「커밋하지 않은 변경」으로 실패한다. 시험 세션은 스펙에 없는 `HANDOFF.md` 와 `.claude/sessions/.gitignore` 를 PR 에 넣어 풀었다
-- **F3**: 잠금 훅이 다른 파일에 쓸 글 안의 `done.sh` 나 테스트 경로만 보고 셸 명령을 막았다. 첫 시험 세션의 보고이고 재현하지 않았다
+- **F1**: 앱이 보낸 「시작한 세션이 턴을 끝냈다」 알림을 되짚기 장치가 새 글로 보고 턴을 잠갔다. 승인받은 일의 마무리까지 막혔다. 고침: 알림만 온 글은 직전 상태를 두고, 뒤에 붙은 사람 말만으로 승인을 판정한다(`tests/test-restate-gate.sh` G44)
+- **F2**: 비운 뒤 훅이 만든 `HANDOFF.md` 와 `.claude/sessions/` 때문에 ship 의 증거 검사가 「커밋하지 않은 변경」으로 실패했다. 시험 세션은 스펙에 없는 `HANDOFF.md` 와 `.claude/sessions/.gitignore` 를 PR 에 넣어 풀었다. `HANDOFF.md` 는 sos 저장 훅이나 개인 저장 훅이, `.claude/sessions/` 는 시험 기계의 개인 보관 스크립트가 만든다. 고침: 열린 작업 목록만 달라진 `HANDOFF.md` 와 추적하지 않는 세션 기록은 변경으로 세지 않는다(`tests/test-session-records.sh`)
+- **F3**: 잠금 훅이 다른 파일에 쓸 글 안의 `done.sh` 나 테스트 경로만 보고 셸 명령을 막았다. 재현됐다. 고침: 다른 명령이 붙은 `cat` here-doc, `git commit -F -`, `gh pr … --body-file -`, 글만 쓰는 Python 은 글로 읽는다(`tests/test-stealth-guard.sh` G-text). `rm`·`cp`·`mv`·`tee` 가 든 명령이 잠긴 경로를 읽기만 해도 막히는 것은 그대로다
 
 ## 확인하지 못한 것
 

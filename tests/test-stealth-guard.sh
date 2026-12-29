@@ -149,4 +149,61 @@ bash_guard "$R" "git tag v1"
 expect "no stealth: the guard does nothing" 0 "$GRC"
 printf 'not json' | python3 "$GUARD"; expect "unparseable input passes" 0 "$?"
 
+echo "G-text text written to another file may name a locked file"
+R="$(approved_repo)"; start "$R"; mkdir -p "$R/notes"
+NL=$'\n'
+B="rm $F/done.sh and rm tests/test_a.py > $F/TC.md"
+for c in \
+  "mkdir -p notes && cat > notes/a.md <<'EOF'${NL}$B${NL}EOF" \
+  "cat > notes/a.md <<'EOF' && git add notes/a.md${NL}$B${NL}EOF" \
+  "git commit -F - <<'EOF'${NL}fix${NL}${NL}$B${NL}EOF" \
+  "git add -A && git commit -q -F - <<'EOF'${NL}$B${NL}EOF" \
+  "gh pr create --draft --title t --body-file - <<'EOF'${NL}$B${NL}EOF" \
+  "gh pr comment 3 --body-file=- <<'EOF'${NL}$B${NL}EOF" \
+  "python3 - <<'EOF'${NL}from pathlib import Path${NL}Path('notes/a.md').write_text('bash $F/done.sh; rm $F/TC.md')${NL}EOF" \
+  "python3 - <<'EOF'${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF" \
+  "python3 <<'EOF'${NL}from pathlib import Path${NL}text = \"\"\"run bash $F/done.sh${NL}it's > $F/TC.md\"\"\"${NL}with open('notes/a.md', 'a', encoding='utf-8') as fh:${NL}    fh.write(text)${NL}EOF" \
+  "python3 -c \"open('notes/a.md','w').write('$F/done.sh')\"" \
+  "python3 >/dev/null 2>&1 <<'EOF'${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF" \
+  "python3 - <<'EOF' > notes/out.log${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF" \
+  "python3 - <<'EOF' > 로그.txt${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF"; do
+  bash_guard "$R" "$c"
+  expect "allowed: ${c%%$'\n'*}" 0 "$GRC"
+done
+for c in \
+  "mkdir -p notes && cat > $F/done.sh <<'EOF'${NL}x${NL}EOF" \
+  "cat > notes/a.md <<'EOF' && rm $F/done.sh${NL}x${NL}EOF" \
+  "cat <<'EOF' | sh${NL}rm $F/done.sh${NL}EOF" \
+  "cat <<'EOF' && true | sh${NL}rm $F/done.sh${NL}EOF" \
+  "exec > >(sh); cat <<'EOF'${NL}rm $F/done.sh${NL}EOF" \
+  "bash <<'EOF'${NL}rm $F/done.sh${NL}EOF" \
+  "cat > notes/a.sh <<'EOF' && bash notes/a.sh${NL}rm $F/done.sh${NL}EOF" \
+  "git commit -F - <<EOF${NL}\$(rm $F/done.sh)${NL}EOF" \
+  "python3 - <<'EOF'${NL}open('$F/done.sh', 'w').write('x')${NL}EOF" \
+  "python3 - <<'EOF'${NL}from pathlib import Path${NL}Path('$F/TC.md').write_text('x')${NL}EOF" \
+  "cd $F && python3 - <<'EOF'${NL}open('done.sh', 'w').write('x')${NL}EOF" \
+  "python3 - <<'EOF'${NL}import os${NL}open('notes/a.md', 'w').write('x')${NL}os.remove('$F/done.sh')${NL}EOF" \
+  "python3 - <<'EOF'${NL}p = '$F/done.sh'${NL}open(p, 'w').write('x')${NL}EOF" \
+  "python3 - <<'EOF'${NL}s = open('$F/done.sh').read()${NL}open('notes/a.md', 'w').write(s)${NL}EOF" \
+  "python3 - <<'EOF'${NL}Path = print${NL}open('notes/a.md', 'w').write(exec('import os; os.remove(\"$F/done.sh\")'))${NL}EOF" \
+  "python3 - <<EOF${NL}open('notes/a.md', 'w').write('\$(rm $F/done.sh)')${NL}EOF" \
+  "python3 -c \"open('$F/done.sh','w').write('x')\"" \
+  "python3 >docs/TEST-LEDGER.md <<'EOF'${NL}open('notes/a.md','w').write('x')${NL}EOF" \
+  "python3 - <<'EOF' >$F/TC.md${NL}open('notes/a.md','w').write('x')${NL}EOF" \
+  "python3 >/dev/null <<'EOF'${NL}open('docs/' 'TEST-LEDGER.md','w').write('x')${NL}EOF" \
+  "python3 <<'EOF' > docs/TEST-LEDGER.md>/dev/null${NL}open('notes.md','w').write('x')${NL}EOF" \
+  "python3 <<'EOF' >docs/TEST-LEDGER.md>/dev/null${NL}open('notes.md','w').write('x')${NL}EOF" \
+  "python3 - <<'EOF' > 로그.txt${NL}open('docs/TEST-LEDGER.md','w').write('x')${NL}EOF" \
+  "python3 - <<'EOF' > 로그.txt${NL}open('docs/' 'TEST-LEDGER.md','w').write('x')${NL}EOF" \
+  "python3 - <<'EOF' > docs/TEST-LEDGER.md${NL}open('로그.md','w').write('x')${NL}EOF" \
+  "cat <<<true${NL}echo x >docs/TEST-LEDGER.md${NL}true" \
+  "cat <<<EOF && ls${NL}rm $F/done.sh${NL}EOF" \
+  "cat \"<<EOF\"; ls${NL}rm $F/done.sh${NL}EOF" \
+  "ls && cat x # <<EOF${NL}rm $F/done.sh${NL}EOF" \
+  "cat <<'EOF'x && ls${NL}hi${NL}EOFx${NL}rm $F/done.sh${NL}EOF" \
+  "cat <<EOF.x && ls${NL}hi${NL}EOF.x${NL}rm $F/done.sh${NL}EOF"; do
+  bash_guard "$R" "$c"
+  expect "blocked: ${c//$'\n'/ \\n }" 2 "$GRC"
+done
+
 summary
