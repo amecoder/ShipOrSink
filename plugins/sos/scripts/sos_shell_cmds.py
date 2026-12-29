@@ -111,6 +111,11 @@ GIT_VALUE_OPTS = frozenset(
     | {"--git-dir", "--work-tree", "--exec-path"}
 )
 GIT_APPLY_READONLY = frozenset({"--check", "--stat", "--numstat", "--summary"})
+# options of git apply / am whose value may be the next word
+GIT_PATCH_VALUE_OPTS = frozenset(
+    {"-p", "-C", "--directory", "--exclude", "--include", "--whitespace"}
+    | {"--build-fake-ancestor", "--patch-format"}
+)
 GIT_AM_NOOP = frozenset({"--abort", "--quit", "--show-current-patch"})
 GIT_AM_RESUME = frozenset({"--continue", "--skip", "-r", "--resolved", "--retry"})
 PATCH_VALUE_OPTS = frozenset(

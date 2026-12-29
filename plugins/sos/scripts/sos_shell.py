@@ -21,6 +21,8 @@ from sos_fs import cand_isdir
 
 from sos_shell_cmds import (
     FIND_EXEC,
+    GIT_APPLY_READONLY,
+    READONLY_WORDS,
     Call,
     expand,
     fragments,
@@ -57,6 +59,7 @@ MUTATING_WORDS = frozenset(
 )
 INPLACE_FLAGS = ("-i", "--in-place")
 INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
+GIT_READS = frozenset({"add", "status", "diff", "log", "show"})
 GIT_MUTATING = frozenset({"rm", "mv", "checkout", "restore", "apply"})
 # [fd or &] > or >> [&] [target]; group 3 "&" means a fd duplication like 2>&1
 REDIRECT_RE = re.compile(r"^(\d*|&)(>\||>>?)(&?)(.*)$")
@@ -529,15 +532,37 @@ def is_mutating(tokens: list[str]) -> bool:
     return False
 
 
+def words_only_read(tokens: list[str]) -> set[int]:
+    """Indexes of words given to a command that only reads (cat, git apply --check).
+
+    A redirect among them still writes its file, so those indexes are left out.
+    """
+    writes = {i for i, _ in redirect_targets(tokens)[0]}
+    out: set[int] = set()
+    for seg in segments(tokens):
+        n = command_index(tokens, seg)
+        words = [] if n is None else [strip_grouping(tokens[i]) for i in seg[n:]]
+        if not words:
+            continue
+        reads = word(words[0]) in READONLY_WORDS
+        if word(words[0]) == "git" and len(words) > 1:
+            checks = bool(GIT_APPLY_READONLY & set(words)) and "--apply" not in words
+            reads = words[1] in GIT_READS or (words[1] == "apply" and checks)
+        out |= set(seg) - writes if reads else set()
+    return out
+
+
 def stale_sources(
-    coarse: list[tuple[int, Target]], per_seg: list[tuple[set[int], list[Target]]]
+    coarse: list[tuple[int, Target]],
+    per_seg: list[tuple[set[int], list[Target]]],
+    reads: set[int],
 ) -> list[Target]:
     """Patch files that another part of the same command also writes."""
     out: list[Target] = []
     for seg_ix, found in per_seg:
         if not any(t.source for t in found):
             continue  # nothing this command read can go stale
-        written = {t.path for i, t in coarse if i not in seg_ix}
+        written = {t.path for i, t in coarse if i not in seg_ix | reads}
         written |= {
             t.path for ix, ts in per_seg if ix is not seg_ix for t in ts if not t.source
         }
@@ -585,7 +610,9 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
         for seg in segments(tokens)
     ]
     out = [t for _, t in coarse] + [t for _, ts in per_seg for t in ts]
-    out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
+    out += stale_sources(
+        coarse, per_seg, words_only_read(tokens)
+    )  # what the hook read may be replaced
     # a substitution runs in a directory the shell reaches at that point
     here = tuple(dict.fromkeys(b for bs in bases for b in bs)) or (cwd,)
     texts, writer, edits = stdin_scripts(tokens, used)

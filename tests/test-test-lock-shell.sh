@@ -209,12 +209,17 @@ echo x > tests/test_auth.py>/dev/null
 echo x >tests/test_auth.py</dev/null
 cat p-src.diff | git apply -
 git apply p-src.diff -
+cat evil.diff>p-src.diff; git apply p-src.diff
+unknown-tool p-src.diff; git apply p-src.diff
 python3 -c "import os; os.remove('tests/' + 'test_auth.py')"
 python3 -c "import os; os.remove('tests/시험.py')"
 EOF
 check 0 "$R" <<'EOF'
 echo x > src/app.py>/dev/null
 git apply - < p-src.diff
+git apply --check p-src.diff && git apply p-src.diff
+git apply --exclude "out/*" p-src.diff
+patch --dry-run -p1 -i p-test.diff
 python3 -c "import os; os.remove('src/' + 'app.py')"
 python3 -c "import os; os.remove('src/시험.py')"
 EOF

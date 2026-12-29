@@ -20,6 +20,7 @@ from sos_shell_cmds import (
     GIT_AM_NOOP,
     GIT_AM_RESUME,
     GIT_APPLY_READONLY,
+    GIT_PATCH_VALUE_OPTS,
     PATCH_MAX_BYTES,
     PATCH_VALUE_OPTS,
     Call,
@@ -112,11 +113,16 @@ def patch_file_targets(
 def patch_text_targets(
     text: str, apply_bases: Sequence[Path], prefix: str
 ) -> list[Target]:
-    """Targets for every path a patch names, at every strip level."""
+    """Targets for every path a patch names, at every strip level.
+
+    `--directory` goes in front of the stripped name: docs + a/x.md -> docs/x.md.
+    """
     out: list[Target] = []
     for p in patch_paths(text):
-        joined = f"{prefix.rstrip('/')}/{p}" if prefix else p
-        out += targets(strip_candidates(joined), apply_bases)
+        names = strip_candidates(p)
+        if prefix:
+            names += [f"{prefix.rstrip('/')}/{n}" for n in names]
+        out += targets(names, apply_bases)
     return out
 
 
@@ -150,6 +156,8 @@ def takes_patch(words: Sequence[str]) -> bool:
 
 def patch_targets(c: Call) -> list[Target]:
     """GNU patch: the original file, -o/-r outputs and every path inside the patch."""
+    if "--dry-run" in c.args:
+        return []
     bases = c.bases
     for d in option_values(c.args, "-d", "--directory"):
         bases = moved(bases, d, c.fallback)
@@ -173,11 +181,12 @@ def git_patch_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
         return []
     if sub == "am" and GIT_AM_RESUME & set(rest):
         return unread(c.bases)  # applies patches stored earlier
-    files = [a for a in rest if not a.startswith("-")]
-    prefixes = [a[len("--directory=") :] for a in rest if a.startswith("--directory=")]
+    ops = operands(rest, GIT_PATCH_VALUE_OPTS)
+    files = [a for a in ops if a != "-"]
+    prefixes = option_values(rest, "", "--directory")
     apply_bases = tuple(dict.fromkeys((*c.bases, *c.fallback)))
     prefix = prefixes[-1] if prefixes else ""
     out = patch_file_targets(files, c.bases, apply_bases, prefix)
-    if not files or "-" in rest:
+    if not files or "-" in ops:
         out += input_patch_targets(c, apply_bases, prefix)
     return out

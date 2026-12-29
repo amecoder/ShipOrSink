@@ -5,7 +5,8 @@ The reader takes every path-like fragment of inline code as a target, so
 joined_fragments() puts such pieces together: `+`, adjacent strings, f-strings,
 `Path(a) / b`, joinpath, os.path.join, `sep.join([...])`, and names bound to such
 text anywhere in the code. A path known only at run time (an environment
-variable, a function argument, decoded text) stays unseen.
+variable, a function argument, decoded text) stays unseen. Code that only reads files
+gives none, so looking at a locked file through `Path(a) / b` stays open.
 """
 
 from __future__ import annotations
@@ -21,6 +22,30 @@ MAX_VALUES = 32  # texts one expression may stand for
 MAX_LENGTH = 4096  # no path is longer
 PASSES = 3  # a name built from a name built from a name
 PATH_CALLS = frozenset({"Path", "PurePath", "PosixPath", "PurePosixPath", "str"})
+# code made only of these calls, attributes and imports changes no file
+READ_CALLS = PATH_CALLS | {"print", "open", "len", "sorted", "list", "set", "dict"}
+READ_CALLS |= {"tuple", "int", "sum", "min", "max", "any", "all", "enumerate", "zip"}
+READ_CALLS |= {"range", "repr", "bool", "reversed", "isinstance"}
+READ_ATTRS = frozenset(
+    {"path", "join", "joinpath", "read_text", "read_bytes", "read", "readlines"}
+    | {"readline", "splitlines", "split", "strip", "lstrip", "rstrip", "lower"}
+    | {"startswith", "endswith", "count", "find", "index", "replace", "format"}
+    | {"exists", "is_file", "is_dir", "isfile", "isdir", "iterdir", "glob", "rglob"}
+    | {
+        "stat",
+        "st_size",
+        "name",
+        "stem",
+        "suffix",
+        "parent",
+        "resolve",
+        "cwd",
+        "getcwd",
+    }
+    | {"load", "loads", "dumps", "get", "items", "keys", "values", "append"}
+    | {"search", "findall", "finditer", "group", "groups", "environ", "Path"}
+)
+READ_MODULES = frozenset({"os", "os.path", "pathlib", "json", "re", "sys"})
 Names = dict[str, tuple[str, ...]]
 
 
@@ -162,10 +187,48 @@ def bound_names(tree: ast.AST) -> tuple[Names, set[str]]:
     return names, grown
 
 
+def reads_mode(call: ast.Call) -> bool:
+    """True when an `open(...)` call opens for reading."""
+    modes = call.args[1:2] + [k.value for k in call.keywords if k.arg == "mode"]
+    if any(k.arg is None for k in call.keywords):
+        return False
+    return all(
+        isinstance(m, ast.Constant) and m.value in ("r", "rb", "rt") for m in modes
+    )
+
+
+def only_reads(tree: ast.AST) -> bool:
+    """True when nothing in the code can change a file. Unlisted names mean it may.
+
+    Path.replace(target) moves a file while str.replace takes two arguments.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(a.asname or a.name not in READ_MODULES for a in node.names):
+                return False
+        elif isinstance(node, ast.ImportFrom):
+            if any(a.asname or a.name not in ("Path", "join") for a in node.names):
+                return False
+        elif isinstance(node, ast.Attribute) and node.attr not in READ_ATTRS:
+            return False
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute):
+                if func.attr == "replace" and len(node.args) != 2:
+                    return False
+            elif not isinstance(func, ast.Name) or func.id not in READ_CALLS | {"join"}:
+                return False
+            elif func.id == "open" and not reads_mode(node):
+                return False
+    return True
+
+
 def joined_fragments(code: str) -> list[str]:
     """Path-like fragments of the texts `code` builds from pieces."""
     try:
         tree = ast.parse(code)
+        if only_reads(tree):
+            return []
         names, grown = bound_names(tree)
         folder = Folder(names)
         built = (ast.BinOp, ast.JoinedStr, ast.Call)

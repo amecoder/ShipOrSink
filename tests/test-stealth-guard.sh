@@ -223,6 +223,12 @@ for c in \
   "patch -p0 <<'EOF'${NL}Index: $F/done.sh${NL}@@ -1 +1 @@${NL}-a${NL}+b${NL}EOF" \
   "patch -p0 <<'EOF'${NL}  --- $F/done.sh 2026-01-01 00:00:00${NL}  +++ /dev/null${NL}EOF" \
   "git apply <<<'$(diff_of "$F/done.sh")'" \
+  "git apply --directory=docs - <<'EOF'${NL}$(diff_of TEST-LEDGER.md)${NL}EOF" "git apply --directory docs <<'EOF'${NL}$(diff_of TEST-LEDGER.md)${NL}EOF" \
+  "cat lock.diff>free.diff && git apply free.diff" "git apply --check free.diff > free.diff; git apply free.diff" \
+  "$(py "p = Path('docs') / 'TEST-LEDGER.md'${NL}print(p.read_text()); p.unlink()")" \
+  "$(py "open(os.path.join('docs', 'TEST-LEDGER.md'), mode='r+').read()")" \
+  "$(py "list(map(os.remove, [os.path.join('docs', 'TEST-LEDGER.md')]))")" \
+  "$(py "print(sorted([os.path.join('docs', 'TEST-LEDGER.md')], key=os.remove))")" \
   "git apply - < lock.diff" "git apply lock.diff" "cat free.diff | git apply -" "git apply missing.diff" \
   "cp lock.diff free.diff; git apply free.diff" \
   "$(py "open('$F/' + 'done.sh', 'w').write('x')")" \
@@ -245,6 +251,11 @@ for c in \
   "git apply - <<'EOF'${NL}$(diff_of notes/a.md)${NL}+rm $F/done.sh it's \$HOME${NL}EOF" \
   "patch -p1 <<'EOF'${NL}$(diff_of notes/a.md)${NL}EOF" \
   "git apply --check - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "git apply --check free.diff && git apply free.diff" "cat free.diff && git apply free.diff" "git apply --stat free.diff; git add free.diff; git apply free.diff" \
+  "git apply --exclude 'src/*' free.diff" "git apply -p 1 --include 'notes/*' --whitespace fix free.diff" \
+  "patch --dry-run -p1 <<'EOF'${NL}$(diff_of docs/TEST-LEDGER.md)${NL}EOF" \
+  "python3 -c \"from pathlib import Path; print((Path('docs') / 'TEST-LEDGER.md').read_text())\"" \
+  "$(py "with open(os.path.join('docs', 'TEST-LEDGER.md'), encoding='utf-8') as f:${NL}    print(len(f.read().splitlines()))")" \
   "git apply free.diff" "git apply - <free.diff>/dev/null" "tar xf a.tar -C \"\$OUT\"" \
   "$(py "open(os.path.join('notes', 'a.md'), 'w').write('x')")" \
   "$(py "open('notes/한글' + '.md', 'w').write('x')")"; do
