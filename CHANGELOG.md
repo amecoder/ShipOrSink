@@ -7,6 +7,11 @@
 
 ## 다음 릴리스
 
+- **#152** `21161cf` 수정: 로컬 CI 의 형식·타입·문서·Renovate 실패
+  - `ruff format` 11개 파일, `mypy --strict` 14건, markdownlint 8건을 고쳤다. 동작은 그대로다
+  - 800줄을 넘은 되짚기 파일 둘에서 `restate_approval.py`, `restate_loops.py` 를 떼어 냈다
+  - `scripts/local-ci.sh` 의 Renovate 검사가 linked worktree 에서도 돈다
+
 ## 0.21.2 (2026-12-30)
 
 잠가 둔 테스트와 완료 조건 파일을 특이하게 쓴 명령으로 바꾸면 잠금 훅이 놓치던 세 경우를 막았다. 옮길 것은 없다. 스텔스 중에 다른 명령이 넘겨준 패치(`cat p | git apply -`)는 이제 막히니, 패치를 파일로 저장해 넘긴다. mod 세 개는 그대로다.
