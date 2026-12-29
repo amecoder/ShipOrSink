@@ -1,10 +1,13 @@
 """Here-doc bodies and inline code that are only data, for the shell reader (sos_shell).
 
-A locked path named in text is not a write to it. Three shapes are read as data:
+A locked path named in text is not a write to it. These shapes are read as data:
 - a here-doc that feeds cat or tee: the redirect or tee operand is what gets written;
 - a here-doc that feeds `git commit -F -` or `gh pr|issue … --body-file -`;
 - Python that only writes literal text to literal paths: those paths are the targets.
 Anything the reader cannot prove to be one of these is read as before.
+
+read_bodies() runs first, on the command as written: a patch keeps only the files it
+names, and Python gets a comment naming the paths it builds from pieces.
 """
 
 from __future__ import annotations
@@ -13,6 +16,9 @@ import ast
 import re
 import shlex
 from typing import NamedTuple
+
+from sos_shell_patch import patch_note, takes_patch
+from sos_shell_pytext import joined_fragments
 
 # A here-doc header that is one lone cat or tee and nothing else (E5)
 DATA_HEREDOC_RE = re.compile(
@@ -24,6 +30,7 @@ DATA_HEREDOC_RE = re.compile(
 MARKER_RE = re.compile(r"(?<!<)<<(-?)\s*(?:'(\w+)'|\"(\w+)\"|(\w+))(?=$|[\s;&>])")
 COMMENT_RE = re.compile(r"(?:^|\s)#")
 PYTHON_RE = re.compile(r"python3?(?:\.\d+)?")
+PYTHON_WORD_RE = re.compile(r"python[0-9.]*(?![\w-])")
 PYTHON_FLAGS = frozenset({"-I", "-B", "-u", "-E"})
 # Commands that may stand next to the here-doc's own one on its header line: none of them runs a file
 BESIDE = frozenset({"mkdir", "cd", "ls", "echo", "wc", "cat"})
@@ -285,7 +292,9 @@ def rewritten(line: str, body: list[str], quoted: bool) -> str | None:
     if parts is None or marker is None:
         return None
     own = [p for p in parts if p.start <= marker.start() < p.end]
-    if len(own) != 1 or not all(runs_nothing(p.words) for p in parts if p is not own[0]):
+    if len(own) != 1 or not all(
+        runs_nothing(p.words) for p in parts if p is not own[0]
+    ):
         return None
     words = own[0].words
     if reads_text(words):
@@ -340,4 +349,58 @@ def drop_data_heredocs(command: str) -> str:
             i = end  # keep the delimiter line, drop the body
         else:
             out[-1], i = header, end + 1  # nothing is left to feed: drop both
+    return "\n".join(out)
+
+
+def patch_header(line: str, body: list[str], quoted: bool) -> str | None:
+    """`git apply - <<'EOF'` as a here-string of the files its patch names, or None."""
+    parts = header_parts(line)
+    marker = MARKER_RE.search(line)
+    if parts is None or marker is None:
+        return None
+    own = [p for p in parts if p.start <= marker.start() < p.end]
+    if len(own) != 1 or not takes_patch(own[0].words):
+        return None
+    note = patch_note("\n".join(body), quoted)
+    if note is None:
+        return None
+    return f"{line[: marker.start()]}<<< {shlex.quote(note)}{line[marker.end() :]}"
+
+
+def read_bodies(command: str) -> str:
+    """`command` with its here-doc patches cut to file names and the paths its here-doc
+    Python builds from pieces written out.
+
+    This reads the bodies before sos_shell_subst.normalize pads operators inside them.
+    """
+    if "<<" not in command:
+        return command
+    lines = command.split("\n")
+    out: list[str] = []
+    quote, i = "", 0
+    while i < len(lines):
+        line = lines[i]
+        joined = line.endswith("\\") or bool(i and lines[i - 1].endswith("\\"))
+        out.append(line)
+        i += 1
+        m = None if quote else marker_of(line)
+        quote = quote_after(line, quote)
+        if not m:
+            continue
+        end = body_end(
+            lines, i, m.group(2) or m.group(3) or m.group(4), m.group(1) == "-"
+        )
+        if end is None:
+            continue
+        body = [b.lstrip("\t") for b in lines[i:end]] if m.group(1) else lines[i:end]
+        header = None if joined else patch_header(line, body, m.group(4) is None)
+        if header is not None:
+            out[-1], i = header, end + 1
+            continue
+        out += lines[i:end]
+        if PYTHON_WORD_RE.search(line):
+            built = joined_fragments("\n".join(body))
+            out += ["# " + " ".join(built)] if built else []
+        out.append(lines[end])
+        i = end + 1
     return "\n".join(out)

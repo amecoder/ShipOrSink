@@ -7,7 +7,9 @@ from __future__ import annotations
 #   feature and docs/TEST-LEDGER.md in every worktree of the repository, and
 #   the stealth state folder. Edit/Write/MultiEdit/NotebookEdit by path, Bash by
 #   the paths sos_shell reads as written; removing or moving a folder that holds
-#   one counts. The state changes only through scripts/sos_stealth.py.
+#   one counts. A patch the reader cannot see (from a pipe, a missing file, or
+#   written by the same command) is refused. The state changes only through
+#   scripts/sos_stealth.py.
 # - Deploys (D6): read per simple command by sos_stealth_cmds (tags, tag/force/
 #   default-branch pushes, releases, workflow runs, PR merges without the merge
 #   gate, package and image publishes, cluster and infra applies), plus the
@@ -146,6 +148,11 @@ def check(
     if why:
         block(f"배포성 명령({why})이야.")
     for t in write_targets(command, cwd, root):
+        if t.patch and finish.locked(t.path.resolve()):
+            block(
+                "이 패치가 바꿀 파일을 미리 볼 수 없어. 패치를 파일로 저장한 뒤 "
+                "다음 명령에서 `git apply <파일>` 로 넘겨."
+            )
         if not t.source and finish.hit(t.path, t.ancestor):
             block(
                 f"{t.path} 는 완료 조건이나 스텔스 상태라 셸 명령으로 바꿀 수 없어. "

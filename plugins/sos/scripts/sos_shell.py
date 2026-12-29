@@ -33,7 +33,7 @@ from sos_shell_cmds import (
     targets,
     word,
 )
-from sos_shell_data import drop_data_heredocs
+from sos_shell_data import drop_data_heredocs, read_bodies
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
 from sos_shell_stdin import (
     fed_words,
@@ -63,6 +63,7 @@ REDIRECT_RE = re.compile(r"^(\d*|&)(>\||>>?)(&?)(.*)$")
 # [fd] < [file]; not << (here-doc), <& (dup) or <( (process substitution)
 INPUT_RE = re.compile(r"^(\d*)<(?![<&(])(.*)$")
 HEREDOC_RE = re.compile(r"^\d*<<")
+HERE_STRING_RE = re.compile(r"^0?<<<(.*)$", re.DOTALL)
 DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
 SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&", ";;", ";&", ";;&"})
 CD_WORDS = frozenset({"cd", "pushd"})
@@ -163,7 +164,7 @@ def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]
                 used.add(i + 1)
                 rest = tokens[i + 1]
                 if not (m.group(3) and (rest.isdigit() or rest == "-")):
-                    found += [(i, rest)] if rest not in DISCARD_TARGETS else []
+                    found += [(i, f) for f in file_words(rest)]
                 continue
         found += [(i, f) for f in glued_redirects(t)]
         if OPEN_REDIRECT_RE.search(t) and i + 1 < len(
@@ -172,8 +173,17 @@ def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]
             nxt = tokens[i + 1]
             used.add(i + 1)
             if not (t.endswith("&") and (nxt.isdigit() or nxt == "-")):
-                found.append((i, nxt))
+                found += [(i, f) for f in file_words(nxt)]
     return found, used
+
+
+def file_words(word: str) -> list[str]:
+    """The file a redirect opens: `f>/dev/null` and `f<in` open f.
+
+    The whole word stays too, since quotes around a `>` in a name are gone here.
+    """
+    names = dict.fromkeys((word, re.split(r"[<>]", word, maxsplit=1)[0]))
+    return [n for n in names if n and n not in DISCARD_TARGETS]
 
 
 def glued_redirects(token: str) -> list[str]:
@@ -189,8 +199,7 @@ def glued_redirects(token: str) -> list[str]:
             piece = piece[1:]
             if not piece or piece.isdigit() or piece == "-":
                 continue
-        if piece and piece not in DISCARD_TARGETS:
-            out.append(piece)
+        out += file_words(piece)
     return out
 
 
@@ -213,8 +222,18 @@ def input_redirects(tokens: list[str], seg: list[int]) -> tuple[str, set[int]]:
         if not name and n + 1 < len(seg):
             name = tokens[seg[n + 1]]
             used.add(seg[n + 1])
-        stdin = name
+        stdin = re.split(r"[<>]", name, maxsplit=1)[0] or name
     return stdin, used
+
+
+def here_string(tokens: list[str], seg: list[int]) -> str:
+    """The text of the one here-string of a segment, or "" (none, or several)."""
+    found = [
+        m.group(1) or (tokens[seg[n + 1]] if n + 1 < len(seg) else "")
+        for n, i in enumerate(seg)
+        if (m := HERE_STRING_RE.match(tokens[i]))
+    ]
+    return found[0] if len(found) == 1 else ""
 
 
 def cd_target(tokens: list[str], i: int) -> str:
@@ -523,7 +542,7 @@ def stale_sources(
             t.path for ix, ts in per_seg if ix is not seg_ix for t in ts if not t.source
         }
         out += [
-            Target(t.path, unknown=True)
+            Target(t.path, unknown=True, patch=True)
             for t in found
             if t.source and t.path in written
         ]
@@ -537,6 +556,7 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
     the shell's repository root, or the shell directory outside any repo.
     Each way bash may read the comments and line continuations counts (E7).
     """
+    command = read_bodies(command)
     out = [t for v in normalize(command) for t in read_targets(v, cwd, root, depth)]
     return list(dict.fromkeys(out))
 
@@ -716,6 +736,7 @@ def command_targets(
         fallback=tuple(dict.fromkeys((*here, root))),
         stdin=stdin,
         rest=tuple(tokens[ci + 1 :]),
+        text=here_string(tokens, seg),
     )
     out = segment_targets(call)
     if name == "find":

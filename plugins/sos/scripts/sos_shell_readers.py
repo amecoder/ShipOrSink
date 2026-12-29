@@ -10,6 +10,7 @@ from __future__ import annotations
 # by sos_shell_writers. Interpreter code (python -c, node -e, perl -e, ruby
 # -e, or a here-doc fed to them) counts every path-like fragment as a target.
 
+import re
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
@@ -51,6 +52,7 @@ from sos_shell_cmds import (
 from sos_shell_data import PYTHON_FLAGS, writer_paths
 from sos_shell_git import git_targets
 from sos_shell_patch import patch_targets
+from sos_shell_pytext import joined_fragments
 from sos_shell_writers import writer_targets
 
 # interpreter options that take the next token as their value
@@ -62,6 +64,9 @@ INTERP_VALUE_OPTS = {
     "perl": frozenset({"-I", "-M", "-m"}),
     "ruby": frozenset({"-I", "-r"}),
 }
+
+# python options ending in -c, with the code glued on or in the next token
+CODE_FLAG_RE = re.compile(r"^-[A-Za-z]*?c(.*)$", re.DOTALL)
 
 
 def inner_script(name: str, args: Sequence[str]) -> str | None:
@@ -275,6 +280,15 @@ def inline_writer(c: Call) -> list[str] | None:
     return None if set(code) & set("$`") else writer_paths(code)
 
 
+def inline_code(tokens: Sequence[str]) -> list[str]:
+    """The code after each `-c` (`-Ic code`, `-ccode`) among `tokens`."""
+    out: list[str] = []
+    for k, t in enumerate(tokens):
+        if m := CODE_FLAG_RE.match(t):
+            out += [m.group(1)] if m.group(1) else list(tokens[k + 1 : k + 2])
+    return out
+
+
 def interp_targets(c: Call) -> list[Target]:
     """Fragments of inline interpreter code (and its arguments)."""
     m = INTERP_RE.match(c.name)
@@ -284,9 +298,11 @@ def interp_targets(c: Call) -> list[Target]:
     kind = "node" if kind == "nodejs" else kind
     if has_code_flag(kind, c.args):
         paths = inline_writer(c) if kind == "python" else None
-        return (
-            fragments(c.args, c.bases) if paths is None else targets(paths, c.bases)
-        )
+        if paths is not None:
+            return targets(paths, c.bases)
+        codes = inline_code(c.rest) if kind == "python" else []
+        built = [f for code in codes for f in joined_fragments(code)]
+        return fragments([*c.args, *built], c.bases)
     if c.stdin == "<<":
         return fragments(c.rest, c.bases)
     return []

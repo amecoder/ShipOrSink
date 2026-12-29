@@ -3,12 +3,14 @@ from __future__ import annotations
 # Patch readers for sos_shell: GNU patch, git apply and git am.
 #
 # A patch is judged by the paths inside it (---, +++, diff --git, rename and
-# copy lines) at every -p strip level. A patch from stdin, a missing or
+# copy lines) at every -p strip level. A patch written in the command (a
+# here-doc or here-string) is read the same way. One from a pipe, a missing or
 # unreadable file, or one larger than PATCH_MAX_BYTES cannot be read, so the
 # command counts as changing unknown files. The patch file itself is returned
 # as a `source` target: if the same command also writes it, the hook cannot
 # trust what it read.
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -26,8 +28,31 @@ from sos_shell_cmds import (
     operands,
     option_values,
     targets,
-    unknown,
 )
+
+# a file name line; GNU patch also reads one that is indented or dash-escaped
+NAME_LINE_RE = re.compile(r"^(?:- |\s)*(?:\+\+\+|---|\*\*\*|Index:)\s+(.*)$")
+QUOTED_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+WORD_RE = re.compile(r'"(?:[^"\\]|\\.)*"|\S+')
+ESCAPE_RE = re.compile(rb"\\([0-7]{3}|.)")
+
+
+def unread(bases: Sequence[Path]) -> list[Target]:
+    """Targets saying a patch the reader cannot see changes files under `bases`."""
+    return [Target(b, unknown=True, patch=True) for b in bases]
+
+
+def unquoted(name: str) -> str:
+    """`"a/\\355\\225\\234"` -> a/한: git quotes a name that is not ASCII."""
+    m = QUOTED_RE.match(name)
+    if not m:
+        return name.strip('"')
+
+    def plain(e: re.Match[bytes]) -> bytes:
+        code = e.group(1)
+        return bytes([int(code, 8) & 255]) if len(code) == 3 else code
+
+    return ESCAPE_RE.sub(plain, m.group(1).encode()).decode("utf-8", "replace")
 
 
 def read_patch(name: str, bases: Sequence[Path]) -> tuple[Path, str] | None:
@@ -47,15 +72,17 @@ def read_patch(name: str, bases: Sequence[Path]) -> tuple[Path, str] | None:
 
 
 def patch_paths(text: str) -> list[str]:
-    """File paths named by ---, +++, diff --git, rename and copy lines."""
+    """File paths named by ---, +++, ***, Index:, diff --git, rename and copy lines."""
     out: list[str] = []
     for line in text.splitlines():
-        if line.startswith(("+++ ", "--- ")):
-            out.append(line[4:].split("\t")[0].strip().strip('"'))
+        if m := NAME_LINE_RE.match(line):
+            name = m.group(1).split("\t")[0].strip()
+            # a date may follow the name after a plain space
+            out += [unquoted(name), *name.split()[:1]]
         elif line.startswith("diff --git "):
-            out += [p.strip('"') for p in line.split()[2:4]]
+            out += [unquoted(p) for p in WORD_RE.findall(line)[2:4]]
         elif line.startswith(("rename from ", "rename to ", "copy from ", "copy to ")):
-            out.append(line.split(" ", 2)[2].strip().strip('"'))
+            out.append(unquoted(line.split(" ", 2)[2].strip()))
     return [p for p in dict.fromkeys(out) if p and p != "/dev/null"]
 
 
@@ -76,12 +103,49 @@ def patch_file_targets(
     for name in files:
         found = read_patch(name, read_bases)
         if found is None:
-            return out + unknown(apply_bases)
+            return out + unread(apply_bases)
         out.append(Target(found[0].resolve(), source=True))
-        for p in patch_paths(found[1]):
-            joined = f"{prefix.rstrip('/')}/{p}" if prefix else p
-            out += targets(strip_candidates(joined), apply_bases)
+        out += patch_text_targets(found[1], apply_bases, prefix)
     return out
+
+
+def patch_text_targets(
+    text: str, apply_bases: Sequence[Path], prefix: str
+) -> list[Target]:
+    """Targets for every path a patch names, at every strip level."""
+    out: list[Target] = []
+    for p in patch_paths(text):
+        joined = f"{prefix.rstrip('/')}/{p}" if prefix else p
+        out += targets(strip_candidates(joined), apply_bases)
+    return out
+
+
+def input_patch_targets(
+    c: Call, apply_bases: Sequence[Path], prefix: str
+) -> list[Target]:
+    """Targets of the patch on the command's input: a file, text in the command, or unseen."""
+    if c.stdin not in ("", "<<"):
+        return patch_file_targets([c.stdin], c.bases, apply_bases, prefix)
+    if c.stdin == "<<" and c.text and not set(c.text) & set("$`"):
+        return patch_text_targets(c.text, apply_bases, prefix) or unread(apply_bases)
+    return unread(apply_bases)
+
+
+def patch_note(body: str, quoted: bool) -> str | None:
+    """The lines naming files of a here-doc patch, or None when the shell may change them."""
+    if not quoted and set(body) & set("$`\\"):
+        return None
+    paths = patch_paths(body)
+    if not paths or any(set(p) & set("$`") for p in paths):
+        return None
+    return "\n".join(f"+++ {p}" for p in paths)
+
+
+def takes_patch(words: Sequence[str]) -> bool:
+    """True for a plain `patch`, `git apply` or `git am` command."""
+    if words[:1] == ("patch",):
+        return True
+    return words[:1] == ("git",) and bool({"apply", "am"} & set(words[1:]))
 
 
 def patch_targets(c: Call) -> list[Target]:
@@ -94,14 +158,11 @@ def patch_targets(c: Call) -> list[Target]:
     outputs += option_values(c.args, "-r", "--reject-file")
     out = targets([*ops[:1], *outputs], bases)
     files = option_values(c.args, "-i", "--input")
-    read_bases = bases
     if not files and len(ops) > 1:
         files = ops[1:2]
-    if not files and c.stdin not in ("", "<<"):
-        files, read_bases = [c.stdin], c.bases
     if not files:
-        return out + unknown(bases)
-    return out + patch_file_targets(files, read_bases, bases, "")
+        return out + input_patch_targets(c, bases, "")
+    return out + patch_file_targets(files, bases, bases, "")
 
 
 def git_patch_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
@@ -111,13 +172,12 @@ def git_patch_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
     if sub == "am" and GIT_AM_NOOP & set(rest):
         return []
     if sub == "am" and GIT_AM_RESUME & set(rest):
-        return unknown(c.bases)  # applies patches stored earlier
+        return unread(c.bases)  # applies patches stored earlier
     files = [a for a in rest if not a.startswith("-")]
-    if not files and c.stdin not in ("", "<<"):
-        files = [c.stdin]
-    if not files:
-        return unknown(c.bases)
     prefixes = [a[len("--directory=") :] for a in rest if a.startswith("--directory=")]
     apply_bases = tuple(dict.fromkeys((*c.bases, *c.fallback)))
     prefix = prefixes[-1] if prefixes else ""
-    return patch_file_targets(files, c.bases, apply_bases, prefix)
+    out = patch_file_targets(files, c.bases, apply_bases, prefix)
+    if not files or "-" in rest:
+        out += input_patch_targets(c, apply_bases, prefix)
+    return out
