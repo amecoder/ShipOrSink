@@ -46,6 +46,13 @@ def _split(text: str) -> tuple[str, str] | None:
     return "".join(lines[: starts[0]]), "".join(lines[ends[0] + 1 :])
 
 
+def _ending(sides: tuple[str, str]) -> tuple[str, str]:
+    """With nothing but blank lines after the block, how many there are is the hooks' own: a first
+    save ends the file with the block, a second one adds a blank line."""
+    head, tail = sides
+    return head, tail if tail.strip("\n") else ""
+
+
 def _saved(committed: str) -> list[tuple[str, str]]:
     """What stands before and after the block once a save hook has written into `committed`: the
     block replaced, put ahead of the first "## " heading, or appended. The hooks write one blank line
@@ -72,10 +79,12 @@ def _saved_list_only(root: Path, state: str) -> bool:
     if now is None:
         return False
     if state == "??":
-        return now == (NEW_FILE, "")
+        return _ending(now) == (NEW_FILE, "")
     committed = _git(root, "show", f"HEAD:{HANDOFF}")
     # read_text gives LF for CRLF, so the committed side does too
-    return committed is not None and now in _saved(committed.replace("\r\n", "\n"))
+    if committed is None:
+        return False
+    return _ending(now) in map(_ending, _saved(committed.replace("\r\n", "\n")))
 
 
 def own_changes(root: Path) -> list[str] | None:

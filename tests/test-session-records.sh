@@ -74,6 +74,14 @@ expect_tree "$R" clean "a saved list added to a committed HANDOFF.md"
 git -C "$R" commit -qam saved; save_tasks "$R" cccc3333
 expect_tree "$R" clean "a saved list added to a committed list"
 
+# a run that clears more than once saves again before anything is committed
+N="$(mk_project)"; save_tasks "$N" 78787878; save_tasks "$N" 79797979; save_tasks "$N" 80808080
+expect_tree "$N" clean "a new HANDOFF.md saved three times"
+N="$(mk_project)"; printf 'intro\n' > "$N/HANDOFF.md"
+git -C "$N" add HANDOFF.md && git -C "$N" commit -qm handoff
+save_tasks "$N" 81818181; save_tasks "$N" 82828282
+expect_tree "$N" clean "a list appended to a committed file and saved again"
+
 echo "R2 the user's own changes still stop the checks"
 echo "- my edit" >> "$R/HANDOFF.md"; expect_tree "$R" dirty "a user line in HANDOFF.md outside the list"
 git -C "$R" checkout -q -- HANDOFF.md
