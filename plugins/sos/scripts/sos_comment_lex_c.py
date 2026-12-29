@@ -133,7 +133,7 @@ def regex_may_start(recent: str) -> bool:
     if tail[-1] in REGEX_AFTER:
         return True
     word = re.search(r"[A-Za-z_$][\w$]*$", tail)
-    return bool(word) and word.group(0) in REGEX_WORDS
+    return word is not None and word.group(0) in REGEX_WORDS
 
 
 def regex_literal(c: Cursor, out: Scan) -> bool:

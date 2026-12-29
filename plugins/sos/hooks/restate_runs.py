@@ -134,9 +134,20 @@ AST_GREP_SCAN = OptSpec(
     values="ABCj",
     flags="h",
     long_flags=frozenset(
-        {"--error", "--warning", "--info", "--hint", "--off", "--json", "--include-metadata", "--help"}
+        {
+            "--error",
+            "--warning",
+            "--info",
+            "--hint",
+            "--off",
+            "--json",
+            "--include-metadata",
+            "--help",
+        }
     ),
-    long_glued=frozenset({"--error", "--warning", "--info", "--hint", "--off", "--json"}),
+    long_glued=frozenset(
+        {"--error", "--warning", "--info", "--hint", "--off", "--json"}
+    ),
     long_values=frozenset(
         {
             "--filter",
@@ -248,7 +259,9 @@ def sos_script_reads(argv: list[str]) -> bool:
         os.path.realpath(os.path.join(root, "scripts", "comment-check.py")),
         os.path.realpath(os.path.join(root, "scripts", "lint-rules-check.py")),
     ):
-        return not rest or (len(rest) == 2 and rest[0] == "--head" and bool(SHA_RE.fullmatch(rest[1])))
+        return not rest or (
+            len(rest) == 2 and rest[0] == "--head" and bool(SHA_RE.fullmatch(rest[1]))
+        )
     return False
 
 

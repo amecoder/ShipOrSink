@@ -30,7 +30,12 @@ PR_URL = re.compile(r"/pull/(\d+)/?$")
 DOCS = ("HANDOFF.md", "CHANGELOG.md")
 FAIL_CODES = ("exit_code", "exitCode", "returncode", "return_code")
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "standards", "common", "hooks"))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "standards", "common", "hooks"
+    ),
+)
 from danger_read import Unsure, _scan, lift, plain, split_shell  # noqa: E402
 from hooklib import basename_cmd, tokens_of  # noqa: E402
 
@@ -49,7 +54,11 @@ def merge_args(command: str) -> list[str] | None:
     for body in (masked, *(b for _, b in subs)):
         for _, seg in split_shell(body):
             toks = plain(tokens_of(seg.strip("(){} ")))
-            if len(toks) >= 3 and basename_cmd(toks[0]) == "gh" and toks[1:3] == ["pr", "merge"]:
+            if (
+                len(toks) >= 3
+                and basename_cmd(toks[0]) == "gh"
+                and toks[1:3] == ["pr", "merge"]
+            ):
                 if not NO_MERGE & set(toks[3:]):
                     return toks[3:]
     return None
@@ -70,7 +79,9 @@ def failed(response: Any) -> bool:
         return False
     if response.get("interrupted") or response.get("is_error"):
         return True
-    return any(isinstance(response.get(k), int) and response.get(k) != 0 for k in FAIL_CODES)
+    return any(
+        isinstance(response.get(k), int) and response.get(k) != 0 for k in FAIL_CODES
+    )
 
 
 def repo_root(cwd: str) -> Path | None:
@@ -84,11 +95,16 @@ def repo_root(cwd: str) -> Path | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return Path(top.stdout.strip()) if top.returncode == 0 and top.stdout.strip() else None
+    return (
+        Path(top.stdout.strip()) if top.returncode == 0 and top.stdout.strip() else None
+    )
 
 
 def reminder(payload: dict[str, Any]) -> str | None:
-    if payload.get("hook_event_name") != "PostToolUse" or payload.get("tool_name") != "Bash":
+    if (
+        payload.get("hook_event_name") != "PostToolUse"
+        or payload.get("tool_name") != "Bash"
+    ):
         return None
     if failed(payload.get("tool_response")):
         return None
@@ -125,7 +141,12 @@ def main() -> None:
     except Exception:  # noqa: BLE001  # fail-open: a reminder must never break the tool run
         return
     if note is not None:
-        out = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}
+        out = {
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": note,
+            }
+        }
         sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
 

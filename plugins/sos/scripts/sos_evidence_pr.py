@@ -269,7 +269,7 @@ def parse_region(body: str) -> dict[str, Any] | None:
             pending = {"section": section, "name": mark.group(1), "sha": mark.group(2)}
             continue
         shown = _shown(line) if pending and not line.startswith("### ") else None
-        if shown:
+        if pending and shown:
             parsed["entries"].append({**pending, "ref": shown[0], "local": shown[1]})
             pending = None
             continue

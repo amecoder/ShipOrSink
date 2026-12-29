@@ -24,8 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from sos_option import option  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
 OFF = {"false", "0", "no", "off"}
-NOTIFICATION = "<task-notification>"  # a background task's report, not something the user wrote
-SAFE_ID = re.compile(r"[^A-Za-z0-9_-]")  # no "." either: "." or ".." would name a folder
+NOTIFICATION = (
+    "<task-notification>"  # a background task's report, not something the user wrote
+)
+SAFE_ID = re.compile(
+    r"[^A-Za-z0-9_-]"
+)  # no "." either: "." or ".." would name a folder
 
 EXCLUDE = [
     r"오타|타이포|typo",
@@ -88,7 +92,9 @@ def wants_cycle(prompt: str) -> bool:
         return False
     if EXPLICIT.search(p):
         return True
-    return any(re.search(rx, p) for rx in BUILD_VERB) and any(re.search(rx, p) for rx in SCALE)
+    return any(re.search(rx, p) for rx in BUILD_VERB) and any(
+        re.search(rx, p) for rx in SCALE
+    )
 
 
 def stealth_running(cwd: str) -> bool:
@@ -108,7 +114,9 @@ def stealth_running(cwd: str) -> bool:
 def first_in_session(session_id: str) -> bool:
     """Leave a marker for this session; False when it was already there."""
     base = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("TMPDIR") or "/tmp"
-    marker = Path(base) / "sos-cycle-suggest" / (SAFE_ID.sub("_", session_id) or "unknown")
+    marker = (
+        Path(base) / "sos-cycle-suggest" / (SAFE_ID.sub("_", session_id) or "unknown")
+    )
     if marker.exists():
         return False
     marker.parent.mkdir(parents=True, exist_ok=True)
@@ -120,7 +128,11 @@ def suggestion(payload: dict[str, Any]) -> str | None:
     if payload.get("hook_event_name") != "UserPromptSubmit":
         return None
     prompt = payload.get("prompt")
-    if not isinstance(prompt, str) or not prompt.strip() or prompt.lstrip().startswith(NOTIFICATION):
+    if (
+        not isinstance(prompt, str)
+        or not prompt.strip()
+        or prompt.lstrip().startswith(NOTIFICATION)
+    ):
         return None
     if not wants_cycle(prompt):
         return None
@@ -141,7 +153,12 @@ def main() -> None:
     except Exception:  # noqa: BLE001  # fail-open: never break the user's prompt
         return
     if note is not None:
-        out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": note}}
+        out = {
+            "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit",
+                "additionalContext": note,
+            }
+        }
         sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
 

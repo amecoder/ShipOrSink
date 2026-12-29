@@ -58,7 +58,10 @@ from sos_tree import own_changes  # pyright: ignore[reportMissingImports]
 HERE = Path(__file__).resolve().parent
 GATE_CHECKS = ("comment-check", "lint-rules", "stale-branch", "evidence", "effects")
 # checks that read the PR body and judge by their own exit code: (script, what the reason names)
-PR_GATES = {"evidence": ("sos_evidence.py", "증거"), "effects": ("sos_effects.py", "백엔드 증거")}
+PR_GATES = {
+    "evidence": ("sos_evidence.py", "증거"),
+    "effects": ("sos_effects.py", "백엔드 증거"),
+}
 CHECK_TIMEOUT = 60  # each; they read git history (lint-rules: an exported tree) and finish in seconds
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
@@ -99,7 +102,11 @@ def review_problem(review: Path) -> str | None:
     return None
 
 
-MEASURE_WHAT = {"design": "측정 설계", "result": "측정 결과", "criteria": "완료 기준요건"}
+MEASURE_WHAT = {
+    "design": "측정 설계",
+    "result": "측정 결과",
+    "criteria": "완료 기준요건",
+}
 
 
 def measure_problems(fd: Path, mode: str) -> list[str]:
@@ -134,18 +141,31 @@ def criteria_gate_problems(
     Runs only on a clean tree and on the committed MEASURE.md (`git show HEAD:<path>`): a command added
     without a commit must never run here."""
     if not clean:
-        return ["완료 기준요건 명령은 돌리지 않았어 — 작업 트리가 깨끗할 때 커밋한 MEASURE.md 로만 돌린다."], spent
+        return [
+            "완료 기준요건 명령은 돌리지 않았어 — 작업 트리가 깨끗할 때 커밋한 MEASURE.md 로만 돌린다."
+        ], spent
     started = time.monotonic()
     rel = (fd / "MEASURE.md").resolve().relative_to(root.resolve()).as_posix()
     rc, text = run(["git", "show", f"HEAD:{rel}"], root, 30, merge_err=False, tail=None)
     if rc != 0:
-        return [f"커밋한 MEASURE.md({rel})를 읽지 못해 완료 기준요건을 돌리지 않았어."], spent
+        return [
+            f"커밋한 MEASURE.md({rel})를 읽지 못해 완료 기준요건을 돌리지 않았어."
+        ], spent
     with tempfile.TemporaryDirectory(prefix="sos-criteria-") as tmp:
         doc = Path(tmp) / "MEASURE.md"
         doc.write_text(text, encoding="utf-8")
         budget = max(30, int(BASH_BUDGET - spent))
-        argv = [sys.executable, str(HERE / "measure-check.py"), "criteria", str(doc), "--run",
-                "--root", str(root), "--total", str(budget)]
+        argv = [
+            sys.executable,
+            str(HERE / "measure-check.py"),
+            "criteria",
+            str(doc),
+            "--run",
+            "--root",
+            str(root),
+            "--total",
+            str(budget),
+        ]
         argv += ["--acs", ",".join(sorted(required))] if required else []
         rc, out = run(argv, root, budget + 30, tail=None)
     spent += time.monotonic() - started
@@ -154,9 +174,17 @@ def criteria_gate_problems(
 
 def criteria_why(rc: int, out: str) -> str:
     lines = out.splitlines()
-    failed = [ln.split("|")[1].strip() for ln in lines if ln.startswith("| K") and "| FAIL" in ln]
+    failed = [
+        ln.split("|")[1].strip()
+        for ln in lines
+        if ln.startswith("| K") and "| FAIL" in ln
+    ]
     total = next((ln for ln in reversed(lines) if ln.startswith("CRITERIA ")), "")
-    why = f"{total}, 실패한 줄: {', '.join(failed)}" if total else (lines[-1:] or [f"exit {rc}"])[0]
+    why = (
+        f"{total}, 실패한 줄: {', '.join(failed)}"
+        if total
+        else (lines[-1:] or [f"exit {rc}"])[0]
+    )
     return f"MEASURE.md 완료 기준요건 검사(measure-check.py criteria --run) 실패: {why}"
 
 
@@ -195,14 +223,39 @@ def check_problems(
     comes from the run before the PR, so that result is not removed first."""
     started = time.monotonic()
     base_ref = default_base(root)
-    base = git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}") if base_ref else None
+    base = (
+        git(root, "rev-parse", "--verify", "--quiet", f"{base_ref}^{{commit}}")
+        if base_ref
+        else None
+    )
     store = sos_root(root)
     if not head or not base or store is None:
-        return ["기준 브랜치를 찾지 못해 주석·린트 규칙·겹침 검사를 돌리지 못했어."], 0.0
+        return [
+            "기준 브랜치를 찾지 못해 주석·린트 규칙·겹침 검사를 돌리지 못했어."
+        ], 0.0
     runs = {
-        "comment-check": [sys.executable, str(HERE / "comment-check.py"), base, "--head", head],
-        "lint-rules": [sys.executable, str(HERE / "lint-rules-check.py"), base, "--head", head],
-        "stale-branch": ["bash", str(HERE / "stale-branch.sh"), "--repo", str(root), "--base", base],
+        "comment-check": [
+            sys.executable,
+            str(HERE / "comment-check.py"),
+            base,
+            "--head",
+            head,
+        ],
+        "lint-rules": [
+            sys.executable,
+            str(HERE / "lint-rules-check.py"),
+            base,
+            "--head",
+            head,
+        ],
+        "stale-branch": [
+            "bash",
+            str(HERE / "stale-branch.sh"),
+            "--repo",
+            str(root),
+            "--base",
+            base,
+        ],
     }
     problems: list[str] = []
     for check in GATE_CHECKS:
@@ -214,7 +267,9 @@ def check_problems(
         rc, out = run(runs[check], root, CHECK_TIMEOUT)
         if rc not in (0, 1):
             tail = out.strip().splitlines()[-1:] or [""]
-            problems.append(f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {tail[0]}).")
+            problems.append(
+                f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {tail[0]})."
+            )
             continue
         why = result_problem(store, check, head, base)
         if why:
@@ -222,17 +277,32 @@ def check_problems(
     return problems, time.monotonic() - started
 
 
-def pr_gate_problems(check: str, root: Path, head: str, base: str, pr: int | None) -> list[str]:
+def pr_gate_problems(
+    check: str, root: Path, head: str, base: str, pr: int | None
+) -> list[str]:
     script, what = PR_GATES[check]
-    argv = [sys.executable, str(HERE / script), "--cwd", str(root), "gate", base, "--head", head]
+    argv = [
+        sys.executable,
+        str(HERE / script),
+        "--cwd",
+        str(root),
+        "gate",
+        base,
+        "--head",
+        head,
+    ]
     # without a PR number the gate still passes a change its check does not read
-    rc, out = run([*argv, *(["--pr", str(pr)] if pr is not None else [])], root, CHECK_TIMEOUT)
+    rc, out = run(
+        [*argv, *(["--pr", str(pr)] if pr is not None else [])], root, CHECK_TIMEOUT
+    )
     if rc == 0:
         return []
     lines = [ln for ln in out.strip().splitlines() if ln.strip()]
     if rc == 1:
         return lines or [f"{check}: {what} 관문이 이유 없이 막았어."]
-    return [f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."]
+    return [
+        f"{check} 가 끝나지 않았거나 실행 오류야(exit {rc}: {(lines or [''])[-1]})."
+    ]
 
 
 def done_timeout() -> int:

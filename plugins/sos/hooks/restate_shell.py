@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Shell-command readers for the restate gate: split a command line into segments and judge git, awk,
-gh api, sed and xargs arguments, and the shape of a for loop. None of them calls back into restate_gate.
+gh api, sed and xargs arguments. None of them calls back into restate_gate.
 
 Split from restate_gate.py to keep that file under the 800-line limit.
 """
@@ -8,7 +8,6 @@ Split from restate_gate.py to keep that file under the 800-line limit.
 from __future__ import annotations
 
 import re
-import shlex
 from dataclasses import dataclass
 
 GIT_READ = frozenset(
@@ -30,14 +29,26 @@ GIT_READ = frozenset(
 # git tag lists only with these options; with none of them a bare word creates a tag. -v/--verify runs
 # gpg.program, -a/-s/-d/-f/-m and friends write, so anything not listed here is refused.
 GIT_TAG_LIST = frozenset(
-    {"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
+    {
+        "-l",
+        "--list",
+        "--contains",
+        "--no-contains",
+        "--merged",
+        "--no-merged",
+        "--points-at",
+    }
 )
 # Display options, with or without =value. A signature atom in --format (%(signature), %(*signature:signer))
 # or sort key (signature, -*signature) checks the signature, which runs gpg.program like -v. tag_lists refuses
 # any value that names "signature" at all, %(contents:signature) included: that only keeps the turn locked.
-GIT_TAG_DISPLAY = frozenset({"--sort", "--format", "--column", "--no-column", "--color", "--no-color"})
+GIT_TAG_DISPLAY = frozenset(
+    {"--sort", "--format", "--column", "--no-column", "--color", "--no-color"}
+)
 SIGNATURE = re.compile(r"signature", re.I)
-GIT_TAG_SHORT = re.compile(r"-[lin0-9]+")  # -l, -n5, -i (ignore case) and clusters of them
+GIT_TAG_SHORT = re.compile(
+    r"-[lin0-9]+"
+)  # -l, -n5, -i (ignore case) and clusters of them
 # git grep -O/--open-files-in-pager runs a program on the matching files.
 GIT_GREP_PAGER = "--open-files-in-pager"
 # git reflog subcommands that only show; git keeps adding writing ones (drop 2.49, write 2.50).
@@ -520,12 +531,16 @@ def tag_lists(opts: list[str]) -> bool:
     # --format/--sort only glued to their value ("--format X" hides X among the patterns)
     if any(
         o in ("--format", "--sort")
-        or (o.split("=", 1)[0] in ("--format", "--sort") and SIGNATURE.search(o.split("=", 1)[1]))
+        or (
+            o.split("=", 1)[0] in ("--format", "--sort")
+            and SIGNATURE.search(o.split("=", 1)[1])
+        )
         for o in flags
     ):
         return False
     known = all(
-        o.split("=", 1)[0] in GIT_TAG_LIST | GIT_TAG_DISPLAY or GIT_TAG_SHORT.fullmatch(o)
+        o.split("=", 1)[0] in GIT_TAG_LIST | GIT_TAG_DISPLAY
+        or GIT_TAG_SHORT.fullmatch(o)
         for o in flags
     )
     lists = any(
@@ -677,127 +692,3 @@ def sed_reads(args: list[str]) -> bool:
 def xargs_command(args: list[str]) -> list[str] | None:
     """The command xargs would run, after its options. None when an option is not on XARGS or lacks its value."""
     return operands(args, XARGS, stop=True)
-
-
-def loops_closed(parsed: list[list[str]]) -> bool:
-    """Every for head has its own do and done, in that order."""
-    depth, want = 0, ""
-    for argv in parsed:
-        word = argv[0] if argv else ""
-        if word == "for":
-            if want == "do":
-                return False
-            depth, want = depth + 1, "do"
-        elif word == "do":
-            if want != "do":
-                return False
-            want = ""
-        elif word == "done":
-            if depth == 0 or want == "do":
-                return False
-            depth -= 1
-    return depth == 0 and want == ""
-
-
-# A loop word the body may get in place of its variable: no blank, quote, glob, $ or brace, so putting it in
-# the text gives the shell's own word. Not "=" first: zsh turns an unquoted "=ls" into the path of ls.
-LOOP_LITERAL = re.compile(r"[A-Za-z0-9_./:@%+,-][A-Za-z0-9_./:@%+=,-]*")
-MAX_LOOP_COMBOS = 64  # body copies judged for one segment; more is refused, so the hook stays fast
-
-
-def put_words(segment: str, values: dict[str, str]) -> str:
-    """The segment with each $NAME / ${NAME} in `values` replaced by its word, outside single quotes."""
-    out: list[str] = []
-    quote = ""
-    i = 0
-    while i < len(segment):
-        c = segment[i]
-        if quote == "'":
-            quote = "" if c == "'" else quote
-        elif c == "\\":
-            out.append(segment[i : i + 2])
-            i += 2
-            continue
-        elif c == "$":
-            ref = VAR_REF.match(segment, i)
-            name = (ref.group(1) or ref.group(2) or "") if ref else ""
-            if ref and name in values:
-                out.append(values[name])
-                i = ref.end()
-                continue
-        elif c in "'\"" and not (quote == '"' and c == "'"):
-            quote = "" if quote == c else c
-        out.append(c)
-        i += 1
-    return "".join(out)
-
-
-LOOP_ASSIGN = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=")
-
-
-def changed_loops(parsed: list[tuple[str, list[str]]]) -> set[int]:
-    """Indexes of for heads whose variable the body sets again: an inner loop of the same name or NAME=…
-    ("for r in a; do r=-delete; find . "$r"; done"). Their words no longer say what $r holds."""
-    stack: list[tuple[str, int]] = []
-    changed: set[int] = set()
-    for i, (_, argv) in enumerate(parsed):
-        words = argv[1:] if argv[:1] == ["do"] else argv
-        if words[:1] == ["for"] and len(words) > 1:
-            changed.update(k for name, k in stack if name == words[1])
-        set_here = set()  # every leading NAME=value: "x=1 r=-delete find ..." sets r too
-        for word in words:
-            match = LOOP_ASSIGN.match(word)
-            if match is None:
-                break
-            set_here.add(match.group(1))
-        changed.update(k for name, k in stack if name in set_here)
-        if argv[:1] == ["for"] and len(argv) > 1:
-            stack.append((argv[1], i))
-        elif argv[:1] == ["done"] and stack:
-            stack.pop()
-    return changed
-
-
-Copies = list[tuple[str, list[str]]]
-
-
-def expand_loops(parsed: list[tuple[str, list[str]]]) -> list[tuple[str, list[str], Copies | None]]:
-    """Each segment with the copies of it a loop runs: one per loop word, the word in place of the variable,
-    so "for r in a b; do gh repo view $r; done" can be judged as "gh repo view a" and "gh repo view b".
-    Copies is None when the segment uses no loop variable, uses one whose words are not all LOOP_LITERAL or
-    that the body sets again, puts a word with "-" in an unquoted variable, or would need more than
-    MAX_LOOP_COMBOS copies: then only the segment itself is judged. The caller judges the copies only when
-    the segment itself does not pass. The loop shape itself is checked by loops_closed first."""
-    changed = changed_loops(parsed)
-    stack: list[tuple[str, list[str] | None]] = []
-    out: list[tuple[str, list[str], Copies | None]] = []
-    for i, (segment, argv) in enumerate(parsed):
-        if argv[:1] == ["for"] and len(argv) > 1:
-            words = argv[3:]
-            literal = i not in changed and all(LOOP_LITERAL.fullmatch(w) for w in words)
-            stack.append((argv[1], words if literal else None))
-            out.append((segment, argv, None))
-            continue
-        if argv[:1] == ["done"] and stack:
-            stack.pop()
-        out.append((segment, argv, loop_copies(segment, dict(stack))))
-    return out
-
-
-def loop_copies(segment: str, bound: dict[str, list[str] | None]) -> Copies | None:
-    """The copies of one segment for the loop variables it uses (the inner loop wins in `bound`)."""
-    refs = [(n, q) for n, q in expanded_vars(segment) if n in bound]
-    if not refs or any(bound[n] is None for n, _ in refs):
-        return None
-    if any(not q and any("-" in w for w in bound[n] or []) for n, q in refs):
-        return None
-    combos: list[dict[str, str]] = [{}]
-    for name in dict.fromkeys(n for n, _ in refs):
-        if len(combos) * len(bound[name] or []) > MAX_LOOP_COMBOS:
-            return None  # counted before the copies are made
-        combos = [{**c, name: w} for c in combos for w in bound[name] or []]
-    copies: Copies = []
-    for values in combos:
-        text = put_words(segment, values)
-        copies.append((text, shlex.split(text)))
-    return copies

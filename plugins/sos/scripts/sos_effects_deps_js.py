@@ -78,7 +78,8 @@ class Scanner:
 
     def tokens(self, i: int = 0, nested: bool = False) -> tuple[list[Tok], int]:
         """Tokens from i; nested stops after the } that closes a ${ or {…}."""
-        text, out, depth = self.text, [], 0
+        text, depth = self.text, 0
+        out: list[Tok] = []
         while i < self.n:
             end = self._skip(i)
             if end is None:
