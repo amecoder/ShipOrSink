@@ -68,7 +68,7 @@ approved_by: 코디네이터 (2026-12-27, 사용자가 자는 동안 자율 진�
 | K20 | 새 Python 이 ruff 를 통과 | `ruff check plugins/sos/hooks/restate_tables.py plugins/sos/hooks/resume_lib.py plugins/sos/hooks/resume_transcript.py plugins/sos/hooks/resume_save.py plugins/sos/hooks/resume_wake.py plugins/sos/hooks/resume_first.py plugins/sos/hooks/resume_late.py plugins/sos/hooks/resume_recover.py plugins/sos/hooks/restate_app.py plugins/sos/hooks/restate_continue.py plugins/sos/hooks/restate_choice.py plugins/sos/hooks/restate_gate.py plugins/sos/hooks/context_guard.py plugins/sos/scripts/sos_continue.py plugins/sos/scripts/sos_mods.py` | exit 0 | |
 | K21 | mod 가 validate 를 통과 | `claude plugin validate plugins/sos-continue` | exit 0 | |
 | K23 | 리뷰 1차 회귀 케이스 | `bash tests/test-auto-continue-review.sh` | exit 0 | |
-| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 실패 — 2026-12-28 14:34 무렵(맥 세션이 알린 결과, sos-continue 0.2.0): 가드 알림(40%)과 요청 접수까지 됐고, mod 가 「데스크톱 앱이 아니다」로 거절해 비우지 못했다. 원인과 고친 것은 D39. 맥은 재시험 대기(0.4.0 으로 올린 뒤). 참고: 리눅스 앱에서는 됐다(2026-12-29 00:20, sos 0.20.0, sos-continue 0.3.0). 맥의 통과로 세지 않는다 |
+| K22 | 맥 앱에서 실제로 비우고 이어 간다 | — | 수동 | 통과 — 2026-12-29 10:02~10:03, 아이맥 앱, sos 0.21.0, sos-continue 0.4.0(아이맥 세션이 알린 결과). 접수, 비움, 입력 없는 이어 가기가 모두 됐다. 첫 글은 사람이 친 것이 아니라 다른 세션이 넣었다. 앞선 실패와 못 본 것은 아래 「맥 재시험」 |
 
 ## 결과
 
@@ -98,7 +98,7 @@ GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, �
 - 따로 다시 돌린 셋: `test-restate-gate.sh` 1307/0, `test-mods.sh` 17/0, `test-board-task-map.sh` 55/0. 패널 시험 실패 0
 - 린트: ruff 0.15.4 check·format, mypy --strict(바꾼 파일 0건), shellcheck, markdownlint 0건, `claude plugin validate plugins/sos-continue` 통과
 
-판정: 채택. 반증 조건(보여 주지 않은 목록·다른 기기 목록 삭제, 개인 훅과 이중 동작, 다른 세션·하위 에이전트 요청으로 비움, 한 요청에 두 번 비움, 잠긴 턴의 다른 쓰기 통과)은 시험에서 하나도 일어나지 않았다. 다만 맥 앱의 실제 동작(K22)은 실패했다. 고친 판(D39)의 결과가 나오기 전까지 앱에서 되는 것으로 보지 않는다.
+판정: 채택. 반증 조건(보여 주지 않은 목록·다른 기기 목록 삭제, 개인 훅과 이중 동작, 다른 세션·하위 에이전트 요청으로 비움, 한 요청에 두 번 비움, 잠긴 턴의 다른 쓰기 통과)은 시험에서 하나도 일어나지 않았다. 다만 맥 앱의 실제 동작(K22)은 실패했다. 고친 판(D39)은 2026-12-29 에 리눅스 앱과 아이맥 앱에서 됐다.
 
 ## 맥에서 확인한 것
 
@@ -111,9 +111,22 @@ GREEN 커밋 `cac1534` 위에서 같은 명령으로 다시 쟀다(2026-12-27, �
 ## 확인하지 못한 것
 
 - 리눅스 앱에서 `auto_continue` 로 스스로 비운 결과(2026-12-29): 00:20:10 요청 접수, 00:20:28 비움, 새 대화가 `[clear-resume]` 로 입력 없이 이어 갔다. 이 세션의 `Stopping session` 은 0건이다. 시각은 sos-continue 의 기록과 앱 로그에서 읽었다
-- 맥 앱에서 실제로 비우고 이어 가는지(K22): mod 시험 도구는 엔진의 `/clear` 를 흉내만 낸다. 맥에서 `auto_continue` 를 켜고 `/sos:mods install continue` 뒤, 가드가 알릴 때 요청 → 「mod 접수」 → 턴 뒤 `/clear` → 새 대화 첫 글이 `[clear-resume]` 인지, 앱 로그에 `Stopping session` 이 없는지 본다
+- 맥에서 사람이 입력창에 직접 친 글의 턴에서도 비우는지, 비운 시각에 앱 로그의 `Stopping session` 이 없는지. K22 의 시험은 이 둘을 보지 못했다
 - 허락을 묻는 모드에서 `$.command.run` 이 묻는지
 - 예약이 있을 때의 실제 `CronList` 출력 모양: 머리글 줄이 있으면 mod 가 「예약 목록을 읽지 못했다」로 늘 비우지 않는다(D33)
 - 실제 엔진에서 `prompt.submit` 의 `origin.kind` 가 원격 접속 글에 `bridge` 로 오는지(D9), 다른 세션 메시지가 `prompt.submit` 을 일으켜 대기 중인 비우기를 취소하는지
 - 리눅스·터미널: 터미널은 접수하지 않으므로(D12) 동작이 바뀌지 않는다. 리눅스 데스크톱 앱은 시험하지 않았다
 
+## 맥 재시험 (K22)
+
+아이맥의 세션 두 개가 대화 기록과 앱 로그를 읽고 알린 결과다. 이 저장소의 리눅스 세션이 직접 보지는 못했다.
+
+- sos-continue 0.2.0 (2026-12-28 14:34 무렵): 접수 뒤 「데스크톱 앱이 아니다」로 거절. 고친 것은 D39
+- sos-continue 0.2.1 (2026-12-28 20:51:24, 23:32:32): 요청 두 건을 「원격 접속(Remote Control)으로 받은 글의 턴이다」로 거절. 의도한 동작이라 실패로 세지 않는다. 「데스크톱 앱이 아니다」는 나오지 않았다
+- sos-continue 0.4.0 (2026-12-29): 10:02:51 접수(컨텍스트 13%, 시험용 기준 5%), 10:03:03 `/clear` 실행(`origin=plugin`), 10:03:04 새 대화가 입력 없이 `[clear-resume]` 로 시작, 10:03:20 2단계를 마치고 멈춤
+
+시험의 조건은 이렇다.
+
+- 아이맥 세션이 사용자 승인을 받아 `start_session` 으로 새 세션을 열고 시험 글을 첫 글로 넣었다
+- 폴더는 `sos-clear-test`, 모델은 claude-sonnet-5-6 이다. 앱을 다시 켜지 않았다
+- 끝난 뒤 시험용으로 낮춘 `context_guard_pct` 를 원래대로(키 없음) 돌렸다

@@ -41,8 +41,8 @@
 ## 다른 기기에서 할 일
 
 ### 맥
-- (0.19.0 에서 실패, 0.19.1 로 다시. 아이맥 세션에 맡긴다) sos 0.19.1·sos-continue 0.2.1 로 올린 뒤 자동 이어 가기 실제 확인: `/sos:mods install continue`, 설정 `auto_continue` 켬, 가드가 뜰 때 「mod 접수」 → 턴 뒤 `/clear` → `[clear-resume]` 로 이어 가는지, 앱 로그에 `Stopping session` 이 없는지, 실제 `CronList` 출력 모양, 원격 접속 글의 `bridge`. 결과는 `docs/features/2026-12-27_auto-continue/MEASURE.md` K22 칸 (2026-12-27 리눅스 세션이 옮김)
-- sos 를 최신(0.21.0, sos-continue 0.4.0, sos-board·sos-marks 0.17.0)으로 올리고 설정 값 확인하기 (2026-12-26 리눅스 세션이 옮김, 12-29 버전 고침)
+- 자동 이어 가기의 남은 확인: 사람이 입력창에 직접 친 글의 턴에서도 비우는지, 비운 시각의 앱 로그에 `Stopping session` 이 없는지, 실제 `CronList` 출력 모양. 비우고 이어 가는 것(K22)은 2026-12-29 아이맥에서 통과했다. 결과는 `docs/features/2026-12-27_auto-continue/MEASURE.md` 「맥 재시험」 (2026-12-29 리눅스 세션이 고침)
+- 아이맥이 아닌 맥도 sos 를 최신(0.21.0, sos-continue 0.4.0, sos-board·sos-marks 0.17.0)으로 올리고 설정 값 확인하기. 아이맥은 sos 와 sos-continue 가 이 버전이다 (2026-12-29 리눅스 세션이 고침)
 - 맥 앱에서 `keep_on_clear` 확인하기(K8): `/clear` 만 쳐서 이어지는지, 켜 둔 동안 원격에서 새 세션이 열리는지. 확인 전에는 켜지 않는다. 순서는 `docs/features/2026-12-28_clear-keep/MEASURE.md` (2026-12-28 리눅스 세션)
 - 맥에서 막혔던 괄호 `find` 명령의 원문을 리눅스 세션에 알려 주기. 그래야 재현하고 고칠 수 있다 (2026-12-26 리눅스 세션이 옮김)
 
