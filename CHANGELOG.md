@@ -18,6 +18,7 @@ claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 ```
 
+- **#149** `5f14823` 빌드: sos 0.21.1
 - **#148** `0a571b8` 수정: 앱 시험이 찾은 문제 셋 (알림 글 잠금 · 훅 기록 파일 · 글 속 경로 차단)
   - 데스크톱 앱이 보낸 세션 알림만 온 글은 되짚기 장치의 상태를 바꾸지 않는다. 뒤에 사람이 쓴 말이 붙으면 그 말만으로 승인을 판정한다
   - 비운 뒤 훅이 남긴 `HANDOFF.md` 의 열린 작업 목록과 `.claude/sessions/` 기록은 ship 의 증거 검사와 머지 관문에서 「커밋하지 않은 변경」으로 세지 않는다
