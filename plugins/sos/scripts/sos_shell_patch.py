@@ -98,6 +98,7 @@ def patch_file_targets(
     read_bases: Sequence[Path],
     apply_bases: Sequence[Path],
     prefix: str,
+    strip: int = 1,
 ) -> list[Target]:
     """Targets for every path in the patch files (unreadable file = unknown)."""
     out: list[Target] = []
@@ -106,34 +107,41 @@ def patch_file_targets(
         if found is None:
             return out + unread(apply_bases)
         out.append(Target(found[0].resolve(), source=True))
-        out += patch_text_targets(found[1], apply_bases, prefix)
+        out += patch_text_targets(found[1], apply_bases, prefix, strip)
     return out
 
 
-def patch_text_targets(
-    text: str, apply_bases: Sequence[Path], prefix: str
-) -> list[Target]:
-    """Targets for every path a patch names, at every strip level.
+def prefixed(path: str, prefix: str, strip: int) -> list[str]:
+    """Where `--directory=<prefix> -p<strip>` puts `path`.
 
-    `--directory` goes in front of the stripped name: docs + a/x.md -> docs/x.md.
+    Rename and copy lines have no `a/`, so git strips one part less from them.
     """
+    parts = path.split("/")
+    names = ["/".join(parts[n:]) for n in sorted({strip, max(strip - 1, 0)})]
+    return [f"{prefix.rstrip('/')}/{name}" for name in names if name]
+
+
+def patch_text_targets(
+    text: str, apply_bases: Sequence[Path], prefix: str, strip: int = 1
+) -> list[Target]:
+    """Targets for every path a patch names: at every strip level, or below --directory."""
     out: list[Target] = []
     for p in patch_paths(text):
-        names = strip_candidates(p)
-        if prefix:
-            names += [f"{prefix.rstrip('/')}/{n}" for n in names]
+        names = prefixed(p, prefix, strip) if prefix else strip_candidates(p)
         out += targets(names, apply_bases)
     return out
 
 
 def input_patch_targets(
-    c: Call, apply_bases: Sequence[Path], prefix: str
+    c: Call, apply_bases: Sequence[Path], prefix: str, strip: int = 1
 ) -> list[Target]:
     """Targets of the patch on the command's input: a file, text in the command, or unseen."""
     if c.stdin not in ("", "<<"):
-        return patch_file_targets([c.stdin], c.bases, apply_bases, prefix)
+        return patch_file_targets([c.stdin], c.bases, apply_bases, prefix, strip)
     if c.stdin == "<<" and c.text and not set(c.text) & set("$`"):
-        return patch_text_targets(c.text, apply_bases, prefix) or unread(apply_bases)
+        return patch_text_targets(c.text, apply_bases, prefix, strip) or unread(
+            apply_bases
+        )
     return unread(apply_bases)
 
 
@@ -154,9 +162,19 @@ def takes_patch(words: Sequence[str]) -> bool:
     return words[:1] == ("git",) and bool({"apply", "am"} & set(words[1:]))
 
 
+def dry_run(args: Sequence[str]) -> bool:
+    """True when --dry-run is an option of `patch`, not the value of the one before."""
+    k = 0
+    while k < len(args) and args[k] != "--":
+        if args[k] == "--dry-run":
+            return True
+        k += 2 if args[k] in PATCH_VALUE_OPTS else 1
+    return False
+
+
 def patch_targets(c: Call) -> list[Target]:
     """GNU patch: the original file, -o/-r outputs and every path inside the patch."""
-    if "--dry-run" in c.args:
+    if dry_run(c.args):
         return []
     bases = c.bases
     for d in option_values(c.args, "-d", "--directory"):
@@ -186,7 +204,9 @@ def git_patch_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
     prefixes = option_values(rest, "", "--directory")
     apply_bases = tuple(dict.fromkeys((*c.bases, *c.fallback)))
     prefix = prefixes[-1] if prefixes else ""
-    out = patch_file_targets(files, c.bases, apply_bases, prefix)
+    levels = [v for v in option_values(rest, "-p") if v.isdecimal()]
+    strip = int(levels[-1]) if levels else 1
+    out = patch_file_targets(files, c.bases, apply_bases, prefix, strip)
     if not files or "-" in ops:
-        out += input_patch_targets(c, apply_bases, prefix)
+        out += input_patch_targets(c, apply_bases, prefix, strip)
     return out

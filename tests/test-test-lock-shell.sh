@@ -226,6 +226,8 @@ EOF
 
 echo "T21 more commands that change files"
 check 2 "$R" <<'EOF'
+git diff --output=tests/test_auth.py
+git log --output tests/test_auth.py -1
 chmod +x tests/test_auth.py
 chown me tests/test_auth.py
 touch tests/test_new.py

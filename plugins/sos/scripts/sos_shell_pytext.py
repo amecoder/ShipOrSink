@@ -29,7 +29,7 @@ READ_CALLS |= {"range", "repr", "bool", "reversed", "isinstance"}
 READ_ATTRS = frozenset(
     {"path", "join", "joinpath", "read_text", "read_bytes", "read", "readlines"}
     | {"readline", "splitlines", "split", "strip", "lstrip", "rstrip", "lower"}
-    | {"startswith", "endswith", "count", "find", "index", "replace", "format"}
+    | {"startswith", "endswith", "count", "find", "index", "format"}
     | {"exists", "is_file", "is_dir", "isfile", "isdir", "iterdir", "glob", "rglob"}
     | {
         "stat",
@@ -200,7 +200,7 @@ def reads_mode(call: ast.Call) -> bool:
 def only_reads(tree: ast.AST) -> bool:
     """True when nothing in the code can change a file. Unlisted names mean it may.
 
-    Path.replace(target) moves a file while str.replace takes two arguments.
+    `replace` is not listed: os.replace and Path.replace move files.
     """
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -214,8 +214,7 @@ def only_reads(tree: ast.AST) -> bool:
         elif isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Attribute):
-                if func.attr == "replace" and len(node.args) != 2:
-                    return False
+                continue  # judged by its name above
             elif not isinstance(func, ast.Name) or func.id not in READ_CALLS | {"join"}:
                 return False
             elif func.id == "open" and not reads_mode(node):

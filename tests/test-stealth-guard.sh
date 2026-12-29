@@ -224,6 +224,11 @@ for c in \
   "patch -p0 <<'EOF'${NL}  --- $F/done.sh 2026-01-01 00:00:00${NL}  +++ /dev/null${NL}EOF" \
   "git apply <<<'$(diff_of "$F/done.sh")'" \
   "git apply --directory=docs - <<'EOF'${NL}$(diff_of TEST-LEDGER.md)${NL}EOF" "git apply --directory docs <<'EOF'${NL}$(diff_of TEST-LEDGER.md)${NL}EOF" \
+  "git apply --directory docs -p2 <<'EOF'${NL}$(diff_of x/TEST-LEDGER.md)${NL}EOF" \
+  "git apply --directory=docs <<'EOF'${NL}rename from TEST-LEDGER.md${NL}rename to b.md${NL}EOF" \
+  "git diff --output free.diff HEAD~1 HEAD && git apply free.diff" "git show --output=free.diff && git apply free.diff" \
+  "patch -p1 -z --dry-run -i lock.diff" \
+  "$(py "os.replace('new.md', os.path.join('docs', 'TEST-LEDGER.md'))")" \
   "cat lock.diff>free.diff && git apply free.diff" "git apply --check free.diff > free.diff; git apply free.diff" \
   "$(py "p = Path('docs') / 'TEST-LEDGER.md'${NL}print(p.read_text()); p.unlink()")" \
   "$(py "open(os.path.join('docs', 'TEST-LEDGER.md'), mode='r+').read()")" \
@@ -251,6 +256,8 @@ for c in \
   "git apply - <<'EOF'${NL}$(diff_of notes/a.md)${NL}+rm $F/done.sh it's \$HOME${NL}EOF" \
   "patch -p1 <<'EOF'${NL}$(diff_of notes/a.md)${NL}EOF" \
   "git apply --check - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "git apply --directory=docs -p1 - <<'EOF'${NL}$(diff_of archive/TEST-LEDGER.md)${NL}EOF" \
+  "git log --oneline free.diff; git diff free.diff; git apply free.diff" \
   "git apply --check free.diff && git apply free.diff" "cat free.diff && git apply free.diff" "git apply --stat free.diff; git add free.diff; git apply free.diff" \
   "git apply --exclude 'src/*' free.diff" "git apply -p 1 --include 'notes/*' --whitespace fix free.diff" \
   "patch --dry-run -p1 <<'EOF'${NL}$(diff_of docs/TEST-LEDGER.md)${NL}EOF" \

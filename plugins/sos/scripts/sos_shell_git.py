@@ -7,7 +7,7 @@ from __future__ import annotations
 # sos_shell_patch. The forms that leave no trace in a commit diff are judged
 # here too: reset --hard/--merge/--keep <rev> and read-tree -u reach the whole
 # repository, clean -f its start directory or pathspecs, and worktree add,
-# archive -o, format-patch -o and bundle create the paths they write. Forms
+# archive -o, format-patch -o, diff --output and bundle create the paths they write. Forms
 # a commit diff shows (merge, pull, rebase, stash, ...) stay open: the ship
 # stage's test-diff-check reads them.
 
@@ -190,6 +190,11 @@ def bundle_targets(rest: Sequence[str], c: Call) -> list[Target]:
     return targets(operands(rest[1:])[:1], c.bases)
 
 
+def diff_targets(rest: Sequence[str], c: Call) -> list[Target]:
+    """`git diff --output <file>`, the same for show and log."""
+    return targets(long_values(rest, "--output", "--ou"), c.bases)
+
+
 def rm_mv_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
     """git rm / mv operands (the mv destination is left out), as ancestors."""
     ops = operands(rest)
@@ -206,6 +211,9 @@ READERS: dict[str, Callable[[Sequence[str], Call], list[Target]]] = {
     "archive": archive_targets,
     "format-patch": format_patch_targets,
     "bundle": bundle_targets,
+    "diff": diff_targets,
+    "show": diff_targets,
+    "log": diff_targets,
 }
 
 

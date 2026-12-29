@@ -547,7 +547,11 @@ def words_only_read(tokens: list[str]) -> set[int]:
         reads = word(words[0]) in READONLY_WORDS
         if word(words[0]) == "git" and len(words) > 1:
             checks = bool(GIT_APPLY_READONLY & set(words)) and "--apply" not in words
-            reads = words[1] in GIT_READS or (words[1] == "apply" and checks)
+            # `git diff --output f` (or a shorter spelling) writes f
+            saves = any(w.startswith("--ou") for w in words)
+            reads = (
+                checks if words[1] == "apply" else words[1] in GIT_READS and not saves
+            )
         out |= set(seg) - writes if reads else set()
     return out
 
