@@ -26,6 +26,7 @@ from sos_shell_cmds import (
     Call,
     expand,
     fragments,
+    has_long,
     short_flags,
     literal_dir,
     failed_cd_bases,
@@ -548,7 +549,7 @@ def words_only_read(tokens: list[str]) -> set[int]:
         if word(words[0]) == "git" and len(words) > 1:
             checks = bool(GIT_APPLY_READONLY & set(words)) and "--apply" not in words
             # `git diff --output f` (or a shorter spelling) writes f
-            saves = any(w.startswith("--ou") for w in words)
+            saves = has_long(words, "--output", "--ou")
             reads = (
                 checks if words[1] == "apply" else words[1] in GIT_READS and not saves
             )

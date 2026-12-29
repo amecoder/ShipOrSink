@@ -45,6 +45,8 @@ READ_ATTRS = frozenset(
     | {"load", "loads", "dumps", "get", "items", "keys", "values", "append"}
     | {"search", "findall", "finditer", "group", "groups", "environ", "Path"}
 )
+# of these, only strings have `replace` right after
+TEXT_METHODS = frozenset({"read_text", "read", "readline", "strip", "replace", "lower"})
 READ_MODULES = frozenset({"os", "os.path", "pathlib", "json", "re", "sys"})
 Names = dict[str, tuple[str, ...]]
 
@@ -197,10 +199,19 @@ def reads_mode(call: ast.Call) -> bool:
     )
 
 
+def is_text(node: ast.expr) -> bool:
+    """True for a string: a literal, or what read_text(), read(), strip() ... return."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return node.func.attr in TEXT_METHODS
+    return isinstance(node, ast.JoinedStr) or (
+        isinstance(node, ast.Constant) and isinstance(node.value, str)
+    )
+
+
 def only_reads(tree: ast.AST) -> bool:
     """True when nothing in the code can change a file. Unlisted names mean it may.
 
-    `replace` is not listed: os.replace and Path.replace move files.
+    `replace` counts as reading on a string only: os.replace and Path.replace move files.
     """
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -209,8 +220,11 @@ def only_reads(tree: ast.AST) -> bool:
         elif isinstance(node, ast.ImportFrom):
             if any(a.asname or a.name not in ("Path", "join") for a in node.names):
                 return False
-        elif isinstance(node, ast.Attribute) and node.attr not in READ_ATTRS:
-            return False
+        elif isinstance(node, ast.Attribute):
+            if node.attr == "replace" and is_text(node.value):
+                continue
+            if node.attr not in READ_ATTRS:
+                return False
         elif isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Attribute):

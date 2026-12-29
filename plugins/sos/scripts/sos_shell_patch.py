@@ -28,6 +28,7 @@ from sos_shell_cmds import (
     moved,
     operands,
     option_values,
+    short_values,
     targets,
 )
 
@@ -204,7 +205,7 @@ def git_patch_targets(sub: str, rest: Sequence[str], c: Call) -> list[Target]:
     prefixes = option_values(rest, "", "--directory")
     apply_bases = tuple(dict.fromkeys((*c.bases, *c.fallback)))
     prefix = prefixes[-1] if prefixes else ""
-    levels = [v for v in option_values(rest, "-p") if v.isdecimal()]
+    levels = [v for v in short_values(rest, "p", frozenset("pC")) if v.isdecimal()]
     strip = int(levels[-1]) if levels else 1
     out = patch_file_targets(files, c.bases, apply_bases, prefix, strip)
     if not files or "-" in ops:
