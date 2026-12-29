@@ -109,6 +109,10 @@ R="$(mk_project)"
 printf '# HANDOFF\nintro\n## Next\n- a\n' > "$R/HANDOFF.md"
 git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
 save_tasks "$R" cdcd3434; expect_tree "$R" clean "a list inserted before a heading with no blank line above it"
+R="$(mk_project)"
+printf '# HANDOFF\n<!-- open-tasks:start -->\n<!-- open-tasks:end -->\nright after the list\n' > "$R/HANDOFF.md"
+git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
+save_tasks "$R" efef5656; expect_tree "$R" clean "text right under a committed list, after a save"
 R="$(mk_project)"; mkdir -p "$R/docs"; printf '# HANDOFF\n' > "$R/docs/HANDOFF.md"; expect_tree "$R" dirty "a HANDOFF.md elsewhere"
 R="$(mk_project)"; session_dir "$R"; git -C "$R" add -f .claude && git -C "$R" commit -qm s; echo y >> "$R/.claude/sessions/2026-12-29.md"
 expect_tree "$R" dirty "a committed session summary that changed"

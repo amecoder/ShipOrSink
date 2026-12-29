@@ -30,6 +30,7 @@ BESIDE = frozenset({"mkdir", "cd", "ls", "echo", "wc", "cat"})
 BESIDE_GIT = frozenset({"add", "commit", "status", "push", "log", "diff"})
 # A coding line changes how Python decodes the source, so what ast reads is not what runs
 CODING_RE = re.compile(r"^[ \t\f]*#.*?coding[:=]")
+REDIRECT_WORD_RE = re.compile(r"\d*>>?(.*)")
 # names the writer check reads by meaning: code that rebinds one is not judged here
 MEANT = frozenset({"open", "Path", "print"})
 
@@ -128,10 +129,15 @@ def reads_text(words: tuple[str, ...]) -> bool:
 
 
 def is_python(words: tuple[str, ...]) -> bool:
-    """`python3 [-I -B …] [-]`: the here-doc is the program."""
+    """`python3 [-I -B …] [-]`, redirects aside: the here-doc is the program."""
     if not words or not PYTHON_RE.fullmatch(words[0]):
         return False
-    rest = [w for w in words[1:] if w not in PYTHON_FLAGS]
+    rest, operand = [], False
+    for w in words[1:]:
+        redirect = REDIRECT_WORD_RE.fullmatch(w)
+        if not (operand or redirect or w in PYTHON_FLAGS):
+            rest.append(w)
+        operand = bool(redirect) and not redirect.group(1)  # `> file` takes the next word
     return rest in ([], ["-"])
 
 
@@ -279,11 +285,13 @@ def rewritten(line: str, body: list[str], quoted: bool) -> str | None:
     if reads_text(words):
         live = not quoted and any("$(" in b or "`" in b for b in body)
         return None if live else line
-    if quoted and is_python(words):  # a redirect word fails this, so none is rewritten away
+    if quoted and is_python(words):
         paths = writer_paths("\n".join(body) + "\n")
         if paths is not None:
+            # what the code writes, as redirects ahead of the command: its own redirects stay as written
             writes = " ".join(f"> {shlex.quote(p)}" for p in paths)
-            return f"{line[: own[0].start]} : {writes} {line[own[0].end :]}"
+            start = own[0].start
+            return f"{line[:start]} : {writes} ; {line[start:].replace(marker.group(0), '', 1)}"
     return None
 
 

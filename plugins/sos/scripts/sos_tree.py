@@ -58,13 +58,15 @@ def _outside(text: str) -> tuple[list[str], bool]:
     return _paragraphs(rest), block
 
 
-def _committed(text: str) -> tuple[list[str], list[str]]:
-    """The committed text outside its block, as it is and as a save hook leaves it: the hooks put
-    a blank line between the block and the first "## " heading."""
-    kept = _outside(text)[0]
-    head = next((i for i, line in enumerate(kept) if line.startswith("## ")), None)
-    spaced = kept if head is None else [*kept[:head], "", *kept[head:]]
-    return kept, _paragraphs(spaced)
+def _committed(text: str) -> list[list[str]]:
+    """The committed text outside its block: as it is, and as a save hook may leave it, with a
+    blank line where its block ends or ahead of the first "## " heading."""
+    kept, block = _outside(text)
+    spots = [next((i for i, line in enumerate(kept) if line.startswith("## ")), None)]
+    if block:
+        spots.append(len(_outside(text.split(START, 1)[0])[0]))
+    spaced = [_paragraphs([*kept[:i], "", *kept[i:]]) for i in spots if i is not None]
+    return [kept, *spaced]
 
 
 def _saved_list_only(root: Path, state: str) -> bool:

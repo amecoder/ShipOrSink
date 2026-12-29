@@ -163,7 +163,9 @@ for c in \
   "python3 - <<'EOF'${NL}from pathlib import Path${NL}Path('notes/a.md').write_text('bash $F/done.sh; rm $F/TC.md')${NL}EOF" \
   "python3 - <<'EOF'${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF" \
   "python3 <<'EOF'${NL}from pathlib import Path${NL}text = \"\"\"run bash $F/done.sh${NL}it's > $F/TC.md\"\"\"${NL}with open('notes/a.md', 'a', encoding='utf-8') as fh:${NL}    fh.write(text)${NL}EOF" \
-  "python3 -c \"open('notes/a.md','w').write('$F/done.sh')\""; do
+  "python3 -c \"open('notes/a.md','w').write('$F/done.sh')\"" \
+  "python3 >/dev/null 2>&1 <<'EOF'${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF" \
+  "python3 - <<'EOF' > notes/out.log${NL}open('notes/a.md', 'w').write('rm $F/done.sh')${NL}EOF"; do
   bash_guard "$R" "$c"
   expect "allowed: ${c%%$'\n'*}" 0 "$GRC"
 done
@@ -187,6 +189,7 @@ for c in \
   "python3 -c \"open('$F/done.sh','w').write('x')\"" \
   "python3 >docs/TEST-LEDGER.md <<'EOF'${NL}open('notes/a.md','w').write('x')${NL}EOF" \
   "python3 - <<'EOF' >$F/TC.md${NL}open('notes/a.md','w').write('x')${NL}EOF" \
+  "python3 >/dev/null <<'EOF'${NL}open('docs/' 'TEST-LEDGER.md','w').write('x')${NL}EOF" \
   "cat <<<true${NL}echo x >docs/TEST-LEDGER.md${NL}true" \
   "cat <<<EOF && ls${NL}rm $F/done.sh${NL}EOF" \
   "cat \"<<EOF\"; ls${NL}rm $F/done.sh${NL}EOF" \
