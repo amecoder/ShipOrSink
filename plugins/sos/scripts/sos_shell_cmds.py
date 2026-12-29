@@ -38,6 +38,8 @@ SEVEN_ZIP = frozenset({"7z", "7za", "7zz", "7zr"})
 UNZIP_READONLY = frozenset("ltvZpz")
 INTERP_RE = re.compile(r"^(python[0-9.]*|node|nodejs|perl|ruby)$")
 FRAGMENT_RE = re.compile(r"[A-Za-z0-9_./-]+")
+# the same with letters of any language: a Korean file or folder name
+WIDE_FRAGMENT_RE = re.compile(r"[A-Za-z0-9_./\-\u0080-\U0010ffff]+")
 UNSAFE_DIR_CHARS = frozenset("$`~*?[&|;()<>{}")
 FIND_ACTIONS = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir"})
 FIND_EXEC = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
@@ -109,6 +111,11 @@ GIT_VALUE_OPTS = frozenset(
     | {"--git-dir", "--work-tree", "--exec-path"}
 )
 GIT_APPLY_READONLY = frozenset({"--check", "--stat", "--numstat", "--summary"})
+# options of git apply / am whose value may be the next word
+GIT_PATCH_VALUE_OPTS = frozenset(
+    {"-p", "-C", "--directory", "--exclude", "--include", "--whitespace"}
+    | {"--build-fake-ancestor", "--patch-format"}
+)
 GIT_AM_NOOP = frozenset({"--abort", "--quit", "--show-current-patch"})
 GIT_AM_RESUME = frozenset({"--continue", "--skip", "-r", "--resolved", "--retry"})
 PATCH_VALUE_OPTS = frozenset(
@@ -126,6 +133,7 @@ class Target:
     ancestor: bool = False  # also judge every file below this directory
     unknown: bool = False  # changes files the reader cannot name
     source: bool = False  # a file the command reads to decide (a patch file)
+    patch: bool = False  # with `unknown`: a patch the reader cannot see
     file_only: bool = False  # 0.4.2 rule: judge as a file, not as a locked dir name
     glob: str = ""  # with `ancestor`: only files below matching this pattern count
     hint: str = ""  # what to do instead, added to the hook's message
@@ -141,6 +149,7 @@ class Call:
     fallback: tuple[Path, ...]  # bases plus the safety floor, for unknown moves
     stdin: str = ""  # "" none or pipe, "<<" here-doc or here-string, else a file
     rest: tuple[str, ...] = ()  # every token after the name to the end of the command
+    text: str = ""  # the here-string fed to the command, when stdin is "<<"
 
 
 def literal_dir(token: str) -> bool:
@@ -243,9 +252,16 @@ def targets(
     return out
 
 
+def path_fragments(text: str) -> list[str]:
+    """Path-like pieces of `text`, in ASCII and in the letters of any language."""
+    if text.isascii():
+        return FRAGMENT_RE.findall(text)
+    return [*FRAGMENT_RE.findall(text), *WIDE_FRAGMENT_RE.findall(text)]
+
+
 def fragments(tokens: Sequence[str], bases: Sequence[Path]) -> list[Target]:
     """Every path-like fragment of `tokens` as a target."""
-    frags = [f for t in tokens for f in FRAGMENT_RE.findall(t)]
+    frags = [f for t in tokens for f in path_fragments(t)]
     return targets(dict.fromkeys(frags), bases)
 
 

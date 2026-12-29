@@ -198,8 +198,36 @@ git apply --numstat p-test.diff
 git am --abort
 EOF
 
+echo "T20b glued redirects, patches in the command and Python paths in pieces"
+patch_cmd() { printf -- "%s <<'EOF'\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-a\n+rm tests/test_auth.py\nEOF" "$1" "$2" "$2"; }
+for c in "git apply -" "git apply" "git am" "patch -p1" "git apply -R --index -"; do
+  expect "blocked: $c with a locked file in its here-doc" 2 "$(run_hook "$(bash_in "$R" "$(patch_cmd "$c" tests/test_auth.py)")")"
+  expect "allowed: $c with only source files in its here-doc" 0 "$(run_hook "$(bash_in "$R" "$(patch_cmd "$c" src/app.py)")")"
+done
+check 2 "$R" <<'EOF'
+echo x > tests/test_auth.py>/dev/null
+echo x >tests/test_auth.py</dev/null
+cat p-src.diff | git apply -
+git apply p-src.diff -
+cat evil.diff>p-src.diff; git apply p-src.diff
+unknown-tool p-src.diff; git apply p-src.diff
+python3 -c "import os; os.remove('tests/' + 'test_auth.py')"
+python3 -c "import os; os.remove('tests/시험.py')"
+EOF
+check 0 "$R" <<'EOF'
+echo x > src/app.py>/dev/null
+git apply - < p-src.diff
+git apply --check p-src.diff && git apply p-src.diff
+git apply --exclude "out/*" p-src.diff
+patch --dry-run -p1 -i p-test.diff
+python3 -c "import os; os.remove('src/' + 'app.py')"
+python3 -c "import os; os.remove('src/시험.py')"
+EOF
+
 echo "T21 more commands that change files"
 check 2 "$R" <<'EOF'
+git diff --output=tests/test_auth.py
+git log --output tests/test_auth.py -1
 chmod +x tests/test_auth.py
 chown me tests/test_auth.py
 touch tests/test_new.py

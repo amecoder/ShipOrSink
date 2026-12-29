@@ -206,4 +206,95 @@ for c in \
   expect "blocked: ${c//$'\n'/ \\n }" 2 "$GRC"
 done
 
+echo "G-gaps glued redirects, patches from input, Python paths in any language or in pieces"
+KO="docs/features/2026-12-08_한글"
+R="$(approved_repo)"; start "$R"; mkdir -p "$R/notes"
+diff_of() { printf -- '--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-a\n+b\n' "$1" "$1"; }
+diff_of "$F/done.sh" > "$R/lock.diff"; diff_of notes/a.md > "$R/free.diff"
+py() { printf "python3 - <<'EOF'\nimport os\nfrom pathlib import Path\n%s\nEOF" "$1"; }
+for c in \
+  "echo x > $F/done.sh>/dev/null" "echo x >$F/done.sh</dev/null" "echo x > $F/done.sh</dev/null" \
+  "echo x >> $F/done.sh>>/dev/null" "echo x > $F/done.sh>&2" "echo x 2> $F/done.sh>/dev/null" "echo x >| $F/done.sh>/dev/null" \
+  "git apply - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "git apply <<EOF${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "git apply notes.diff - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "cd $F && git apply - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "patch -p1 <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "patch -p0 <<'EOF'${NL}Index: $F/done.sh${NL}@@ -1 +1 @@${NL}-a${NL}+b${NL}EOF" \
+  "patch -p0 <<'EOF'${NL}  --- $F/done.sh 2026-01-01 00:00:00${NL}  +++ /dev/null${NL}EOF" \
+  "git apply <<<'$(diff_of "$F/done.sh")'" \
+  "git apply --directory=docs - <<'EOF'${NL}$(diff_of TEST-LEDGER.md)${NL}EOF" "git apply --directory docs <<'EOF'${NL}$(diff_of TEST-LEDGER.md)${NL}EOF" \
+  "git apply --directory docs -p2 <<'EOF'${NL}$(diff_of x/TEST-LEDGER.md)${NL}EOF" \
+  "git apply --directory=docs <<'EOF'${NL}rename from TEST-LEDGER.md${NL}rename to b.md${NL}EOF" \
+  "git apply --directory=docs -vp2 <<'EOF'${NL}$(diff_of x/TEST-LEDGER.md)${NL}EOF" \
+  "$(py "os.replace('new.md', Path('docs') / 'TEST-LEDGER.md')")" "$(py "(Path('docs') / 'TEST-LEDGER.md').replace('x.md')")" \
+  "git diff --output free.diff HEAD~1 HEAD && git apply free.diff" "git show --output=free.diff && git apply free.diff" \
+  "patch -p1 -z --dry-run -i lock.diff" \
+  "$(py "os.replace('new.md', os.path.join('docs', 'TEST-LEDGER.md'))")" \
+  "cat lock.diff>free.diff && git apply free.diff" "git apply --check free.diff > free.diff; git apply free.diff" \
+  "$(py "p = Path('docs') / 'TEST-LEDGER.md'${NL}print(p.read_text()); p.unlink()")" \
+  "$(py "open(os.path.join('docs', 'TEST-LEDGER.md'), mode='r+').read()")" \
+  "$(py "list(map(os.remove, [os.path.join('docs', 'TEST-LEDGER.md')]))")" \
+  "$(py "print(sorted([os.path.join('docs', 'TEST-LEDGER.md')], key=os.remove))")" \
+  "git apply - < lock.diff" "git apply lock.diff" "cat free.diff | git apply -" "git apply missing.diff" \
+  "cp lock.diff free.diff; git apply free.diff" \
+  "$(py "open('$F/' + 'done.sh', 'w').write('x')")" \
+  "$(py "open(os.path.join('$F', 'done.sh'), 'w').write('x')")" \
+  "$(py "(Path('$F') / 'done.sh').write_text('x')")" \
+  "$(py "(Path.cwd() / 'docs' / 'TEST-LEDGER.md').write_text('x')")" \
+  "$(py "Path('$F').joinpath('done.sh').write_text('x')")" \
+  "$(py "d = '$F'${NL}open(f'{d}/done.sh', 'w').write('x')")" \
+  "$(py "d = '$F/'${NL}d += 'done.sh'${NL}os.remove(d)")" \
+  "$(py "for n in ['a', 'done.sh']:${NL}    os.remove('$F/' + n)")" \
+  "$(py "os.remove('/'.join(['$F', 'done.sh']))")" \
+  "$(py "os.remove('$F/done' '.sh')")" \
+  "python3 -c \"import os; os.remove('$F/' + 'done.sh')\"" \
+  "python3 -Ic \"import os; os.remove('$F/' + 'done.sh')\""; do
+  bash_guard "$R" "$c"
+  expect "blocked: ${c//$'\n'/ \\n }" 2 "$GRC"
+done
+for c in \
+  "echo x > notes/a.md>/dev/null" "echo x >notes/a.md</dev/null" "cat < $F/done.sh>/dev/null" "cat <$F/done.sh>notes/a.md" \
+  "git apply - <<'EOF'${NL}$(diff_of notes/a.md)${NL}+rm $F/done.sh it's \$HOME${NL}EOF" \
+  "patch -p1 <<'EOF'${NL}$(diff_of notes/a.md)${NL}EOF" \
+  "git apply --check - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "git apply --directory=docs -p1 - <<'EOF'${NL}$(diff_of archive/TEST-LEDGER.md)${NL}EOF" \
+  "$(py "print((Path('docs') / 'TEST-LEDGER.md').read_text().replace('a', 'b'))")" \
+  "git diff --output-indicator-new=X -- free.diff; git apply free.diff" \
+  "git log --oneline free.diff; git diff free.diff; git apply free.diff" \
+  "git apply --check free.diff && git apply free.diff" "cat free.diff && git apply free.diff" "git apply --stat free.diff; git add free.diff; git apply free.diff" \
+  "git apply --exclude 'src/*' free.diff" "git apply -p 1 --include 'notes/*' --whitespace fix free.diff" \
+  "patch --dry-run -p1 <<'EOF'${NL}$(diff_of docs/TEST-LEDGER.md)${NL}EOF" \
+  "python3 -c \"from pathlib import Path; print((Path('docs') / 'TEST-LEDGER.md').read_text())\"" \
+  "$(py "with open(os.path.join('docs', 'TEST-LEDGER.md'), encoding='utf-8') as f:${NL}    print(len(f.read().splitlines()))")" \
+  "git apply free.diff" "git apply - <free.diff>/dev/null" "tar xf a.tar -C \"\$OUT\"" \
+  "$(py "open(os.path.join('notes', 'a.md'), 'w').write('x')")" \
+  "$(py "open('notes/한글' + '.md', 'w').write('x')")"; do
+  bash_guard "$R" "$c"
+  expect "allowed: ${c//$'\n'/ \\n }" 0 "$GRC"
+done
+# a feature folder whose name is not ASCII
+R="$(mk_repo)"; TMPS+=("$R"); mkdir -p "$R/$KO" "$R/docs"
+FA="$F"; F="$KO"
+for d in SPEC TC DESIGN; do printf -- '---\nstatus: approved\nuntil: merge\n---\n# %s\n' "$d" > "$R/$F/$d.md"; done
+measure_doc > "$R/$F/MEASURE.md"
+printf '#!/bin/sh\ncheck AC-01\ncheck AC-02\nexit 0\n' > "$R/$F/done.sh"; cp "$R/$F/done.sh" "$R/$F/done.sh.approved"
+printf '# ledger\n' > "$R/docs/TEST-LEDGER.md"
+git -C "$R" add -A && git -C "$R" commit -qm init && git -C "$R" checkout -qb feat/ko
+start "$R"; expect "stealth starts for a Korean feature folder" 0 "$RC"
+QUOTED='docs/features/2026-12-08_\355\225\234\352\270\200/done.sh'
+for c in \
+  "$(py "open('$F/done.sh', 'w').write('x')")" \
+  "$(py "open('$F/' + 'done.sh', 'w').write('x')")" \
+  "python3 -c \"import os; os.remove('$F/done.sh')\"" \
+  "node -e \"require('fs').writeFileSync('$F/done.sh','x')\"" \
+  "git apply - <<'EOF'${NL}$(diff_of "$F/done.sh")${NL}EOF" \
+  "git apply - <<'EOF'${NL}$(diff_of "$F/(a)/x")${NL}--- \"a/$QUOTED\"${NL}+++ \"b/$QUOTED\"${NL}EOF"; do
+  bash_guard "$R" "$c"
+  expect "Korean path blocked: ${c//$'\n'/ \\n }" 2 "$GRC"
+done
+bash_guard "$R" "$(py "open('notes/메모.md', 'w').write('x')")"
+expect "Korean path of another file allowed" 0 "$GRC"
+F="$FA"
+
 summary

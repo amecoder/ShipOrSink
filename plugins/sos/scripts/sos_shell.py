@@ -21,9 +21,12 @@ from sos_fs import cand_isdir
 
 from sos_shell_cmds import (
     FIND_EXEC,
+    GIT_APPLY_READONLY,
+    READONLY_WORDS,
     Call,
     expand,
     fragments,
+    has_long,
     short_flags,
     literal_dir,
     failed_cd_bases,
@@ -33,7 +36,7 @@ from sos_shell_cmds import (
     targets,
     word,
 )
-from sos_shell_data import drop_data_heredocs
+from sos_shell_data import drop_data_heredocs, read_bodies
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
 from sos_shell_stdin import (
     fed_words,
@@ -57,12 +60,14 @@ MUTATING_WORDS = frozenset(
 )
 INPLACE_FLAGS = ("-i", "--in-place")
 INPLACE_TOOLS = frozenset({"sed", "perl", "gsed", "ruby"})
+GIT_READS = frozenset({"add", "status", "diff", "log", "show"})
 GIT_MUTATING = frozenset({"rm", "mv", "checkout", "restore", "apply"})
 # [fd or &] > or >> [&] [target]; group 3 "&" means a fd duplication like 2>&1
 REDIRECT_RE = re.compile(r"^(\d*|&)(>\||>>?)(&?)(.*)$")
 # [fd] < [file]; not << (here-doc), <& (dup) or <( (process substitution)
 INPUT_RE = re.compile(r"^(\d*)<(?![<&(])(.*)$")
 HEREDOC_RE = re.compile(r"^\d*<<")
+HERE_STRING_RE = re.compile(r"^0?<<<(.*)$", re.DOTALL)
 DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr"})
 SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&", ";;", ";&", ";;&"})
 CD_WORDS = frozenset({"cd", "pushd"})
@@ -163,7 +168,7 @@ def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]
                 used.add(i + 1)
                 rest = tokens[i + 1]
                 if not (m.group(3) and (rest.isdigit() or rest == "-")):
-                    found += [(i, rest)] if rest not in DISCARD_TARGETS else []
+                    found += [(i, f) for f in file_words(rest)]
                 continue
         found += [(i, f) for f in glued_redirects(t)]
         if OPEN_REDIRECT_RE.search(t) and i + 1 < len(
@@ -172,8 +177,17 @@ def redirect_targets(tokens: list[str]) -> tuple[list[tuple[int, str]], set[int]
             nxt = tokens[i + 1]
             used.add(i + 1)
             if not (t.endswith("&") and (nxt.isdigit() or nxt == "-")):
-                found.append((i, nxt))
+                found += [(i, f) for f in file_words(nxt)]
     return found, used
+
+
+def file_words(word: str) -> list[str]:
+    """The file a redirect opens: `f>/dev/null` and `f<in` open f.
+
+    The whole word stays too, since quotes around a `>` in a name are gone here.
+    """
+    names = dict.fromkeys((word, re.split(r"[<>]", word, maxsplit=1)[0]))
+    return [n for n in names if n and n not in DISCARD_TARGETS]
 
 
 def glued_redirects(token: str) -> list[str]:
@@ -189,8 +203,7 @@ def glued_redirects(token: str) -> list[str]:
             piece = piece[1:]
             if not piece or piece.isdigit() or piece == "-":
                 continue
-        if piece and piece not in DISCARD_TARGETS:
-            out.append(piece)
+        out += file_words(piece)
     return out
 
 
@@ -213,8 +226,18 @@ def input_redirects(tokens: list[str], seg: list[int]) -> tuple[str, set[int]]:
         if not name and n + 1 < len(seg):
             name = tokens[seg[n + 1]]
             used.add(seg[n + 1])
-        stdin = name
+        stdin = re.split(r"[<>]", name, maxsplit=1)[0] or name
     return stdin, used
+
+
+def here_string(tokens: list[str], seg: list[int]) -> str:
+    """The text of the one here-string of a segment, or "" (none, or several)."""
+    found = [
+        m.group(1) or (tokens[seg[n + 1]] if n + 1 < len(seg) else "")
+        for n, i in enumerate(seg)
+        if (m := HERE_STRING_RE.match(tokens[i]))
+    ]
+    return found[0] if len(found) == 1 else ""
 
 
 def cd_target(tokens: list[str], i: int) -> str:
@@ -510,20 +533,46 @@ def is_mutating(tokens: list[str]) -> bool:
     return False
 
 
+def words_only_read(tokens: list[str]) -> set[int]:
+    """Indexes of words given to a command that only reads (cat, git apply --check).
+
+    A redirect among them still writes its file, so those indexes are left out.
+    """
+    writes = {i for i, _ in redirect_targets(tokens)[0]}
+    out: set[int] = set()
+    for seg in segments(tokens):
+        n = command_index(tokens, seg)
+        words = [] if n is None else [strip_grouping(tokens[i]) for i in seg[n:]]
+        if not words:
+            continue
+        reads = word(words[0]) in READONLY_WORDS
+        if word(words[0]) == "git" and len(words) > 1:
+            checks = bool(GIT_APPLY_READONLY & set(words)) and "--apply" not in words
+            # `git diff --output f` (or a shorter spelling) writes f
+            saves = has_long(words, "--output", "--ou")
+            reads = (
+                checks if words[1] == "apply" else words[1] in GIT_READS and not saves
+            )
+        out |= set(seg) - writes if reads else set()
+    return out
+
+
 def stale_sources(
-    coarse: list[tuple[int, Target]], per_seg: list[tuple[set[int], list[Target]]]
+    coarse: list[tuple[int, Target]],
+    per_seg: list[tuple[set[int], list[Target]]],
+    reads: set[int],
 ) -> list[Target]:
     """Patch files that another part of the same command also writes."""
     out: list[Target] = []
     for seg_ix, found in per_seg:
         if not any(t.source for t in found):
             continue  # nothing this command read can go stale
-        written = {t.path for i, t in coarse if i not in seg_ix}
+        written = {t.path for i, t in coarse if i not in seg_ix | reads}
         written |= {
             t.path for ix, ts in per_seg if ix is not seg_ix for t in ts if not t.source
         }
         out += [
-            Target(t.path, unknown=True)
+            Target(t.path, unknown=True, patch=True)
             for t in found
             if t.source and t.path in written
         ]
@@ -537,6 +586,7 @@ def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[T
     the shell's repository root, or the shell directory outside any repo.
     Each way bash may read the comments and line continuations counts (E7).
     """
+    command = read_bodies(command)
     out = [t for v in normalize(command) for t in read_targets(v, cwd, root, depth)]
     return list(dict.fromkeys(out))
 
@@ -565,7 +615,9 @@ def read_targets(command: str, cwd: Path, root: Path, depth: int) -> list[Target
         for seg in segments(tokens)
     ]
     out = [t for _, t in coarse] + [t for _, ts in per_seg for t in ts]
-    out += stale_sources(coarse, per_seg)  # what the hook read may be replaced
+    out += stale_sources(
+        coarse, per_seg, words_only_read(tokens)
+    )  # what the hook read may be replaced
     # a substitution runs in a directory the shell reaches at that point
     here = tuple(dict.fromkeys(b for bs in bases for b in bs)) or (cwd,)
     texts, writer, edits = stdin_scripts(tokens, used)
@@ -716,6 +768,7 @@ def command_targets(
         fallback=tuple(dict.fromkeys((*here, root))),
         stdin=stdin,
         rest=tuple(tokens[ci + 1 :]),
+        text=here_string(tokens, seg),
     )
     out = segment_targets(call)
     if name == "find":
