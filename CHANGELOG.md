@@ -7,6 +7,17 @@
 
 ## 다음 릴리스
 
+## 0.21.2 (2026-12-30)
+
+잠가 둔 테스트와 완료 조건 파일을 특이하게 쓴 명령으로 바꾸면 잠금 훅이 놓치던 세 경우를 막았다. 옮길 것은 없다. 스텔스 중에 다른 명령이 넘겨준 패치(`cat p | git apply -`)는 이제 막히니, 패치를 파일로 저장해 넘긴다. mod 세 개는 그대로다.
+
+터미널에서 아래를 차례로 치고 새 창을 연다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+```
+
 - **#150** `9816679` 수정: 잠금 훅이 놓치던 쓰기 세 꼴을 막는다
   - `echo x > 잠긴파일>/dev/null` 처럼 기호를 붙여 쓴 출력, 명령 안에 적은 패치, 한글이거나 이어 붙인 경로로 쓰는 Python 을 판정한다(새 모듈 `sos_shell_pytext.py`)
   - 스텔스 중에 내용을 볼 수 없는 패치(`cat p | git apply -`)는 막는다. 패치를 파일로 저장해 `git apply <파일>` 로 넘기면 된다
