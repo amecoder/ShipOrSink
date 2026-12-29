@@ -4,13 +4,15 @@
 # Anything else the user changed, in HANDOFF.md too, still does.
 # shellcheck source=SCRIPTDIR/_lib.sh
 . "$(dirname "$0")/_lib.sh"
-TMPS=()
-trap 'rm -rf "${TMPS[@]}"' EXIT
+# every temp repo lives under one folder: a list kept inside $(mk_project) would be lost with its subshell
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/sos-records.XXXXXX")" || exit 99
+trap 'rm -rf "$TMP_ROOT"' EXIT
+export TMPDIR="$TMP_ROOT"
 
 # mk_project: a repo with one commit on main and a second one (a non-screen, non-backend file) on a branch
 mk_project() {
   local r
-  r="$(mk_repo)"; TMPS+=("$r")
+  r="$(mk_repo)"
   echo base > "$r/notes.txt"
   git -C "$r" add -A && git -C "$r" commit -qm init && git -C "$r" checkout -qb feat/demo
   echo more >> "$r/notes.txt"
@@ -21,7 +23,7 @@ mk_project() {
 # save_tasks <repo> <session>: run the real SessionEnd hook, which writes HANDOFF.md
 save_tasks() {
   local r="$1" t
-  t="$(mktemp "${TMPDIR:-/tmp}/sos-records.XXXXXX")"; TMPS+=("$t")
+  t="$(mktemp "$TMPDIR/transcript.XXXXXX")"
   python3 - "$t" <<'PYEOF'
 import json, sys
 text = "끝.\n\n---\n\n열린 작업 (이 세션)\n  1. 지금 — 데모 이어 하기 (진행 중)\n"
