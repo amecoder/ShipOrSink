@@ -10,8 +10,9 @@ Two modes, both called through the wrapper restate-gate.sh:
                 hands out work (orch_ticket.py; only when the plugin option orch_public_key is set).
       locked:   everything else, including an approval mixed with other lines, so a new instruction
                 cannot ride through next to "응". The model is told that only reading works.
-      unchanged: prompts that start with <task-notification> (a background task finished). They are
-                 not the user's words, so the state the user set stays.
+      unchanged: prompts the app sends (restate_app: a background task's report, a linked session's notice).
+                 They are not the user's words, so the state the user set stays. A user line behind such a
+                 notice is judged alone.
   tool (PreToolUse on every tool, and PreSkillShellCommand)  denies a tool in a locked turn unless it
       only reads.
 
@@ -57,7 +58,7 @@ from restate_state import (  # noqa: E402
     write_state,
 )
 from orch_ticket import accept, claims_session, from_session, mid_turn, not_the_user, notice as ticket_notice, public_key  # noqa: E402  # sys.path above
-from restate_app import from_app  # noqa: E402  # sys.path above
+from restate_app import after_events, cut_short, from_app, users_words  # noqa: E402  # sys.path above
 from restate_choice import offered_options, picks_offered, picks_one, restated  # noqa: E402
 from restate_continue import keep_call, request_command  # noqa: E402  # sys.path above
 from restate_tables import (  # noqa: E402  # sys.path above
@@ -370,7 +371,12 @@ def decide(
     """(state, reason) for this prompt, or None when the prompt is not the user's words."""
     if from_app(prompt):
         return None
-    if SKIP in prompt or en_skip(prompt):
+    words = users_words(prompt)
+    said = after_events(words)  # words quoted in the app's notices and blocks approve nothing
+    if cut_short(prompt, said):
+        return "locked", "mixed"
+    prompt = words
+    if SKIP in said or en_skip(said):
         return "unlocked", "skip"
     kind = approval(prompt, custom)
     # "둘다 고치자?" asks, "둘 다 보류하자" refuses

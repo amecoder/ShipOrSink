@@ -33,6 +33,7 @@ from sos_shell_cmds import (
     targets,
     word,
 )
+from sos_shell_data import drop_data_heredocs
 from sos_shell_readers import find_exec_scripts, inner_script, segment_targets
 from sos_shell_stdin import (
     fed_words,
@@ -527,69 +528,6 @@ def stale_sources(
             if t.source and t.path in written
         ]
     return out
-
-
-# A here-doc header that is one lone cat or tee and nothing else (E5)
-DATA_HEREDOC_RE = re.compile(
-    r"^\s*(?:cat|tee)(?:\s+[^\s|&;<>()`$]+|\s+\d*>>?\s*[^\s|&;<>()`$]+)*"
-    r"\s+<<(-?)\s*(?:'(\w+)'|\"(\w+)\"|(\w+))"
-    r"(?:\s+[^\s|&;<>()`$]+|\s+\d*>>?\s*[^\s|&;<>()`$]+)*\s*$"
-)
-
-
-def quote_after(line: str, quote: str) -> str:
-    """The open quote ("", "'" or '"') at the end of `line`, starting inside `quote`."""
-    escaped = False
-    for ch in line:
-        if escaped:
-            escaped = False
-        elif ch == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-    return quote
-
-
-def drop_data_heredocs(command: str) -> str:
-    """`command` without the bodies of here-docs that only feed a lone cat or tee.
-
-    Such a body is text written to a file the redirect or tee names, not words
-    the shell runs or a command consumes (E5). A body stays when its header has
-    anything else (pipes, other commands, a second here-doc), or when an
-    unquoted delimiter lets $( ) or backticks in it run.
-    """
-    lines = command.split("\n")
-    out: list[str] = []
-    quote = ""  # a header inside a multi-line quote is only text
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        out.append(line)
-        i += 1
-        m = None if quote else DATA_HEREDOC_RE.match(line)
-        quote = quote_after(line, quote)
-        if not m or line.count("<<") != 1:
-            continue
-        strip_tabs = m.group(1) == "-"
-        quoted = m.group(4) is None
-        delim = m.group(2) or m.group(3) or m.group(4)
-        end = next(
-            (
-                j
-                for j in range(i, len(lines))
-                if (lines[j].lstrip("\t") if strip_tabs else lines[j]) == delim
-            ),
-            None,
-        )
-        if end is None:
-            continue
-        body = lines[i:end]
-        if not quoted and any("$(" in b or "`" in b for b in body):
-            continue
-        i = end  # keep the delimiter line, drop the body
-    return "\n".join(out)
 
 
 def write_targets(command: str, cwd: Path, root: Path, depth: int = 0) -> list[Target]:

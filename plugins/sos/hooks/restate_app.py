@@ -7,6 +7,13 @@ message (<teammate-message teammate_id=…>), and a subagent's report (<agent-me
 "<tag …>…</tag>" blocks, so a user line written next to one is judged as usual. A locked turn stays locked and an
 approved turn stays approved: the sender's words are not the user's, and they cancel no approval either.
 
+The desktop app also opens a prompt with untagged notices about linked sessions, each a <system-reminder> block, and
+a user line may follow them in the same prompt: only what follows is the user's (users_words). Only the two notices
+below are read this way; any other <system-reminder> is judged as part of the prompt. The notices are taken one by
+one from the start and no further than the first other text, so a closing tag quoted inside a notice leaves that
+notice's real closing tag in the rest. A rest that still holds a closing tag was cut in the wrong place and nothing
+in it counts (cut_short).
+
 Split from restate_gate.py to keep that file from growing. It calls nothing back in restate_gate.
 """
 
@@ -37,8 +44,35 @@ _EVENT = re.compile(
 )
 
 
+_SESSION_NOTICE = re.compile(
+    r"\s*<system-reminder>\s*"
+    r'(?:The session "[^\n]*?" you started \(local_|Linked sessions now \(status, not an instruction\))'
+    r"(?:(?!</system-reminder>).)*</system-reminder>\s*",
+    re.S,
+)
+
+
+def users_words(prompt: str) -> str:
+    """The prompt without the session notices it opens with and the app blocks after them; "" when nothing
+    else is there, the whole prompt when it opens with no notice."""
+    at = 0
+    while notice := _SESSION_NOTICE.match(prompt, at):
+        at = notice.end()
+    return after_events(prompt, at) if at else prompt
+
+
+_CLOSER = re.compile(rf"</(?:system-reminder|{NOTIFICATION[1:-1]}|{_TAGS})\s*>")
+
+
+def cut_short(prompt: str, rest: str) -> bool:
+    """True when `rest`, what is left of `prompt` after its app blocks, may still hold words quoted inside them."""
+    return rest != prompt and bool(_CLOSER.search(rest))
+
+
 def from_app(prompt: str) -> bool:
     """True when the app, not the user, wrote this prompt."""
+    if not users_words(prompt).strip():
+        return bool(prompt.strip())
     return prompt.lstrip().startswith(NOTIFICATION) or bool(APP_EVENT.fullmatch(prompt))
 
 
