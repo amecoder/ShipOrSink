@@ -113,6 +113,17 @@ R="$(mk_project)"
 printf '# HANDOFF\n<!-- open-tasks:start -->\n<!-- open-tasks:end -->\nright after the list\n' > "$R/HANDOFF.md"
 git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
 save_tasks "$R" efef5656; expect_tree "$R" clean "text right under a committed list, after a save"
+R="$(mk_project)"
+printf '# HANDOFF\nintro\n<!-- open-tasks:start -->\n<!-- open-tasks:end -->\nnext\n' > "$R/HANDOFF.md"
+git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
+save_tasks "$R" 12121212; expect_tree "$R" clean "a list saved between two lines"
+python3 - "$R/HANDOFF.md" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+open(p, "w", encoding="utf-8").write(s.replace("intro\n<!-- open-tasks:start", "intro\n\n<!-- open-tasks:start"))
+PYEOF
+expect_tree "$R" dirty "a blank line the user added right before the list"
 R="$(mk_project)"; mkdir -p "$R/docs"; printf '# HANDOFF\n' > "$R/docs/HANDOFF.md"; expect_tree "$R" dirty "a HANDOFF.md elsewhere"
 R="$(mk_project)"; session_dir "$R"; git -C "$R" add -f .claude && git -C "$R" commit -qm s; echo y >> "$R/.claude/sessions/2026-12-29.md"
 expect_tree "$R" dirty "a committed session summary that changed"

@@ -190,6 +190,8 @@ for c in \
   "python3 >docs/TEST-LEDGER.md <<'EOF'${NL}open('notes/a.md','w').write('x')${NL}EOF" \
   "python3 - <<'EOF' >$F/TC.md${NL}open('notes/a.md','w').write('x')${NL}EOF" \
   "python3 >/dev/null <<'EOF'${NL}open('docs/' 'TEST-LEDGER.md','w').write('x')${NL}EOF" \
+  "python3 <<'EOF' > docs/TEST-LEDGER.md>/dev/null${NL}open('notes.md','w').write('x')${NL}EOF" \
+  "python3 <<'EOF' >docs/TEST-LEDGER.md>/dev/null${NL}open('notes.md','w').write('x')${NL}EOF" \
   "cat <<<true${NL}echo x >docs/TEST-LEDGER.md${NL}true" \
   "cat <<<EOF && ls${NL}rm $F/done.sh${NL}EOF" \
   "cat \"<<EOF\"; ls${NL}rm $F/done.sh${NL}EOF" \

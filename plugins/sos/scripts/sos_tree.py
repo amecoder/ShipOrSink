@@ -4,8 +4,8 @@
 
 Hooks write records into the work tree when a session ends or is cleared, so a run that clears its
 conversation would always find the tree dirty. Two records do not count:
-- HANDOFF.md at the repository root, not staged, when only its open-tasks block differs: the text outside
-  the block is the committed one, or "# HANDOFF" alone for a new file (what the save hooks write).
+- HANDOFF.md at the repository root, not staged, when it is what a save hook writes: only its open-tasks block
+  differs from the committed file, or a new file holds "# HANDOFF" and the block.
 - untracked session records under .claude/sessions/ (.gitignore, *.md, raw/*.jsonl).
 Anything else is reported, a HANDOFF.md the user edited outside the block included.
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 HANDOFF = "HANDOFF.md"
 START = "<!-- open-tasks:start -->"
 END = "<!-- open-tasks:end -->"
-NEW_FILE = ["# HANDOFF"]
+NEW_FILE = "# HANDOFF\n\n"  # what stands before the block in a file a hook made
 SESSION_RECORD = re.compile(
     r"\.claude/sessions/(?:\.gitignore|[^/]+\.md|raw/[^/]+\.jsonl)"
 )
@@ -36,37 +36,29 @@ def _git(root: Path, *args: str) -> str | None:
     return out.stdout.decode("utf-8", "surrogateescape")
 
 
-def _paragraphs(lines: list[str]) -> list[str]:
-    """`lines` with each run of blank lines as one and none at either end. How many blank lines
-    stand somewhere means nothing in Markdown; whether one does can."""
-    out: list[str] = []
-    for line in lines:
-        if line.strip():
-            out.append(line)
-        elif out and out[-1]:
-            out.append("")
-    return out[:-1] if out and not out[-1] else out
+def _split(text: str) -> tuple[str, str] | None:
+    """(the text before the open-tasks block, the text after it), or None without one whole block."""
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.rstrip("\n") == START]
+    ends = [i for i, line in enumerate(lines) if line.rstrip("\n") == END]
+    if len(starts) != 1 or len(ends) != 1 or ends[0] < starts[0]:
+        return None
+    return "".join(lines[: starts[0]]), "".join(lines[ends[0] + 1 :])
 
 
-def _outside(text: str) -> tuple[list[str], bool]:
-    """(the text outside the open-tasks block, whether there is one whole block)."""
-    lines = text.splitlines()
-    starts = [i for i, line in enumerate(lines) if line == START]
-    ends = [i for i, line in enumerate(lines) if line == END]
-    block = len(starts) == 1 and len(ends) == 1 and starts[0] < ends[0]
-    rest = lines[: starts[0]] + lines[ends[0] + 1 :] if block else lines
-    return _paragraphs(rest), block
-
-
-def _committed(text: str) -> list[list[str]]:
-    """The committed text outside its block: as it is, and as a save hook may leave it, with a
-    blank line where its block ends or ahead of the first "## " heading."""
-    kept, block = _outside(text)
-    spots = [next((i for i, line in enumerate(kept) if line.startswith("## ")), None)]
-    if block:
-        spots.append(len(_outside(text.split(START, 1)[0])[0]))
-    spaced = [_paragraphs([*kept[:i], "", *kept[i:]]) for i in spots if i is not None]
-    return [kept, *spaced]
+def _saved(committed: str) -> list[tuple[str, str]]:
+    """What stands before and after the block once a save hook has written into `committed`: the
+    block replaced, put ahead of the first "## " heading, or appended. Blank lines right after the
+    block are the hooks' own; everything else is kept to the letter."""
+    there = _split(committed)
+    if there:
+        return [(there[0], there[1].lstrip("\n"))]
+    lines = committed.splitlines(keepends=True)
+    head = next((i for i, line in enumerate(lines) if line.startswith("## ")), None)
+    if head is not None:
+        return [("".join(lines[:head]), "".join(lines[head:]).lstrip("\n"))]
+    end = "" if committed.endswith("\n") or not committed else "\n"
+    return [(committed + end + "\n", "")]
 
 
 def _saved_list_only(root: Path, state: str) -> bool:
@@ -74,15 +66,16 @@ def _saved_list_only(root: Path, state: str) -> bool:
     if state not in ("??", " M") or path.is_symlink():
         return False
     try:
-        now, block = _outside(path.read_text(encoding="utf-8"))
+        now = _split(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError):
         return False
-    if not block:
+    if now is None:
         return False
+    found = (now[0], now[1].lstrip("\n"))
     if state == "??":
-        return now == NEW_FILE
+        return found == (NEW_FILE, "")
     committed = _git(root, "show", f"HEAD:{HANDOFF}")
-    return committed is not None and now in _committed(committed)
+    return committed is not None and found in _saved(committed)
 
 
 def own_changes(root: Path) -> list[str] | None:

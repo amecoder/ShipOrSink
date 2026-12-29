@@ -30,7 +30,9 @@ BESIDE = frozenset({"mkdir", "cd", "ls", "echo", "wc", "cat"})
 BESIDE_GIT = frozenset({"add", "commit", "status", "push", "log", "diff"})
 # A coding line changes how Python decodes the source, so what ast reads is not what runs
 CODING_RE = re.compile(r"^[ \t\f]*#.*?coding[:=]")
-REDIRECT_WORD_RE = re.compile(r"\d*>>?(.*)")
+# a redirect the reader judges exactly: to a plain path or a descriptor, nothing glued behind it
+REDIRECT_WORD_RE = re.compile(r"\d*>>?(&\d|[A-Za-z0-9_./-]*)")
+PLAIN_PATH_RE = re.compile(r"[A-Za-z0-9_./-]+")
 # names the writer check reads by meaning: code that rebinds one is not judged here
 MEANT = frozenset({"open", "Path", "print"})
 
@@ -134,11 +136,15 @@ def is_python(words: tuple[str, ...]) -> bool:
         return False
     rest, operand = [], False
     for w in words[1:]:
-        redirect = REDIRECT_WORD_RE.fullmatch(w)
-        if not (operand or redirect or w in PYTHON_FLAGS):
+        if operand:
+            if not PLAIN_PATH_RE.fullmatch(w):
+                return False
+            operand = False
+        elif redirect := REDIRECT_WORD_RE.fullmatch(w):
+            operand = not redirect.group(1)  # `> file` takes the next word
+        elif w not in PYTHON_FLAGS:
             rest.append(w)
-        operand = bool(redirect) and not redirect.group(1)  # `> file` takes the next word
-    return rest in ([], ["-"])
+    return not operand and rest in ([], ["-"])
 
 
 class NotPlain(Exception):
