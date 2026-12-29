@@ -122,7 +122,11 @@ def measure_findings(text: str) -> list[dict[str, str]]:
             "전후 수치를 쓴다(예: 채택 — FAIL 전 3 → 후 0)"
         )
         found.append({"rule": "measureVerdict", "why": why})
-    if REPORT.search(text) and FEATURE_REPORT.search(text) and not has_criteria_table(text):
+    if (
+        REPORT.search(text)
+        and FEATURE_REPORT.search(text)
+        and not has_criteria_table(text)
+    ):
         why = (
             "기능의 완료 보고인데 「완료 기준요건」 표가 없다. 「반영 후 결과」에 "
             "`measure-check.py criteria <MEASURE.md> --run` 이 낸 표(기준요건마다 결과 칸)를 그대로 붙인다"

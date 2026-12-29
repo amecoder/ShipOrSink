@@ -420,7 +420,7 @@ def record(
     if base.present():
         listed = base.listed()
         base_names = LIST_FAILED if listed is None else set(listed)
-    acs = []
+    acs: list[dict[str, Any]] = []
     for n, (name, ids) in enumerate(picked):
         got = run_head(head, name, n, s)
         if isinstance(got, Outcome):

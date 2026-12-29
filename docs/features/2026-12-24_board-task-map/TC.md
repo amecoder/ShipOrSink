@@ -45,7 +45,7 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | TC-005-7 | AC-05 | N | ``추천: **올린다** — `5.6` 으로`` | `pick` = `올린다 — 5.6 으로` | `H/keys.test.ts::TC-005-7 marks in a value are taken off` | todo |
 | TC-005-8 | AC-05 | B | 번호 줄 `1. 지금 — 새 결함을 넣을지. 추천: 미루기 (결정 대기)` | `text` = `새 결함을 넣을지. 추천: 미루기`, `pick` 키가 없다 | `H/keys.test.ts::TC-005-8 a keyword on the numbered line is part of the name` | todo |
 | TC-006-1 | AC-06 | R | 출력 스타일 첫 예시(한 줄 형식 6개)를 넣는다 | 일마다 `Object.keys` 가 `['when','text','state','note']` 뿐이다 | `H/keys.test.ts::TC-006-1 an item without keyword lines has the four fields alone` | todo |
-| TC-006-2 | AC-06 | R | `1. 지금 — 긴 이름` 다음 줄 `     이어지는 이름 (사용자)` | `text` = `긴 이름 이어지는 이름`, `state` = `사용자` | `H/keys.test.ts::TC-006-2 a line with no keyword goes on from the name as before` | todo |
+| TC-006-2 | AC-06 | R | `1. 지금 — 긴 이름` 다음에 다섯 칸 들여쓴 줄 `이어지는 이름 (사용자)` | `text` = `긴 이름 이어지는 이름`, `state` = `사용자` | `H/keys.test.ts::TC-006-2 a line with no keyword goes on from the name as before` | todo |
 | TC-006-3 | AC-06 | R | `열린 작업: 없음` / 제목만 있고 번호 줄이 없는 목록 | `[]` / `null` | `H/keys.test.ts::TC-006-3 none and no numbered item read as before` | todo |
 | TC-006-4 | AC-06 | R | 세션 표식 없는 옛 한 덩어리 절, 열쇠말 없는 세션 절 | `[{ label: '', tasks: [{ when: '', text: '예전 모양', state: '결정 대기', note: '' }] }]` 와 `toEqual`. 세션 절의 `label`·`tasks` 는 지금 테스트와 같은 값 | `H/handoff.test.tsx::TC-006-4 older saved blocks read to the same values` | todo |
 | TC-006-5 | AC-06 | R | 저장소에 `board-2` 모양의 옛 패널 상태(새 필드 없는 일 2개)를 넣고 세션을 연다 | 첫 화면에 두 일의 이름이 보인다 | `H/reply.test.tsx::TC-006-5 a board stored before keyword lines is drawn` | todo |
@@ -61,7 +61,7 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | TC-009-3 | AC-09 | R | 본문에 표식이 없고, `결정 대기` 번호 줄 아래 들여쓴 `추천: 올린다` 줄만 있는 답 다음에 `응` 을 넣어 `restate-gate.sh` 를 돌린다 | 상태 `locked` | `T/test-board-task-map.sh::AC-09 a marker only in a keyword line does not unlock` | retired → TC-035-1 |
 | TC-035-1 | AC-35 | N | 본문에 표식이 없고, `결정 대기` 번호 줄 아래 들여쓴 `추천: 올린다` 줄이 있는 답 다음에 `응` 을 넣어 `restate-gate.sh` 를 돌린다 | 상태 `unlocked` | `T/test-board-task-map.sh::AC-35 a marker in a keyword line under a waiting line unlocks` | todo |
 | TC-035-2 | AC-35 | E | 본문에 표식이 없고, `(진행 중)` 번호 줄 아래 들여쓴 `추천: 올린다` 줄만 있는 답 다음에 `응` | 상태 `locked` | `T/test-board-task-map.sh::AC-35 a keyword line under a non-waiting line does not unlock` | todo |
-| TC-035-3 | AC-35 | B | 본문(열린 작업 목록 밖) 21줄째 이후 가운데에 들여쓴 `  추천: 올린다` 가 있고 다른 표식이 없는 답 다음에 `응` | 상태 `locked` | `T/test-board-task-map.sh::AC-35 an indented marker outside the list does not unlock` | todo |
+| TC-035-3 | AC-35 | B | 본문(열린 작업 목록 밖) 21줄째 이후 가운데에 두 칸 들여쓴 `추천: 올린다` 가 있고 다른 표식이 없는 답 다음에 `응` | 상태 `locked` | `T/test-board-task-map.sh::AC-35 an indented marker outside the list does not unlock` | todo |
 | TC-035-4 | AC-35 | N | 잠긴 턴의 알림 문장 | `그 아래 열쇠말 줄` 이 들어 있다 | `T/test-board-task-map.sh::AC-35 the locked notice names keyword lines` | todo |
 | TC-009-4 | AC-09 | R | `4. 넣을지. 추천: 미루기 (결정 대기)` 처럼 번호 줄에 `추천:` 이 있는 답 다음에 `응` | 상태 `unlocked` | `T/test-board-task-map.sh::AC-09 a marker on the waiting line unlocks as before` | todo |
 
@@ -78,7 +78,7 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | TC-011-5 | AC-11 | N | 열린 일 2개 바로 아래 빈 줄 없이 끝난 일 블록 / 블록이 열린 일 목록 위에 있는 절 | 둘 다 열린 일 2개, 끝난 일 이름이 `tasks` 에 없다 | `H/handoff.test.tsx::TC-011-5 the done block's lines are never open tasks` | todo |
 | TC-011-6 | AC-11 | N | `열린 작업: 없음` 과 끝난 일 블록만 있는 절 | 절이 남는다. `tasks` 는 `[]`, `done.count` 3 | `H/handoff.test.tsx::TC-011-6 a section with done tasks alone is kept` | todo |
 | TC-011-7 | AC-11 | R | `열린 작업: 없음` 뿐인 절 | `[]` | `H/handoff.test.tsx::TC-011-7 a section with nothing is left out as before` | todo |
-| TC-011-8 | AC-11 | E | `끝난 일 (이 세션) 많음` 과 그 아래 `- ` 줄 | `done` 키가 없다. 예외가 없다 | `H/handoff.test.tsx::TC-011-8 a heading with no number after it is no done block` | todo |
+| TC-011-8 | AC-11 | E | `끝난 일 (이 세션) 많음` 과 그 아래 `-` 줄 | `done` 키가 없다. 예외가 없다 | `H/handoff.test.tsx::TC-011-8 a heading with no number after it is no done block` | todo |
 | TC-012-1 | AC-12 | N | `plugins/sos-board/HANDOFF-FORMAT.md` 를 읽는다 | 파일이 있고 `<!-- open-tasks:start -->`, `open-tasks:session id=`, `끝난 일 (이 세션) 3`, `읽기만` 글자가 있다 | `T/test-board-task-map.sh::AC-12 the format note names the markers, the done block and who writes it` | todo |
 | TC-012-2 | AC-12 | N | 테스트 상수 `FORMAT_EXAMPLE`(문서의 예시 블록)을 `parseSaved` 에 넣는다 | 세션 2. 열린 일 2와 1. 첫 세션 `done.count` 3, 둘째는 `done` 없음 | `H/handoff.test.tsx::TC-012-2 the format note's example reads to the values it states` | todo |
 | TC-012-3 | AC-12 | N | 문서에서 `open-tasks:start` 가 든 코드 블록을 꺼낸다 | 블록의 줄마다 `H/handoff.test.tsx` 안에 같은 줄이 있다 | `T/test-board-task-map.sh::AC-12 the note's example block is the one the mod test reads` | todo |
@@ -147,7 +147,7 @@ approved_by: 사용자 (2026-12-24 대화 승인, 초안 Fable 5.2)
 | TC-022-2 | AC-22 | N | TC-022-1 뒤에 턴이 끝난다 | 두 버튼이 다시 있고 그 글이 없다 | `H/detail.test.tsx::TC-022-2 the buttons are back when the turn ends` | todo |
 | TC-022-3 | AC-22 | B | `act:go` 를 누르고, 턴 시작 이벤트 없이 곧바로 `act:go`(없으면 `act:done`)를 다시 누른다 | 보낸 글 1건. 둘째 누름 때 버튼이 없다 | `H/detail.test.tsx::TC-022-3 a second press right after the first sends nothing` | todo |
 | TC-023-1 | AC-23 | N | 엔진이 `{ drop: 'no' }` 로 거절하게 하고 `act:go` | 토스트 `보내지 못했어: no`, 두 버튼이 남아 있다 | `H/detail.test.tsx::TC-023-1 a refused prompt is told and the buttons stay` | todo |
-| TC-023-2 | AC-23 | E | `prompt.submit` 이 던지게 하고 `act:done` | 토스트가 `보내지 못했어: ` 로 시작하고 두 버튼이 남아 있다. 패널이 그대로 그려진다 | `H/detail.test.tsx::TC-023-2 a thrown submit is told the same way` | todo |
+| TC-023-2 | AC-23 | E | `prompt.submit` 이 던지게 하고 `act:done` | 토스트가 `보내지 못했어:` 로 시작하고 두 버튼이 남아 있다. 패널이 그대로 그려진다 | `H/detail.test.tsx::TC-023-2 a thrown submit is told the same way` | todo |
 | TC-024-1 | AC-24 | N | `HANDOFF.md` 세션 절의 일에 열쇠말 줄. 지도 화면 목록에서 그 일을 연다 | `정할 것`·`내 추천`·`왜` 칸과 값이 있다 | `H/detail.test.tsx::TC-024-1 a past conversation's task shows the same fields` | todo |
 | TC-024-2 | AC-24 | N | 지난 대화의 `진행 중` 일에서 `act:go`, `결정 대기` 일에서 `act:go`·`act:done` | `「…」 지금 진행해`, `「…」 정할 것을 지금 물어봐`, `「…」 완료로 처리해` 가 이 대화의 `prompt.submit` 으로 간다 | `H/detail.test.tsx::TC-024-2 its buttons send the same words to this conversation` | todo |
 | TC-024-3 | AC-24 | N | TC-024-1 의 화면 | 상태 줄에 `HANDOFF 에 저장됨` | `H/detail.test.tsx::TC-024-3 it is marked as saved in the handoff file` | todo |

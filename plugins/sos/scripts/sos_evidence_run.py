@@ -154,7 +154,9 @@ def _dicts(value: Any) -> list[dict[str, Any]]:
 def _specs(report: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """(full title, spec) for every spec; file-level suite titles are left out."""
     found: list[tuple[str, dict[str, Any]]] = []
-    todo = [([], s) for s in _dicts(report.get("suites"))]
+    todo: list[tuple[list[str], dict[str, Any]]] = [
+        ([], s) for s in _dicts(report.get("suites"))
+    ]
     while todo:
         path, suite = todo.pop(0)
         for spec in _dicts(suite.get("specs")):
@@ -255,12 +257,17 @@ def _files(test: dict[str, Any], out_dir: Path) -> list[dict[str, str]]:
 
 def _wants_video(title: str, spec: dict[str, Any]) -> bool:
     """Tagged @video, in the title or as a tag option (the report drops the `@`)."""
-    tags = spec.get("tags") if isinstance(spec.get("tags"), list) else []
-    return "@video" in title or "video" in {str(t).lstrip("@") for t in tags}
+    tags = spec.get("tags")
+    names = tags if isinstance(tags, list) else []
+    return "@video" in title or "video" in {str(t).lstrip("@") for t in names}
 
 
 def _gaps(
-    title: str, spec: dict[str, Any], status: str, files: list, video_cut: bool = False
+    title: str,
+    spec: dict[str, Any],
+    status: str,
+    files: list[dict[str, str]],
+    video_cut: bool = False,
 ) -> list[str]:
     """What a test leaves missing for its AC: a run, a screenshot, a recording.
     A recording cut because masking failed is noted, not a gap."""

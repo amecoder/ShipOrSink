@@ -240,11 +240,11 @@ def statement(node: ast.stmt, names: set[str], handles: set[str]) -> list[str]:
     elif isinstance(node, ast.Expr):
         return written(node.value, names, handles)
     elif isinstance(node, ast.With) and len(node.items) == 1:
-        name = node.items[0].optional_vars
-        if isinstance(name, ast.Name) and name.id not in MEANT:
+        handle = node.items[0].optional_vars
+        if isinstance(handle, ast.Name) and handle.id not in MEANT:
             path = opened(node.items[0].context_expr)
-            handles.add(name.id)
-            names.discard(name.id)
+            handles.add(handle.id)
+            names.discard(handle.id)
             out = [path]
             for inner in node.body:
                 out += statement(inner, names, handles)
@@ -339,9 +339,8 @@ def drop_data_heredocs(command: str) -> str:
         if m.group(1) == "-":
             body = [b.lstrip("\t") for b in body]
         quoted = m.group(4) is None
-        if lone and (quoted or not any("$(" in b or "`" in b for b in body)):
-            header = line
-        else:
+        header: str | None = line
+        if not (lone and (quoted or not any("$(" in b or "`" in b for b in body))):
             header = rewritten(line, body, quoted)
         if header is None:
             continue

@@ -22,6 +22,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import measure_criteria as crit  # noqa: E402  # sys.path above  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
@@ -190,7 +191,9 @@ def ac_list(text: str) -> set[str]:
 
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:  # usage errors exit 2 with one Korean line
+    def error(
+        self, message: str
+    ) -> NoReturn:  # usage errors exit 2 with one Korean line
         print(
             f"쓰는 법: measure-check.py criteria <MEASURE.md> [--run] [--timeout S] [--total S] "
             f"[--acs AC-01,AC-02] [--root 폴더] ({message})",

@@ -47,18 +47,18 @@ echo "G6 the question shapes are what the restate gate and the decision-shape ch
 out="$(python3 - "$SKILL" "$PLUGIN/hooks" <<'PY2'
 import re, sys
 sys.path.insert(0, sys.argv[2])
-import decision_shape, restate_gate
+import decision_shape, restate_approval
 t = open(sys.argv[1]).read()
 blocks = re.findall(r"^### `(\w+)`\n(.*?)(?=^### |^## |\Z)", t, re.S | re.M)
 shape = {name: re.search(r"```\n(.*?)```", body, re.S).group(1) for name, body in blocks if "```" in body}
 doc = dict(blocks)["doc"]
 batch = "질문 두 개를 정해 줘.\n" + shape["batch"]
 problems = []
-if not restate_gate.asks_approval(shape["batch"]): problems.append("batch-not-approval")
+if not restate_approval.asks_approval(shape["batch"]): problems.append("batch-not-approval")
 if decision_shape.decision_shape(batch): problems.append("batch-flagged-as-missing-block")
-if not restate_gate.asks_approval(shape["one"]): problems.append("one-not-approval")
+if not restate_approval.asks_approval(shape["one"]): problems.append("one-not-approval")
 if decision_shape.decision_shape("하나 정해 줘.\n" + shape["one"]): problems.append("one-flagged")
-if not restate_gate.asks_approval(doc): problems.append("doc-not-approval")
+if not restate_approval.asks_approval(doc): problems.append("doc-not-approval")
 if "진행해" not in doc: problems.append("doc-no-approval-word")
 print(",".join(problems) or "ok")
 PY2

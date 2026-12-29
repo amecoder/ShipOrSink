@@ -55,9 +55,15 @@ j_zizmor() {
 
 j_renovate_config() {
     docker run --rm -v "$PWD:/repo:ro" -w /repo "ghcr.io/renovatebot/renovate:${RENOVATE_VERSION}" renovate-config-validator --strict || return 1
-    local out report ann bad=0 want got f
+    local out report ann bad=0 want got f common
+    local git_dir=()
+    # in a linked worktree /repo/.git only names the main repository's git folder: mount that one too
+    if [ -f .git ]; then
+        common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+        git_dir=(-v "$common:$common:ro")
+    fi
     out="$(mktemp -d)"; chmod 777 "$out"
-    docker run --rm -v "$PWD:/repo:ro" -v "$out:/out" -w /repo \
+    docker run --rm -v "$PWD:/repo:ro" ${git_dir[@]+"${git_dir[@]}"} -v "$out:/out" -w /repo \
         -e LOG_LEVEL=warn -e RENOVATE_REPORT_TYPE=file -e RENOVATE_REPORT_PATH=/out/report.json \
         "ghcr.io/renovatebot/renovate:${RENOVATE_VERSION}" \
         sh -c 'git config --global --add safe.directory /repo && renovate --platform=local --dry-run=extract' || return 1

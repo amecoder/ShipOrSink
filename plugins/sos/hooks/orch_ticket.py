@@ -51,11 +51,11 @@ FORM = re.compile(
 )
 # What Claude Code puts around a message from another session. Any other text next to the ticket was not
 # signed, so it must not ride in on the approval; the attributes are the known three, short, on one line.
-OPENING = (
-    r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
-)
+OPENING = r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
-PEER = re.compile(rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S)
+PEER = re.compile(
+    rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S
+)
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
     r"(?:https://(?:[^/@?#\s]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?"
@@ -63,7 +63,9 @@ REMOTE = re.compile(
 
 
 def public_key() -> str:
-    return " ".join(os.environ.get("CLAUDE_PLUGIN_OPTION_ORCH_PUBLIC_KEY", "").split()[:2])
+    return " ".join(
+        os.environ.get("CLAUDE_PLUGIN_OPTION_ORCH_PUBLIC_KEY", "").split()[:2]
+    )
 
 
 def from_session(prompt: str) -> bool:
@@ -85,7 +87,9 @@ def armor(signature: bytes) -> str:
     """The form ssh-keygen reads. Tickets carry the bare signature: the armor around it has line breaks
     that can change without changing the signature, and a changed ticket must never pass."""
     lines = textwrap.wrap(base64.b64encode(signature).decode(), 70)
-    return "\n".join(["-----BEGIN SSH SIGNATURE-----", *lines, "-----END SSH SIGNATURE-----", ""])
+    return "\n".join(
+        ["-----BEGIN SSH SIGNATURE-----", *lines, "-----END SSH SIGNATURE-----", ""]
+    )
 
 
 def not_the_user(prompt: str) -> bool:
@@ -98,10 +102,24 @@ def not_the_user(prompt: str) -> bool:
 def signed(body: bytes, signature: bytes, key: str) -> bool:
     with tempfile.TemporaryDirectory() as tmp:
         signers, sig = Path(tmp, "signers"), Path(tmp, "sig")
-        signers.write_text(f'{SIGNER} namespaces="{NAMESPACE}" {key}\n', encoding="utf-8")
+        signers.write_text(
+            f'{SIGNER} namespaces="{NAMESPACE}" {key}\n', encoding="utf-8"
+        )
         sig.write_text(armor(signature), encoding="utf-8")
         done = subprocess.run(
-            ["ssh-keygen", "-Y", "verify", "-f", str(signers), "-I", SIGNER, "-n", NAMESPACE, "-s", str(sig)],
+            [
+                "ssh-keygen",
+                "-Y",
+                "verify",
+                "-f",
+                str(signers),
+                "-I",
+                SIGNER,
+                "-n",
+                NAMESPACE,
+                "-s",
+                str(sig),
+            ],
             input=body,
             capture_output=True,
             timeout=5,
@@ -130,9 +148,14 @@ def message_of(row: dict[str, Any]) -> dict[str, Any]:
 def interrupted(row: dict[str, Any]) -> bool:
     """Whether this user entry says the user stopped the turn; the same words in a tool's output do not count."""
     content = message_of(row).get("content")
-    parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+    parts = (
+        content if isinstance(content, list) else [{"type": "text", "text": content}]
+    )
     return any(
-        isinstance(p, dict) and p.get("type") == "text" and str(p.get("text")).startswith(INTERRUPTED) for p in parts
+        isinstance(p, dict)
+        and p.get("type") == "text"
+        and str(p.get("text")).startswith(INTERRUPTED)
+        for p in parts
     )
 
 
@@ -148,7 +171,9 @@ def opened(data: dict[str, Any]) -> None:
         return
     path = opened_path(str(data["session_id"]))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("unknown", encoding="utf-8")  # stays when the size cannot be read: mid_turn then says idle
+    path.write_text(
+        "unknown", encoding="utf-8"
+    )  # stays when the size cannot be read: mid_turn then says idle
     path.write_text(str(os.path.getsize(data["transcript_path"])), encoding="utf-8")
 
 
@@ -165,7 +190,9 @@ def calls_tool(lines: list[bytes]) -> bool | None:
             return False  # not an entry at all: unknown too
         if row.get("isSidechain"):
             continue
-        if row.get("type") == "user" and (not isinstance(row.get("message"), dict) or interrupted(row)):
+        if row.get("type") == "user" and (
+            not isinstance(row.get("message"), dict) or interrupted(row)
+        ):
             return False
         if row.get("type") == "assistant":
             return message_of(row).get("stop_reason") == "tool_use"
@@ -183,7 +210,9 @@ def mid_turn(data: dict[str, Any]) -> bool:
             size, tail = os.fstat(fh.fileno()).st_size, TAIL_BYTES
             while True:
                 fh.seek(max(start, size - tail))
-                lines = fh.read().split(b"\n")  # not splitlines: text in a JSON line may hold U+2028
+                lines = fh.read().split(
+                    b"\n"
+                )  # not splitlines: text in a JSON line may hold U+2028
                 if size - tail <= start:
                     return bool(calls_tool(lines))
                 found = calls_tool(lines[1:])  # the first line may be cut
@@ -206,14 +235,27 @@ def spend(ticket: dict[str, Any], session: str) -> bool:
         used = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {}
         if ticket["nonce"] in used:
             return False
-        root = ticket["parent"] or ticket["nonce"]  # the approval this ticket goes back to
+        root = (
+            ticket["parent"] or ticket["nonce"]
+        )  # the approval this ticket goes back to
         if ticket["kind"] in FOLLOW_UPS:
-            starts = [e for e in used.values() if e["kind"] == "start" and e["session"] == session]
+            starts = [
+                e
+                for e in used.values()
+                if e["kind"] == "start" and e["session"] == session
+            ]
             if ticket["kind"] == "revive":
-                starts = sorted(starts, key=lambda e: e["at"])[-1:]  # what the session works on now
+                starts = sorted(starts, key=lambda e: e["at"])[
+                    -1:
+                ]  # what the session works on now
             if root not in [e["root"] for e in starts]:
                 return False
-        entry = {"kind": ticket["kind"], "session": session, "at": time.time(), "root": root}
+        entry = {
+            "kind": ticket["kind"],
+            "session": session,
+            "at": time.time(),
+            "root": root,
+        }
         tmp = ledger.with_suffix(".tmp")
         tmp.write_text(json.dumps({**used, ticket["nonce"]: entry}), encoding="utf-8")
         os.replace(tmp, ledger)
@@ -248,20 +290,39 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
     try:
         body = base64.b64decode(found["body"], validate=True)
         signature = base64.b64decode(found["sig"], validate=True)
-        exact = f"{base64.b64encode(body).decode()}.{base64.b64encode(signature).decode()}"
-        if exact != f"{found['body']}.{found['sig']}" or not signed(body, signature, key):
+        exact = (
+            f"{base64.b64encode(body).decode()}.{base64.b64encode(signature).decode()}"
+        )
+        if exact != f"{found['body']}.{found['sig']}" or not signed(
+            body, signature, key
+        ):
             return None
         ticket: dict[str, Any] = json.loads(body)
-        if not (isinstance(ticket["hosts"], list) and isinstance(ticket["nonce"], str) and ticket["nonce"]):
-            return None  # a number would come back from the ledger as text, and pass again
+        if not (
+            isinstance(ticket["hosts"], list)
+            and isinstance(ticket["nonce"], str)
+            and ticket["nonce"]
+        ):
+            return (
+                None  # a number would come back from the ledger as text, and pass again
+            )
         here, repo = socket.gethostname().split(".")[0].lower(), repo_of(cwd)
-        fits = here in ticket["hosts"] and repo != "" and repo == ticket["repo"] and found["kind"] == ticket["kind"]
+        fits = (
+            here in ticket["hosts"]
+            and repo != ""
+            and repo == ticket["repo"]
+            and found["kind"] == ticket["kind"]
+        )
         fits = fits and ticket["kind"] in KINDS
         # each machine counts only its own uses, so a ticket names the one machine it is for; a follow-up
         # is tied to the session its task was started in
         fits = fits and (ticket["kind"] in FOLLOW_UPS or len(ticket["hosts"]) == 1)
         document = hashlib.sha256(found["doc"].strip("\n").encode("utf-8")).hexdigest()
-        if not fits or document != ticket["doc"] or not time.time() < ticket["exp"] < math.inf:  # NaN too
+        if (
+            not fits
+            or document != ticket["doc"]
+            or not time.time() < ticket["exp"] < math.inf
+        ):  # NaN too
             return None
         return str(ticket["kind"]) if spend(ticket, session) else None
     except (

@@ -66,7 +66,7 @@ def write_state(path: str, state: str, reason: str) -> None:
 def is_unlocked(path: str) -> bool:
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh).get("state") == "unlocked"
+            return bool(json.load(fh).get("state") == "unlocked")
     except (OSError, ValueError, AttributeError):
         return False
 
