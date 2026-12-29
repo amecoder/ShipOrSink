@@ -92,6 +92,23 @@ save_tasks "$R" ffff6666; expect_tree "$R" dirty "a user's new HANDOFF.md with a
 R="$(mk_project)"; echo x >> "$R/notes.txt"; session_dir "$R"; expect_tree "$R" dirty "a changed file next to records"
 R="$(mk_project)"; mkdir -p "$R/.claude"; echo '{}' > "$R/.claude/settings.json"; expect_tree "$R" dirty "another file under .claude/"
 R="$(mk_project)"; mkdir -p "$R/.claude/sessions"; echo x > "$R/.claude/sessions/tool.py"; expect_tree "$R" dirty "code under .claude/sessions/"
+R="$(mk_project)"; mkdir -p "$R/.claude/sessions/raw"; echo x > "$R/.claude/sessions/raw/tool.py"; expect_tree "$R" dirty "code under .claude/sessions/raw/"
+R="$(mk_project)"
+printf '# HANDOFF\n\nfirst paragraph\n\nsecond paragraph\n' > "$R/HANDOFF.md"
+git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
+save_tasks "$R" abab1212; git -C "$R" commit -qam saved
+python3 - "$R/HANDOFF.md" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+open(p, "w", encoding="utf-8").write(s.replace("first paragraph\n\nsecond", "first paragraph\nsecond"))
+PYEOF
+git -C "$R" diff --quiet -- HANDOFF.md && bad "the blank line was not removed" || ok "removed a blank line between paragraphs"
+expect_tree "$R" dirty "a removed blank line between the user's paragraphs"
+R="$(mk_project)"
+printf '# HANDOFF\nintro\n## Next\n- a\n' > "$R/HANDOFF.md"
+git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
+save_tasks "$R" cdcd3434; expect_tree "$R" clean "a list inserted before a heading with no blank line above it"
 R="$(mk_project)"; mkdir -p "$R/docs"; printf '# HANDOFF\n' > "$R/docs/HANDOFF.md"; expect_tree "$R" dirty "a HANDOFF.md elsewhere"
 R="$(mk_project)"; session_dir "$R"; git -C "$R" add -f .claude && git -C "$R" commit -qm s; echo y >> "$R/.claude/sessions/2026-12-29.md"
 expect_tree "$R" dirty "a committed session summary that changed"

@@ -184,7 +184,15 @@ for c in \
   "python3 - <<'EOF'${NL}s = open('$F/done.sh').read()${NL}open('notes/a.md', 'w').write(s)${NL}EOF" \
   "python3 - <<'EOF'${NL}Path = print${NL}open('notes/a.md', 'w').write(exec('import os; os.remove(\"$F/done.sh\")'))${NL}EOF" \
   "python3 - <<EOF${NL}open('notes/a.md', 'w').write('\$(rm $F/done.sh)')${NL}EOF" \
-  "python3 -c \"open('$F/done.sh','w').write('x')\""; do
+  "python3 -c \"open('$F/done.sh','w').write('x')\"" \
+  "python3 >docs/TEST-LEDGER.md <<'EOF'${NL}open('notes/a.md','w').write('x')${NL}EOF" \
+  "python3 - <<'EOF' >$F/TC.md${NL}open('notes/a.md','w').write('x')${NL}EOF" \
+  "cat <<<true${NL}echo x >docs/TEST-LEDGER.md${NL}true" \
+  "cat <<<EOF && ls${NL}rm $F/done.sh${NL}EOF" \
+  "cat \"<<EOF\"; ls${NL}rm $F/done.sh${NL}EOF" \
+  "ls && cat x # <<EOF${NL}rm $F/done.sh${NL}EOF" \
+  "cat <<'EOF'x && ls${NL}hi${NL}EOFx${NL}rm $F/done.sh${NL}EOF" \
+  "cat <<EOF.x && ls${NL}hi${NL}EOF.x${NL}rm $F/done.sh${NL}EOF"; do
   bash_guard "$R" "$c"
   expect "blocked: ${c//$'\n'/ \\n }" 2 "$GRC"
 done

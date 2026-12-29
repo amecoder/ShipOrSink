@@ -4,9 +4,9 @@
 
 Hooks write records into the work tree when a session ends or is cleared, so a run that clears its
 conversation would always find the tree dirty. Two records do not count:
-- HANDOFF.md at the repository root, not staged, when only its open-tasks block differs: every non-blank line
-  outside the block is the committed one, or "# HANDOFF" alone for a new file (what the save hooks write).
-- untracked session records under .claude/sessions/ (.gitignore, *.md, raw/).
+- HANDOFF.md at the repository root, not staged, when only its open-tasks block differs: the text outside
+  the block is the committed one, or "# HANDOFF" alone for a new file (what the save hooks write).
+- untracked session records under .claude/sessions/ (.gitignore, *.md, raw/*.jsonl).
 Anything else is reported, a HANDOFF.md the user edited outside the block included.
 """
 
@@ -19,8 +19,10 @@ from pathlib import Path
 HANDOFF = "HANDOFF.md"
 START = "<!-- open-tasks:start -->"
 END = "<!-- open-tasks:end -->"
-NEW_FILE = ("# HANDOFF",)
-SESSION_RECORD = re.compile(r"\.claude/sessions/(?:\.gitignore|[^/]+\.md|raw/.+)")
+NEW_FILE = ["# HANDOFF"]
+SESSION_RECORD = re.compile(
+    r"\.claude/sessions/(?:\.gitignore|[^/]+\.md|raw/[^/]+\.jsonl)"
+)
 
 
 def _git(root: Path, *args: str) -> str | None:
@@ -34,14 +36,35 @@ def _git(root: Path, *args: str) -> str | None:
     return out.stdout.decode("utf-8", "surrogateescape")
 
 
-def _outside(text: str) -> tuple[tuple[str, ...], bool]:
-    """(the non-blank lines outside the open-tasks block, whether there is one whole block)."""
+def _paragraphs(lines: list[str]) -> list[str]:
+    """`lines` with each run of blank lines as one and none at either end. How many blank lines
+    stand somewhere means nothing in Markdown; whether one does can."""
+    out: list[str] = []
+    for line in lines:
+        if line.strip():
+            out.append(line)
+        elif out and out[-1]:
+            out.append("")
+    return out[:-1] if out and not out[-1] else out
+
+
+def _outside(text: str) -> tuple[list[str], bool]:
+    """(the text outside the open-tasks block, whether there is one whole block)."""
     lines = text.splitlines()
     starts = [i for i, line in enumerate(lines) if line == START]
     ends = [i for i, line in enumerate(lines) if line == END]
     block = len(starts) == 1 and len(ends) == 1 and starts[0] < ends[0]
     rest = lines[: starts[0]] + lines[ends[0] + 1 :] if block else lines
-    return tuple(line for line in rest if line.strip()), block
+    return _paragraphs(rest), block
+
+
+def _committed(text: str) -> tuple[list[str], list[str]]:
+    """The committed text outside its block, as it is and as a save hook leaves it: the hooks put
+    a blank line between the block and the first "## " heading."""
+    kept = _outside(text)[0]
+    head = next((i for i, line in enumerate(kept) if line.startswith("## ")), None)
+    spaced = kept if head is None else [*kept[:head], "", *kept[head:]]
+    return kept, _paragraphs(spaced)
 
 
 def _saved_list_only(root: Path, state: str) -> bool:
@@ -57,11 +80,7 @@ def _saved_list_only(root: Path, state: str) -> bool:
     if state == "??":
         return now == NEW_FILE
     committed = _git(root, "show", f"HEAD:{HANDOFF}")
-    return committed is not None and now in (
-        _outside(committed)[0],
-        # the committed file had no list yet and the hook appended one
-        tuple(line for line in committed.splitlines() if line.strip()),
-    )
+    return committed is not None and now in _committed(committed)
 
 
 def own_changes(root: Path) -> list[str] | None:

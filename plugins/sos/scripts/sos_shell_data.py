@@ -20,7 +20,9 @@ DATA_HEREDOC_RE = re.compile(
     r"\s+<<(-?)\s*(?:'(\w+)'|\"(\w+)\"|(\w+))"
     r"(?:\s+[^\s|&;<>()`$]+|\s+\d*>>?\s*[^\s|&;<>()`$]+)*\s*$"
 )
-MARKER_RE = re.compile(r"<<(-?)\s*(?:'(\w+)'|\"(\w+)\"|(\w+))")
+# not part of `<<<`, and the delimiter word ends there (`<<EOF.x` ends at `EOF.x`, not `EOF`)
+MARKER_RE = re.compile(r"(?<!<)<<(-?)\s*(?:'(\w+)'|\"(\w+)\"|(\w+))(?=$|[\s;&>])")
+COMMENT_RE = re.compile(r"(?:^|\s)#")
 PYTHON_RE = re.compile(r"python3?(?:\.\d+)?")
 PYTHON_FLAGS = frozenset({"-I", "-B", "-u", "-E"})
 # Commands that may stand next to the here-doc's own one on its header line: none of them runs a file
@@ -245,6 +247,18 @@ def writer_paths(code: str) -> list[str] | None:
     return paths or None
 
 
+def marker_of(line: str) -> re.Match[str] | None:
+    """The one here-doc `line` opens, or None: none, several, a here-string, or a `<<` that is
+    quoted, escaped or commented out."""
+    marker = MARKER_RE.search(line)
+    if not marker or line.count("<<") != 1 or "<<<" in line:
+        return None
+    before = line[: marker.start()]
+    if quote_after(before, "") or before.endswith("\\") or COMMENT_RE.search(before):
+        return None
+    return marker
+
+
 def body_end(lines: list[str], start: int, delim: str, strip_tabs: bool) -> int | None:
     for j in range(start, len(lines)):
         if (lines[j].lstrip("\t") if strip_tabs else lines[j]) == delim:
@@ -261,11 +275,11 @@ def rewritten(line: str, body: list[str], quoted: bool) -> str | None:
     own = [p for p in parts if p.start <= marker.start() < p.end]
     if len(own) != 1 or not all(runs_nothing(p.words) for p in parts if p is not own[0]):
         return None
-    words = tuple(w for w in own[0].words if not w.startswith((">", "2>", "1>")))
+    words = own[0].words
     if reads_text(words):
         live = not quoted and any("$(" in b or "`" in b for b in body)
         return None if live else line
-    if quoted and is_python(words):
+    if quoted and is_python(words):  # a redirect word fails this, so none is rewritten away
         paths = writer_paths("\n".join(body) + "\n")
         if paths is not None:
             writes = " ".join(f"> {shlex.quote(p)}" for p in paths)
@@ -290,9 +304,9 @@ def drop_data_heredocs(command: str) -> str:
         out.append(line)
         i += 1
         lone = None if quote else DATA_HEREDOC_RE.match(line)
-        m = None if quote else MARKER_RE.search(line)
+        m = None if quote else marker_of(line)
         quote = quote_after(line, quote)
-        if not m or line.count("<<") != 1:
+        if not m:
             continue
         delim = m.group(2) or m.group(3) or m.group(4)
         end = body_end(lines, i, delim, m.group(1) == "-")
