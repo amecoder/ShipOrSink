@@ -124,6 +124,18 @@ s = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(s.replace("intro\n<!-- open-tasks:start", "intro\n\n<!-- open-tasks:start"))
 PYEOF
 expect_tree "$R" dirty "a blank line the user added right before the list"
+git -C "$R" checkout -q -- HANDOFF.md; save_tasks "$R" 34343434; git -C "$R" commit -qam saved
+python3 - "$R/HANDOFF.md" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+open(p, "w", encoding="utf-8").write(s.replace("open-tasks:end -->\n\nnext", "open-tasks:end -->\nnext"))
+PYEOF
+git -C "$R" diff --quiet -- HANDOFF.md && bad "the blank line was not removed" || ok "removed the blank line after the list"
+expect_tree "$R" dirty "a blank line the user removed right after the list"
+R="$(mk_project)"; printf '# HANDOFF\r\n' > "$R/HANDOFF.md"
+git -C "$R" add HANDOFF.md && git -C "$R" commit -qm handoff
+save_tasks "$R" 56565656; expect_tree "$R" clean "a list saved into a CRLF file"
 R="$(mk_project)"; mkdir -p "$R/docs"; printf '# HANDOFF\n' > "$R/docs/HANDOFF.md"; expect_tree "$R" dirty "a HANDOFF.md elsewhere"
 R="$(mk_project)"; session_dir "$R"; git -C "$R" add -f .claude && git -C "$R" commit -qm s; echo y >> "$R/.claude/sessions/2026-12-29.md"
 expect_tree "$R" dirty "a committed session summary that changed"

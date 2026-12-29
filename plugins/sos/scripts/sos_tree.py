@@ -48,15 +48,15 @@ def _split(text: str) -> tuple[str, str] | None:
 
 def _saved(committed: str) -> list[tuple[str, str]]:
     """What stands before and after the block once a save hook has written into `committed`: the
-    block replaced, put ahead of the first "## " heading, or appended. Blank lines right after the
-    block are the hooks' own; everything else is kept to the letter."""
+    block replaced, put ahead of the first "## " heading, or appended. The hooks write one blank line
+    between the block and what follows it; everything else is kept to the letter."""
     there = _split(committed)
     if there:
-        return [(there[0], there[1].lstrip("\n"))]
+        return [(there[0], "\n" + there[1].lstrip("\n"))]
     lines = committed.splitlines(keepends=True)
     head = next((i for i, line in enumerate(lines) if line.startswith("## ")), None)
     if head is not None:
-        return [("".join(lines[:head]), "".join(lines[head:]).lstrip("\n"))]
+        return [("".join(lines[:head]), "\n" + "".join(lines[head:]))]
     end = "" if committed.endswith("\n") or not committed else "\n"
     return [(committed + end + "\n", "")]
 
@@ -71,11 +71,11 @@ def _saved_list_only(root: Path, state: str) -> bool:
         return False
     if now is None:
         return False
-    found = (now[0], now[1].lstrip("\n"))
     if state == "??":
-        return found == (NEW_FILE, "")
+        return now == (NEW_FILE, "")
     committed = _git(root, "show", f"HEAD:{HANDOFF}")
-    return committed is not None and found in _saved(committed)
+    # read_text gives LF for CRLF, so the committed side does too
+    return committed is not None and now in _saved(committed.replace("\r\n", "\n"))
 
 
 def own_changes(root: Path) -> list[str] | None:
