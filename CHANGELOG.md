@@ -18,6 +18,7 @@ claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 ```
 
+- **#151** `c40a99a` 빌드: sos 0.21.2
 - **#150** `9816679` 수정: 잠금 훅이 놓치던 쓰기 세 꼴을 막는다
   - `echo x > 잠긴파일>/dev/null` 처럼 기호를 붙여 쓴 출력, 명령 안에 적은 패치, 한글이거나 이어 붙인 경로로 쓰는 Python 을 판정한다(새 모듈 `sos_shell_pytext.py`)
   - 스텔스 중에 내용을 볼 수 없는 패치(`cat p | git apply -`)는 막는다. 패치를 파일로 저장해 `git apply <파일>` 로 넘기면 된다
