@@ -262,6 +262,15 @@ for extra in ' note="x"' ' from-plugin="x"' ' from-session="a b"' ' from-session
   is "모르거나 모양이 틀린 속성$extra" "$(gate "$(far "$M" "$extra")")" locked
 done
 is "거부된 기록은 쓴 것으로 치지 않는다" "$(gate "$(far "$M")")" unlocked
+TRANSCRIPT="$R/t.jsonl"; NEW=" from-session=\"s1\" hop-chain=\"$HOP\""
+turn "$WORKING"
+is "도구를 쓰는 중 정식 속성이 붙은 메시지" "$(gate "$(far "  참고해" "$NEW")")" unlocked
+is "도구를 쓰는 중 정식 속성이 붙은 메시지와 스텔스" "$(stealth false "$(far "  참고해" "$NEW")")" "false "
+is "도구를 쓰는 중 모르는 속성이 붙은 메시지와 스텔스" "$(stealth false "$(far "  참고해" ' note="x"')")" "true human"
+is "도구를 쓰는 중 모르는 속성이 붙은 메시지" "$(gate "$(far "  참고해" ' note="x"')")" locked
+turn "$WORKING" "$IDLE"
+is "턴을 마친 뒤 정식 속성이 붙은 메시지" "$(gate "$(far "  참고해" "$NEW")")" locked
+TRANSCRIPT=""
 
 echo "[O9] 느린 판정: 마감을 넘기면 잠근 채 이유를 알리고, 서명은 쓴 것으로 치지 않는다"
 PUB="$(cat "$R/key.pub")"; TRANSCRIPT=""

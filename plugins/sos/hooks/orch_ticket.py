@@ -65,7 +65,8 @@ PEER = re.compile(
 # A message from another machine comes with this in front of every line of its body, the empty ones too.
 INDENT = "  "
 WRAPPED = re.compile(
-    rf"(?P<head>\s*{OPENING}\n)(?P<body>.*)(?P<tail>\n</cross-session-message>\s*)", re.S
+    rf"(?P<head>\s*{OPENING}\n)(?P<body>.*)(?P<tail>\n</cross-session-message>\s*)",
+    re.S,
 )
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
