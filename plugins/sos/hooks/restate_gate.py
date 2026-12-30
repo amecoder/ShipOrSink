@@ -64,6 +64,7 @@ from orch_ticket import (
 )  # noqa: E402  # sys.path above
 from restate_approval import BUILTIN_WORDS, custom_words, decide  # noqa: E402  # sys.path above
 from restate_app import from_app  # noqa: E402  # sys.path above
+from restate_clock import Overrun, log_slow, mark, start_clock, stop_clock  # noqa: E402  # sys.path above
 from restate_continue import keep_call, request_command  # noqa: E402  # sys.path above
 from restate_tables import (  # noqa: E402  # sys.path above
     FIND_ACTIONS,
@@ -142,7 +143,11 @@ TEST_FILE = re.compile(r"(^|/)tests/test-[\w.-]+\.(sh|py)$")
 
 # Set once run_tool knows the turn is locked, or run_prompt has written the lock: main then denies or blocks
 # on any error that escapes, instead of letting the call through.
-JUDGING = {"tool_locked": False, "prompt_locked": False}
+JUDGING: dict[str, Any] = {
+    "tool_locked": False,
+    "prompt_locked": False,
+    "reason": "unjudged",
+}
 
 
 def run_prompt(data: dict[str, Any]) -> None:
@@ -163,6 +168,7 @@ def run_prompt(data: dict[str, Any]) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        mark("turn")
         judge_prompt(data, alone=True)
 
 
@@ -197,6 +203,7 @@ def judge_prompt(data: dict[str, Any], alone: bool = False) -> None:
         emit({"decision": "block", "reason": reason})
         return
     JUDGING["prompt_locked"] = True
+    mark("lock")
     ticket = None
     custom = custom_words()
     try:
@@ -213,13 +220,20 @@ def judge_prompt(data: dict[str, Any], alone: bool = False) -> None:
             )  # approval words and 확인 생략 are the user's to say
         else:
             verdict = decide(prompt, str(data.get("transcript_path") or ""), custom)
+        stop_clock()
+    except Overrun as exc:  # nothing was approved: a turn at work keeps its state, any other stays locked
+        log_error("prompt", exc)
+        verdict = ("unlocked", "peer-message") if keeps else ("locked", "slow")
     except Exception as exc:  # unjudgeable: the turn stays locked
         log_error("prompt", exc)
         verdict = ("locked", "new-prompt")
+    stop_clock()
     if verdict is None:
         return
     state, reason = verdict
     write_state(path, state, reason)
+    mark("state")
+    JUDGING["reason"] = reason
     if reason == "ticket" and ticket:
         out = {
             "hookEventName": "UserPromptSubmit",
@@ -544,6 +558,8 @@ def main() -> None:
     """Errors pass (fail-open) except where a locked turn would open: a tool call already known to be locked
     is denied, and a prompt whose lock was not written yet is blocked, so the last approval cannot carry over."""
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode == "prompt":
+        start_clock()
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         if not isinstance(data, dict):
@@ -560,3 +576,5 @@ def main() -> None:
 
 
 main()
+if sys.argv[1:] == ["prompt"]:
+    log_slow(JUDGING["reason"])
