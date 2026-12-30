@@ -51,11 +51,22 @@ FORM = re.compile(
     re.S,
 )
 # What Claude Code puts around a message from another session. Any other text next to the ticket was not
-# signed, so it must not ride in on the approval; the attributes are the known three, short, on one line.
-OPENING = r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
+# signed, so it must not ride in on the approval; the attributes are the known five, in Claude Code's own
+# order and form, on one line.
+OPENING = (
+    r'<cross-session-message from="[^"<>\s]{1,120}"(?: from-session="[A-Za-z0-9_-]{1,80}")?'
+    r'(?: hop-chain="[0-9a-f]{24}(?:,[0-9a-f]{24}){0,31}")?'
+    r'(?: from-name="[^"<>\n]{0,80}")?(?: from-mode="[\w-]{1,20}")?>'
+)
 WRAPPER = re.compile(rf"\s*(?:{OPENING}\s*\0\s*</cross-session-message>|\0)\s*")
 PEER = re.compile(
     rf"\s*{OPENING}(?:(?!</?cross-session-message).)*</cross-session-message>\s*", re.S
+)
+# A message from another machine comes with this in front of every line of its body, the empty ones too.
+INDENT = "  "
+WRAPPED = re.compile(
+    rf"(?P<head>\s*{OPENING}\n)(?P<body>.*)(?P<tail>\n</cross-session-message>\s*)",
+    re.S,
 )
 # git@github.com/me/demo, with a slash and no ssh://, is a local path to git.
 REMOTE = re.compile(
@@ -282,10 +293,22 @@ def notice(kind: str) -> str:
     )
 
 
+def unindented(prompt: str) -> str:
+    """The prompt as its sender wrote it: without the INDENT a message from another machine has on every line.
+    All lines or none, so that a line that came in some other way never lines up with the signed ones."""
+    found = WRAPPED.fullmatch(prompt)
+    lines = found["body"].split("\n") if found else []
+    if found is None or not all(line.startswith(INDENT) for line in lines):
+        return prompt
+    body = "\n".join(line[len(INDENT) :] for line in lines)
+    return f"{found['head']}{body}{found['tail']}"
+
+
 def accept(prompt: str, data: dict[str, Any]) -> str | None:
     """`data` is the hook's input. The ticket's kind (start, say, revive, event) when the prompt carries a good one, else None."""
     session, cwd = str(data.get("session_id") or ""), str(data.get("cwd") or "")
     key = public_key()
+    prompt = unindented(prompt) if key else prompt
     found = FORM.search(prompt) if key else None
     if found is None or not session:
         return None
