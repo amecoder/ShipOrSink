@@ -18,6 +18,7 @@ claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 ```
 
+- **#156** `d691ad1` 빌드: sos 0.21.4
 - **#155** `35fc993` 수정: 다른 기기에서 온 승인 기록의 빈칸 처리
   - 다른 기기에서 열린 세션으로 보낸 글은 모든 줄 앞에 빈칸 두 개가 붙어, 서명이 맞는 승인 기록도 거부됐다. 모든 줄이 그럴 때만 두 칸을 떼고 확인한다
   - 세션 메시지의 여는 태그에 붙는 `from-session`, `hop-chain` 을 정식 모양과 순서로만 받는다
