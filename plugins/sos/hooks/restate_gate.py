@@ -202,11 +202,12 @@ def judge_prompt(data: dict[str, Any], alone: bool = False) -> None:
         reason = STATE_WRITE_FAILED.format(folder=os.path.dirname(path))
         emit({"decision": "block", "reason": reason})
         return
-    JUDGING["prompt_locked"] = True
-    mark("lock")
     ticket = None
-    custom = custom_words()
+    custom: list[list[str]] = []
     try:
+        JUDGING["prompt_locked"] = True
+        mark("lock")
+        custom = custom_words()
         ticket = accept(prompt, data)
         verdict: tuple[str, str] | None
         if ticket:

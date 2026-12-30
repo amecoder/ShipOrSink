@@ -292,6 +292,8 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
     if WRAPPER.fullmatch(f"{prompt[: found.start()]}\0{prompt[found.end() :]}") is None:
         return None
     try:
+        import fcntl  # noqa: F401  # spend() needs it: without it (Windows) refuse before anything slow runs
+
         body = base64.b64decode(found["body"], validate=True)
         signature = base64.b64decode(found["sig"], validate=True)
         exact = (

@@ -272,6 +272,12 @@ gate "$(ticket start 'nonce="slowbusy"')" >/dev/null; TRANSCRIPT="$R/t.jsonl"; e
 slow 4 1 "$(wrap "$(ticket say 'parent="slowbusy"')")" >/dev/null
 is "일하는 도중 온 느린 기록은 앞 승인을 그대로 둔다" "$(reason)" "unlocked peer-message"
 TRANSCRIPT=""
+mkdir -p "$R/claude"; mkfifo "$R/claude/remote-settings.json"  # reading the approval words waits here
+is "승인하는 말의 설정을 읽다가 마감을 넘겨도 이유를 알린다" "$(slow 0 1 "$(ticket start)" | jq -r '.hookSpecificOutput.additionalContext | contains("시간")') $(reason)" "true locked slow"
+rm "$R/claude/remote-settings.json"
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$R/called" >"$R/slow/ssh-keygen"
+run "$(ticket start)" env PATH="$R/slow:$PATH" PYTHONPATH="$R/nofcntl" bash "$PLUGIN/hooks/restate-gate.sh" prompt >/dev/null
+is "fcntl 이 없으면 서명을 확인하느라 기다리지 않는다" "$([ -e "$R/called" ] && echo called || reason)" "locked new-prompt"
 is "마감은 늘릴 수 없다" "$(SOS_GATE_SECONDS=999 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import restate_clock; print(restate_clock.limit())' "$PLUGIN/hooks")" 20.0
 is "훅 제한은 마감보다 넉넉하다" "$(jq '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("restate-gate.sh")) | .timeout] == [30]' "$PLUGIN/hooks/hooks.json")" true
 
