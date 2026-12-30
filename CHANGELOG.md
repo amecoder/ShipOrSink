@@ -18,6 +18,7 @@ claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 ```
 
+- **#154** `641abfa` 빌드: sos 0.21.3
 - **#153** `fdb316d` 수정: 느린 글 판정이 이유 없이 막히던 것
   - 되짚기 글 훅의 제한을 5초에서 30초로 늘리고 안쪽에 20초 마감을 뒀다. 마감을 넘기면 잠근 채로 글을 들여보내고 이유를 알린다
   - 마감 안에 확인을 마친 서명만 쓴 것으로 적는다. 마감을 넘긴 서명은 같은 글을 다시 보내면 된다
