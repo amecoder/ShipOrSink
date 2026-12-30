@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from restate_app import PEER_TAG, after_events  # a sibling in hooks/
+from restate_clock import PROMPT_SECONDS, mark, stop_clock
 
 TAIL_BYTES = 1024 * 1024
 INTERRUPTED = "[Request interrupted by user"
@@ -122,7 +123,7 @@ def signed(body: bytes, signature: bytes, key: str) -> bool:
             ],
             input=body,
             capture_output=True,
-            timeout=5,
+            timeout=PROMPT_SECONDS,
             check=False,
         )
     return done.returncode == 0
@@ -133,7 +134,7 @@ def repo_of(cwd: str) -> str:
         ["git", "-C", cwd or ".", "remote", "get-url", "origin"],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=PROMPT_SECONDS,
         check=False,
     )
     found = REMOTE.fullmatch(done.stdout.strip())
@@ -224,7 +225,8 @@ def mid_turn(data: dict[str, Any]) -> bool:
 
 
 def spend(ticket: dict[str, Any], session: str) -> bool:
-    """Use the ticket up; False when it was used before.
+    """Use the ticket up; False when it was used before. The clock stops once the ledger is ours: from then on
+    a ticket is used only by a prompt that goes on to unlock its turn.
     A follow-up (say, revive) counts only in the session its task was started in."""
     import fcntl  # not on Windows: accept() then refuses, and nothing changes for a user without the option
 
@@ -232,6 +234,8 @@ def spend(ticket: dict[str, Any], session: str) -> bool:
     ledger.parent.mkdir(parents=True, exist_ok=True)
     with open(ledger.with_suffix(".lock"), "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        stop_clock()
+        mark("ledger")
         used = json.loads(ledger.read_text(encoding="utf-8")) if ledger.exists() else {}
         if ticket["nonce"] in used:
             return False
@@ -288,6 +292,8 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
     if WRAPPER.fullmatch(f"{prompt[: found.start()]}\0{prompt[found.end() :]}") is None:
         return None
     try:
+        import fcntl  # noqa: F401  # spend() needs it: without it (Windows) refuse before anything slow runs
+
         body = base64.b64decode(found["body"], validate=True)
         signature = base64.b64decode(found["sig"], validate=True)
         exact = (
@@ -297,6 +303,7 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
             body, signature, key
         ):
             return None
+        mark("signature")
         ticket: dict[str, Any] = json.loads(body)
         if not (
             isinstance(ticket["hosts"], list)
@@ -307,6 +314,7 @@ def accept(prompt: str, data: dict[str, Any]) -> str | None:
                 None  # a number would come back from the ledger as text, and pass again
             )
         here, repo = socket.gethostname().split(".")[0].lower(), repo_of(cwd)
+        mark("repo")
         fits = (
             here in ticket["hosts"]
             and repo != ""

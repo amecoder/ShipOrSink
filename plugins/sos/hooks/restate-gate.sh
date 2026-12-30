@@ -46,6 +46,8 @@ if [ "$MODE" = tool ]; then
   [ -z "$OUT" ] || printf '%s\n' "$OUT"
   exit 0
 fi
+# whole seconds: how long the shell and Python took to start, for the record of slow prompts (restate_clock.py)
+SOS_GATE_START=$(date +%s); export SOS_GATE_START
 OUT=$(python3 "$PY" "$MODE" 2>/dev/null); RC=$?
 if [ "$MODE" = prompt ] && [ "$RC" -ne 0 ]; then
   # the lock for this prompt was not written, so the last approval would carry over: block the prompt

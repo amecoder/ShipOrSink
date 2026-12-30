@@ -239,5 +239,47 @@ is "fcntl 이 없으면 세션 메시지에 잠근다" "$(jq -r .state "$R/data/
 gate "$(ticket start)" >/dev/null; nofcntl "$(ticket start)" >/dev/null
 is "fcntl 이 없으면 기록은 받지 않는다" "$(jq -r .state "$R/data/restate-gate/s1.json")" locked
 
+echo "[O9] 느린 판정: 마감을 넘기면 잠근 채 이유를 알리고, 서명은 쓴 것으로 치지 않는다"
+PUB="$(cat "$R/key.pub")"; TRANSCRIPT=""
+SLOWLOG="$R/data/restate-gate.slow.log"; rm -f "$SLOWLOG"
+mkdir "$R/slow"
+printf '#!/bin/sh\nsleep "$SLOW"\nexec "%s" "$@"\n' "$(command -v ssh-keygen)" >"$R/slow/ssh-keygen"; chmod +x "$R/slow/ssh-keygen"
+reason() { jq -r '"\(.state) \(.reason)"' "$R/data/restate-gate/$SESSION.json"; }
+# slow <seconds ssh-keygen waits> <seconds the gate may judge> <prompt>: the hook's output
+slow() { run "$3" env PATH="$R/slow:$PATH" SLOW="$1" SOS_GATE_SECONDS="$2" bash "$PLUGIN/hooks/restate-gate.sh" prompt; }
+spent() { jq --arg n "$1" 'has($n)' "$R/data/orch/used.json"; }
+is "빠른 판정은 시간을 적지 않는다" "$(gate "$(ticket start)" >/dev/null; [ -e "$SLOWLOG" ] && echo log || echo none)" none
+M="$(ticket start 'nonce="slow1"')"
+OUT="$(slow 4 1 "$M")"
+is "마감을 넘긴 기록은 잠근다" "$(reason)" "locked slow"
+is "막지 않고 이유를 알린다" "$(jq -r '"\(.decision) \(.hookSpecificOutput.additionalContext | contains("시간"))"' <<<"$OUT")" "null true"
+is "마감을 넘긴 서명은 쓰지 않은 것이다" "$(spent slow1)" false
+is "걸린 시간을 단계별로 적는다" "$(jq -r 'select(.reason == "slow") | "\(.total >= 1) \(.steps | has("lock")) \(.load | length)"' "$SLOWLOG")" "true true 3"
+is "글의 내용은 적지 않는다" "$(grep -c 'fix the typo\|orch-ticket' "$SLOWLOG")" 0
+is "같은 서명을 다시 보내면 풀린다" "$(gate "$M")" unlocked
+is "풀린 뒤에는 쓴 것이다" "$(spent slow1) $(gate "$M")" "true locked"
+slow 6 20 "$(ticket start)" >/dev/null; is "5초를 넘겨도 마감 안이면 푼다" "$(reason)" "unlocked ticket"
+# a lock another process holds: hold <file> <seconds>
+hold() { python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); print("held",flush=True); time.sleep(float(sys.argv[2]))' "$1" "$2" & HOLDER=$!; sleep 0.5; }
+hold "$R/data/orch/used.lock" 5 >/dev/null
+M="$(ticket start 'nonce="slow2"')"; slow 0 1 "$M" >/dev/null
+is "장부 잠금을 기다리다 마감을 넘기면 잠근다" "$(reason) $(spent slow2)" "locked slow false"
+kill "$HOLDER"; wait "$HOLDER" 2>/dev/null
+hold "$R/data/restate-gate/$SESSION.json.lock" 5 >/dev/null
+is "앞 글의 판정을 기다리다 마감을 넘기면 이유를 붙여 막는다" "$(slow 0 1 "$(ticket start)" | jq -r '"\(.decision) \(.reason != "")"')" "block true"
+kill "$HOLDER"; wait "$HOLDER" 2>/dev/null
+gate "$(ticket start 'nonce="slowbusy"')" >/dev/null; TRANSCRIPT="$R/t.jsonl"; echo "$WORKING" >"$TRANSCRIPT"
+slow 4 1 "$(wrap "$(ticket say 'parent="slowbusy"')")" >/dev/null
+is "일하는 도중 온 느린 기록은 앞 승인을 그대로 둔다" "$(reason)" "unlocked peer-message"
+TRANSCRIPT=""
+mkdir -p "$R/claude"; mkfifo "$R/claude/remote-settings.json"  # reading the approval words waits here
+is "승인하는 말의 설정을 읽다가 마감을 넘겨도 이유를 알린다" "$(slow 0 1 "$(ticket start)" | jq -r '.hookSpecificOutput.additionalContext | contains("시간")') $(reason)" "true locked slow"
+rm "$R/claude/remote-settings.json"
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$R/called" >"$R/slow/ssh-keygen"
+run "$(ticket start)" env PATH="$R/slow:$PATH" PYTHONPATH="$R/nofcntl" bash "$PLUGIN/hooks/restate-gate.sh" prompt >/dev/null
+is "fcntl 이 없으면 서명을 확인하느라 기다리지 않는다" "$([ -e "$R/called" ] && echo called || reason)" "locked new-prompt"
+is "마감은 늘릴 수 없다" "$(SOS_GATE_SECONDS=999 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import restate_clock; print(restate_clock.limit())' "$PLUGIN/hooks")" 20.0
+is "훅 제한은 마감보다 넉넉하다" "$(jq '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("restate-gate.sh")) | .timeout] == [30]' "$PLUGIN/hooks/hooks.json")" true
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
