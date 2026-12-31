@@ -40,7 +40,8 @@ export type Options = {
 export type RunningAgent = { id: string; title: string; type: string; status: string; startedAt: number; tokens: number; changedAt: number }
 export type Listing = { id: string; title: string; kind: string }
 // past: agents that ended badly and were shown; listedAt: when jobs and crons were handed over; now: the last read.
-export type Work = { agents: RunningAgent[]; past: string[]; jobs: Listing[]; crons: Listing[]; listedAt: number | null; now: number }
+// isUnread: the last read failed, so the agents held are not drawn until one succeeds.
+export type Work = { agents: RunningAgent[]; isUnread: boolean; past: string[]; jobs: Listing[]; crons: Listing[]; listedAt: number | null; now: number }
 export type WorkRow = { id: string; title: string; mark: 'live' | 'bad' | 'job' | 'later'; about: string; warning: string }
 // What sos-continue puts out (its types/index.d.ts), and the line drawn from it (hooks/clearline.ts).
 export type Clear = { at: number; event: string; why: string | null; isApp: boolean }

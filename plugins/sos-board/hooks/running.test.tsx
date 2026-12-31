@@ -214,9 +214,10 @@ test('BR-08 sos\'s own sleep and schedule, and the text of a command, are never 
     job('b3', 'shell', { description: '', command: 'echo SECRET' }),
     job('b4', 'shell', { description: '실행: echo SECRET', command: 'echo SECRET' }),
     job('b5', 'shell', { description: 'echo SECRET', command: undefined }),
+    job('b6', 'shell', { description: 'curl -H token=SECRET\n배포 상태 확인', command: 'curl -H token=SECRET https://example.org' }),
   ], [{ id: 'c1', schedule: '0 0 1 2 *', recurring: false, prompt: '[clear-keepalive] 할 일은 없다' }])
   const all = await shown($)
-  expect(all).toContain('돌고 있는 일  5')
+  expect(all).toContain('돌고 있는 일  6')
   for (const part of ['SEC', 'sos-keep', 'clear-keepalive', 'curl', 'echo']) expect(all).not.toContain(part)
 })
 
@@ -241,6 +242,29 @@ test('BR-10 one failed read takes the agents away and the next one brings them b
   opts.agents = [agent('a1')]
   await opts.clock.advance(5_000)
   expect(await shown($)).toContain('일 a1')
+})
+
+test('BR-10 a failed read keeps what was known: times, the warning, and a failure told meanwhile', async ($: any, on: any) => {
+  const opts: Opts = { agents: [agent('a1'), agent('a2')] }
+  world(on, opts)
+  await start($)
+  await opts.clock.advance(2 * MIN)
+  const list = [agent('a1', { status: 'failed' }), agent('a2')]
+  opts.agents = list
+  await opts.clock.advance(9 * MIN)
+  opts.agents = new Error('once')
+  await opts.clock.advance(5_000)
+  opts.agents = list
+  await opts.clock.advance(5_000)
+  const all = await shown($)
+  expect(all).toContain('2분 · 4.2만 토큰')
+  expect(all).toContain('11분째 변화 없음')
+  opts.agents = new Error('once')
+  await opts.clock.advance(5_000)
+  await finish($, '답') // the failure was on the screen before the read failed
+  opts.agents = list
+  await opts.clock.advance(5_000)
+  expect(await shown($)).not.toContain('일 a1')
 })
 
 test('BR-10 a failed read does not bring back a failure already told', async ($: any, on: any) => {

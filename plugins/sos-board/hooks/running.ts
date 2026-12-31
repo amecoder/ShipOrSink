@@ -3,7 +3,7 @@
 import type { RunningAgent, Work, WorkRow } from '../types'
 import { clock } from './clearline'
 
-export const EMPTY_WORK: Work = { agents: [], past: [], jobs: [], crons: [], listedAt: null, now: 0 }
+export const EMPTY_WORK: Work = { agents: [], isUnread: false, past: [], jobs: [], crons: [], listedAt: null, now: 0 }
 const MIN_MS = 60_000
 // An agent's shell command may run ten minutes in the foreground, and its tokens stand still that long.
 const STILL_MS = 10 * MIN_MS
@@ -35,7 +35,7 @@ export function withAgents(work: Work, list: readonly Listed[], now: number): Wo
       }
     })
   const past = work.past.filter(id => list.some(a => a.id === id && !LIVE.includes(a.status)))
-  return { ...work, agents, past, now }
+  return { ...work, agents, past, now, isUnread: false }
 }
 
 // The next answer ended: those that ended badly have been seen.
@@ -51,8 +51,9 @@ function jobTitle(job: Job): string {
   const told = firstLine(job.type === 'workflow' ? job.name || job.description : job.description)
   if (job.type !== 'shell' || told === '') return told || kind
   const command = (job.command ?? '').replace(CLIPPED, '').trim()
-  const words = (job.description ?? '').replace(CLIPPED, '').trim()
-  return command === '' || command.includes(words) || words.includes(command) ? kind : told
+  const whole = (job.description ?? '').replace(CLIPPED, '').trim()
+  const words = told.replace(CLIPPED, '').trim() // what would be shown
+  return command === '' || command.includes(words) || whole.includes(command) ? kind : told
 }
 
 const two = (n: string) => n.padStart(2, '0')
@@ -112,7 +113,7 @@ function agentRow(a: RunningAgent, now: number): WorkRow {
 // The rows of the group, the live ones apart from those known only since an answer ended.
 export function workRows(work: Work): { agents: WorkRow[]; listed: WorkRow[]; since: string } {
   return {
-    agents: work.agents.map(a => agentRow(a, work.now)),
+    agents: (work.isUnread ? [] : work.agents).map(a => agentRow(a, work.now)),
     listed: [
       ...work.jobs.map((j): WorkRow => ({ id: j.id, title: j.title, mark: 'job', about: j.title === j.kind ? '' : j.kind, warning: '' })),
       ...work.crons.map((c): WorkRow => ({ id: c.id, title: c.title, mark: 'later', about: `예약 · ${c.kind}`, warning: '' })),
