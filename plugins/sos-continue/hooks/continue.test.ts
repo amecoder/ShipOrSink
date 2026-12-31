@@ -19,11 +19,11 @@ const ANSWER = [
   '  2. 12-30 10:00 — 오류율 다시 재기 (예정)',
 ].join('\n')
 
-type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean; bash: (e: any) => unknown }
+type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean; onRead: () => Promise<void>; bash: (e: any) => unknown }
 
 // What the engine answers beneath the mod. The clock starts at noon and the test moves it.
 const world = (on: any, surface: string | null = 'desktop', entry?: string) => {
-  const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false,
+  const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false, onRead: async () => {},
     bash: () => { const t = fresh(REQUEST); return { result: { stdout: t, stderr: '', interrupted: false }, text: t } } }
   mock.store(on, {})
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
@@ -32,7 +32,7 @@ const world = (on: any, surface: string | null = 'desktop', entry?: string) => {
   // the environment is the test's own: run from the app, the real one says claude-desktop
   on('env.get', (_: any, e: any) => ({ value: e.name === 'CLAUDE_CODE_ENTRYPOINT' ? entry : undefined }))
   // the sos option auto_continue on, as /plugin configure stores it (review 2026-12-27: the mod reads it itself)
-  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: true } } } } }))
+  on('settings.read', async () => { await w.onRead(); return { value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: true } } } } } })
   on('agent.list', () => ({ value: w.agents }))
   on('tool.list', () => ({ value: w.tools.map(name => ({ name, description: '', mcp: false })) }))
   on('ui.toast', (_: any, e: any) => { w.toasts.push(String(e?.text ?? e)); return { value: undefined } })
@@ -68,13 +68,11 @@ for (const [why, setup, word] of [
   ['another session', (w: World) => { w.bash = () => ({ result: {}, text: fresh(REQUEST).replace(SID, 'other-session') }) }, '다른 세션'],
   ['a subagent', null, '하위 에이전트'],
   ['the terminal', null, '데스크톱 앱이 아니'],
-  ['a remote prompt', null, '원격 접속'],
 ] as const) {
   test(`TC-012-2 a request from ${why} is refused with the reason and nothing clears`, async ($: any, on: any) => {
     const { w, clock, start } = world(on, why === 'the terminal' ? 'terminal' : 'desktop')
     if (setup) setup(w)
     await start($)
-    if (why === 'a remote prompt') await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
     const r = await request($, why === 'a subagent' ? { agentId: 'a1' } : {})
     expect(ctx(r)).toContain('[sos-continue] mod 거절')
     expect(ctx(r)).toContain(word)
@@ -83,6 +81,53 @@ for (const [why, setup, word] of [
     expect(w.clears).toBe(0)
   })
 }
+
+// D42: the person works over Remote Control too, so the turn of a prompt that came that way clears like any other.
+test('TC-012-9 a request in the turn of a remote prompt is taken, and clears once', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
+  expect(ctx(await request($))).toContain(ACCEPTED)
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+test('TC-012-9 a remote prompt that comes after the request still cancels the clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await request($)
+  await $.prompt.submit({ text: '잠깐', origin: { kind: 'bridge' }, wait: false })
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
+
+for (const kind of ['bridge', 'composer']) {
+  test(`TC-012-9 a ${kind} prompt that comes while the request is being checked refuses it`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on)
+    await start($)
+    let wrote = 0
+    w.onRead = async () => { if (wrote++ === 0) await $.prompt.submit({ text: '잠깐', origin: { kind }, wait: false }) }
+    const said = ctx(await request($))
+    expect(wrote).toBeGreaterThan(0)
+    expect(said).toContain('[sos-continue] mod 거절')
+    expect(said).toContain('새 글')
+    await finish($)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+  })
+}
+
+test('TC-012-9 a remote turn that asks for a decision does not clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
+  await request($)
+  await finish($, `${ANSWER}\n\n고를 수 있는 건 아래와 같아.\n- 하기\n- 말기`)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
 
 // Measured 2026-12-28 on Linux and Mac: a session the desktop app runs has surface null, at its start and later.
 test('TC-012-6 a desktop app session that names no surface is taken, and clears once', async ($: any, on: any) => {
