@@ -21,6 +21,7 @@ claude plugin update sos@shiporsink
 claude plugin update sos-continue@shiporsink
 ```
 
+- **#160** `203d355` 빌드: sos 0.22.0, sos-continue 0.5.0
 - **#159** `e7ea6f2` 기능: 원격 접속으로 받은 글의 턴에서도 스스로 비운다
   - `auto_continue` 의 비우기 요청을 글이 원격 접속으로 왔다는 이유로 거절하지 않는다. 결정을 묻는 답, 도는 에이전트, 다른 예약이 있으면 전처럼 비우지 않는다
   - 비우기 요청을 확인하는 짧은 사이에 온 새 글도 비우기를 취소한다. 전에는 놓쳤다
