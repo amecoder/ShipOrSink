@@ -23,6 +23,7 @@ claude plugin update sos-board@shiporsink
 claude plugin update sos-marks@shiporsink
 ```
 
+- **#162** `8ef4815` 빌드: sos 0.23.0, sos-continue 0.6.0, sos-board·sos-marks 0.18.0
 - **#161** `5a5e64d` 기능: 패널에 돌고 있는 일과 자동 비우기 상태 보이기
   - 사용량 막대 아래에 대화를 스스로 비울지, 비우지 못했으면 왜인지가 나온다. `sos-continue` mod 가 있어야 한다
   - 「돌고 있는 일」 묶음에 에이전트, 백그라운드 셸, 워크플로, 모니터, 예약이 나온다. 10분 동안 토큰이 그대로인 에이전트에는 표시가 붙는다
