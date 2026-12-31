@@ -19,11 +19,11 @@ const ANSWER = [
   '  2. 12-30 10:00 — 오류율 다시 재기 (예정)',
 ].join('\n')
 
-type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean; bash: (e: any) => unknown }
+type World = { clears: number; toasts: string[]; agents: unknown[]; cron: unknown; tools: string[]; refuseClear: boolean; onRead: () => Promise<void>; bash: (e: any) => unknown }
 
 // What the engine answers beneath the mod. The clock starts at noon and the test moves it.
 const world = (on: any, surface: string | null = 'desktop', entry?: string) => {
-  const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false,
+  const w: World = { clears: 0, toasts: [], agents: [], cron: { result: 'No scheduled jobs.', text: 'No scheduled jobs.' }, tools: ['Bash', 'CronList'], refuseClear: false, onRead: async () => {},
     bash: () => { const t = fresh(REQUEST); return { result: { stdout: t, stderr: '', interrupted: false }, text: t } } }
   mock.store(on, {})
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
@@ -32,7 +32,7 @@ const world = (on: any, surface: string | null = 'desktop', entry?: string) => {
   // the environment is the test's own: run from the app, the real one says claude-desktop
   on('env.get', (_: any, e: any) => ({ value: e.name === 'CLAUDE_CODE_ENTRYPOINT' ? entry : undefined }))
   // the sos option auto_continue on, as /plugin configure stores it (review 2026-12-27: the mod reads it itself)
-  on('settings.read', () => ({ value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: true } } } } }))
+  on('settings.read', async () => { await w.onRead(); return { value: { pluginConfigs: { 'sos@shiporsink': { options: { auto_continue: true } } } } } })
   on('agent.list', () => ({ value: w.agents }))
   on('tool.list', () => ({ value: w.tools.map(name => ({ name, description: '', mcp: false })) }))
   on('ui.toast', (_: any, e: any) => { w.toasts.push(String(e?.text ?? e)); return { value: undefined } })
@@ -102,6 +102,22 @@ test('TC-012-9 a remote prompt that comes after the request still cancels the cl
   await clock.advance(5_000)
   expect(w.clears).toBe(0)
 })
+
+for (const kind of ['bridge', 'composer']) {
+  test(`TC-012-9 a ${kind} prompt that comes while the request is being checked refuses it`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on)
+    await start($)
+    let wrote = 0
+    w.onRead = async () => { if (wrote++ === 0) await $.prompt.submit({ text: '잠깐', origin: { kind }, wait: false }) }
+    const said = ctx(await request($))
+    expect(wrote).toBeGreaterThan(0)
+    expect(said).toContain('[sos-continue] mod 거절')
+    expect(said).toContain('새 글')
+    await finish($)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(0)
+  })
+}
 
 test('TC-012-9 a remote turn that asks for a decision does not clear', async ($: any, on: any) => {
   const { w, clock, start } = world(on)

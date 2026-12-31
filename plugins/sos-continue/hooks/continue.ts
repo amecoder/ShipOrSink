@@ -411,6 +411,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const seen = prompts // before any await: a prompt that comes while the request runs or is checked refuses it
     const ran = await next(e)
     if (ran.deny !== undefined) return ran
     // before the error check: a later command that failed does not undo the request
@@ -430,6 +431,11 @@ export const register: Register = on => {
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }
     }
     await $.store.set(PENDING, { id: m[1] ?? '', sid: m[2] ?? '', feature: folderOf(String(e.command)) })
+    if (prompts !== seen) {
+      await $.store.delete(PENDING)
+      await note($, 'refuse', { id: m[1], why: 'prompt' })
+      return { ...ran, context: [...(ran.context ?? []), refuse('새 글이 들어왔다')] }
+    }
     cancelled = false
     await note($, 'accept', { id: m[1] })
     return { ...ran, context: [...(ran.context ?? []), ACCEPTED] }
