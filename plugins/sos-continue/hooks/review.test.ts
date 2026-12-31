@@ -152,7 +152,7 @@ test('R2-1 a command with a shell operator is not the request command', async ($
     'python3 `x`/opt/sos/scripts/sos_continue.py request',
     'python3 /opt/sos/scripts/sos_continue.py request >/dev/null',
   ]) {
-    expect(ctx(await $.tool.call({ tool: 'Bash', command }))).not.toContain('[sos-continue]')
+    expect(ctx(await $.tool.call({ tool: 'Bash', command }))).not.toContain('mod 접수')
   }
   await finish($)
   await clock.advance(5_000)

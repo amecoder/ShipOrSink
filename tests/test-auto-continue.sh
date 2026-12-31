@@ -80,6 +80,8 @@ tc_009_2() {
   chk "condition: no background work or schedule" contains "$m" '백그라운드'
   chk "keep-alive is not counted" contains "$m" '[clear-keepalive]'
   chk "with the mod line: do not ask" contains "$m" 'mod 접수'
+  chk "the command runs alone" contains "$m" '이 명령만 단독으로'
+  chk "asked to retry: once more, alone" contains "$m" 'mod 재시도'
   chk "without it: ask as before" contains "$m" '사용자에게 /clear 를 요청한다'
   chk "no personal word" lacks "$m" '자기야'
 }
@@ -105,6 +107,7 @@ tc_010_1() {
   is "exit 0" 0 "$RC"
   chk "request line for this session" grep -qE '^\[sos-continue\] request id=[0-9a-f]{8,32} session=sess-req-1$' <<<"$OUT"
   chk "tells what the mod line means" contains "$OUT" 'mod 접수'
+  chk "no line after a combined command: run it alone" contains "$OUT" '단독으로 한 번 더'
 }
 # refused <reason> <label>: the last run refused for that reason
 refused() {

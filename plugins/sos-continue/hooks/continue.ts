@@ -21,6 +21,10 @@ export const KEEPALIVE = '[clear-keepalive]'
 export const RUN_NOTE = '[sos-continue] 스텔스 이어 가기:'
 export const ACCEPTED =
   '[sos-continue] mod 접수: 이 턴이 끝나고 세션이 쉬면 /clear 를 한 번 실행한다. 사용자에게 /clear 를 부탁하지 않는다. 답 끝 「열린 작업」에 이어 할 일을 (진행 중) 과 「/clear 뒤에 시작」으로 적는다.'
+// The request line came, but the command held more than the request (a `; echo`, a pipe, `~`): not taken, since another
+// part of it could have printed the line. Said aloud, so Claude runs the command alone instead of asking a person.
+export const RETRY =
+  '[sos-continue] mod 재시도: 요청 명령에 다른 명령이나 기호가 붙어 있어 받지 않았다. 안내받은 비우기 요청 명령을 글자 그대로, 앞뒤에 아무것도 붙이지 않고 Bash 로 단독으로 한 번 더 실행한다. 아직 사용자에게 비우기를 부탁하지 않는다.'
 // Added to every conversation, so Claude knows the command is there: an old or absent mod adds nothing.
 export const NOTICE =
   '[sos-continue] /sos-clear 를 쓸 수 있다. 사용자에게 대화 비우기를 부탁할 때 /clear 대신 /sos-clear 를 알려 준다. 앱에서 /clear 는 세션을 꺼서 열린 작업이 저절로 이어지지 않을 수 있다.'
@@ -40,6 +44,13 @@ const FLUSH = /^\d+\.\s/
 // run_to_done (docs/features/2026-12-28_run-to-done) the approved feature's folder, which the script judges. The same rule as sos's restate_continue: any shell character in the call means it is not that command.
 const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request( +--feature +(?:'[^'-][^']*'|"[^"-][^"]*"|[^\s'"-][^\s'"]*))?$/
 const SHELL_CHARS = /[;&|<>`$()\n\r\\*?[\]{}~#]/
+// The request command where a command stands in a longer one: python3, a path to sos_continue.py (quoted or not),
+// request. Read with other quoted text taken out: `printf '… sos_continue.py request'` runs nothing, and neither
+// does a here-document's text, so a command that holds one is not read at all.
+const QUOTED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g
+const SCRIPT_PATH = /^['"][^'"\n]*sos_continue\.py['"]$/
+const WITHIN = /(?:^|[;&|(\n])\s*(?:env[ \t]+)?(?:\w+=\S*[ \t]+)*(?:timeout[ \t]+\S+[ \t]+)?python3[ \t]+(?:'[^'\n]*sos_continue\.py'|"[^"\n]*sos_continue\.py"|[^\s'"]*sos_continue\.py)[ \t]+request\b/
+const REQUESTS = new RegExp(REQUEST.source, 'gm')
 const SEEN = 'seen'
 const SEEN_MAX = 100
 const SCRIPT_END = '/scripts/sos_continue.py'
@@ -61,6 +72,7 @@ let surface: string | null = null
 let lastOrigin: string | null = null
 let prompts = 0 // every prompt counts; a clear goes ahead only if none came since its turn ended
 let cancelled = false
+let retried = false // asked once this turn to run the command alone: a second time it is refused, so it never goes round
 let latest = 0 // the clear on its way: a newer one takes its place, so two never run
 let running = 0 // the clear whose /clear has not answered yet (0: none)
 let unregistered = false // /sos-clear could not be registered: nothing names it
@@ -186,6 +198,21 @@ export const isRequest = (command: unknown): boolean => {
   const m = command.trim().match(COMMAND)
   const path = m ? (m[1] ?? m[2] ?? m[3] ?? '') : ''
   return path.endsWith(SCRIPT_END) && !path.split('/').includes('..')
+}
+
+const runsRequest = (command: string): boolean => {
+  const bare = command.replace(QUOTED, q => (SCRIPT_PATH.test(q) ? q : "''"))
+  return !bare.includes('<<') && WITHIN.test(bare)
+}
+
+// Whether this session's request came out of a command that also held something else.
+const isCombined = async ($: EngineInterface, e: { command: string; agentId?: unknown }, text: string): Promise<boolean> =>
+  e.agentId === undefined && !isRequest(e.command) && runsRequest(e.command) &&
+  (await ownRequest($, text))
+
+const ownRequest = async ($: EngineInterface, text: string): Promise<boolean> => {
+  const sid = await $.session.id()
+  return [...text.matchAll(REQUESTS)].some(m => m[2] === sid)
 }
 
 // The option a request needs: run_to_done where it names a folder, auto_continue where it does not.
@@ -391,7 +418,16 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    if (ran.deny !== undefined || ran.isError === true || !isRequest(e.command)) return ran
+    if (ran.deny !== undefined) return ran
+    // before the error check: a later command that failed does not undo the request
+    if (await isCombined($, { command: String(e.command), agentId: e.agentId }, ran.text ?? '')) {
+      const again = retried
+      retried = true
+      await note($, 'retry', { again })
+      const said = again ? refuse('요청 명령에 받을 수 없는 기호나 다른 명령이 들어 있다') : RETRY
+      return { ...ran, context: [...(ran.context ?? []), said] }
+    }
+    if (ran.isError === true || !isRequest(e.command)) return ran
     const m = (ran.text ?? '').match(REQUEST)
     if (!m) return ran
     const why = (await notTaken($, m[2] ?? '', e.agentId, String(e.command))) ?? (await replayed($, m[1] ?? ''))
@@ -414,6 +450,7 @@ export const register: Register = on => {
     const seen = prompts // before any await: a prompt arriving while this hook checks still cancels
     const done = await next(e)
     if (e.agentId !== undefined) return done
+    retried = false
     const kept = keepTurn($, e) // beside the clear's own checks, which must not start later for it
     const said = await afterTurn($, e, seen)
     await kept
