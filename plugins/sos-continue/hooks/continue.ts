@@ -447,7 +447,8 @@ export const register: Register = on => {
     if (!m) return ran
     const why = (await notTaken($, m[2] ?? '', e.agentId, String(e.command))) ?? (await replayed($, m[1] ?? ''))
     if (why) {
-      await tell($, 'refuse', why)
+      // one taken before still stands, and it is what will happen
+      if ((await $.store.get(PENDING)) === undefined) await tell($, 'refuse', why)
       await note($, 'refuse', { id: m[1], why })
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }
     }

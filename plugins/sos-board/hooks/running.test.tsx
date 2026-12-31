@@ -9,7 +9,7 @@ const MIN = 60_000
 const AUTO = sosSettings({ auto_continue: true, context_guard_pct: 65 })
 const said = (event: string, why: string | null = null, extra = {}) => ({ at: NOON, event, why, isApp: true, ...extra })
 const agent = (id: string, extra = {}) => ({ id, label: `일 ${id}`, description: '설명', type: 'general-purpose', status: 'running', startTime: NOON, tokenCount: 42_000, ...extra })
-const job = (id: string, type: string, extra = {}) => ({ id, type, status: 'running', description: `작업 ${id}`, ...extra })
+const job = (id: string, type: string, extra = {}) => ({ id, type, status: 'running', description: `작업 ${id}`, ...(type === 'shell' ? { command: 'bash run.sh' } : {}), ...extra })
 const stop = ($: any, background_tasks: unknown[], session_crons: unknown[] = []) =>
   $.classic.Stop({ hook_event_name: 'Stop', session_id: 's1', transcript_path: '/t', cwd: '/', stop_hook_active: false, background_tasks, session_crons })
 const ended = ($: any, id: string, status = 'completed') =>
@@ -107,6 +107,19 @@ test('BR-04 a failed agent stays as 실패 until the next answer ends', async ($
   expect(await shown($)).not.toContain('일 a1')
 })
 
+test('BR-04 the time of one that failed stands still while another runs', async ($: any, on: any) => {
+  const opts: Opts = { agents: [agent('a1'), agent('a2')] }
+  world(on, opts)
+  await start($)
+  await opts.clock.advance(2 * MIN)
+  opts.agents = [agent('a1', { status: 'failed' }), agent('a2', { tokenCount: 90_000 })]
+  await opts.clock.advance(5_000)
+  await opts.clock.advance(7 * MIN)
+  const all = await shown($)
+  expect(all).toContain('2분 · 4.2만 토큰')
+  expect(all).toContain('9분 · 9만 토큰')
+})
+
 test('BR-04 an agent started in the middle of a turn appears', async ($: any, on: any) => {
   const opts: Opts = { agents: [] }
   world(on, opts)
@@ -146,6 +159,16 @@ test('BR-05 a finished one leaves on its notice; an event of one that still runs
   expect(await shown($)).toContain('작업 m1') // a person's words, not a notice
   await stop($, [])
   expect(await shown($)).not.toContain('돌고 있는 일')
+})
+
+test('BR-05 a schedule that runs once is not told as a repeating one', async ($: any, on: any) => {
+  world(on)
+  await start($)
+  await stop($, [], [{ id: 'c1', schedule: '10 * * * *', recurring: false, prompt: '한 번' }, { id: 'c2', schedule: '*/5 * * * *', recurring: false, prompt: '한 번 더' }, { id: 'c3', schedule: '*/5 * * * *', recurring: true, prompt: '자주' }])
+  const all = await shown($)
+  expect(all).not.toContain('매시간')
+  expect(all.split('5분마다').length).toBe(2)
+  expect(all.split('한 번만').length).toBe(3)
 })
 
 // ---- no change ----
@@ -189,9 +212,11 @@ test('BR-08 sos\'s own sleep and schedule, and the text of a command, are never 
     job('b1', 'shell', { description: 'curl -H token=SECRET x', command: 'curl -H token=SECRET x' }),
     job('b2', 'shell', { description: 'curl -H token=SEC... [+9 chars]', command: 'curl -H token=SECRET x' }),
     job('b3', 'shell', { description: '', command: 'echo SECRET' }),
+    job('b4', 'shell', { description: '실행: echo SECRET', command: 'echo SECRET' }),
+    job('b5', 'shell', { description: 'echo SECRET', command: undefined }),
   ], [{ id: 'c1', schedule: '0 0 1 2 *', recurring: false, prompt: '[clear-keepalive] 할 일은 없다' }])
   const all = await shown($)
-  expect(all).toContain('돌고 있는 일  3')
+  expect(all).toContain('돌고 있는 일  5')
   for (const part of ['SEC', 'sos-keep', 'clear-keepalive', 'curl', 'echo']) expect(all).not.toContain(part)
 })
 
@@ -204,6 +229,35 @@ test('BR-10 an agent list that cannot be read leaves the rest of the pane and th
   await stop($, [job('b1', 'shell')])
   expect((await finish($, '답이야')).text).toBe('답이야')
   expect(await shown($)).toContain('작업 b1')
+})
+
+test('BR-10 one failed read takes the agents away and the next one brings them back', async ($: any, on: any) => {
+  const opts: Opts = { agents: [agent('a1')] }
+  world(on, opts)
+  await start($)
+  opts.agents = new Error('once')
+  await opts.clock.advance(5_000)
+  expect(await shown($)).not.toContain('일 a1')
+  opts.agents = [agent('a1')]
+  await opts.clock.advance(5_000)
+  expect(await shown($)).toContain('일 a1')
+})
+
+test('BR-10 a failed read does not bring back a failure already told', async ($: any, on: any) => {
+  const opts: Opts = { agents: [agent('a1'), agent('a2')] }
+  world(on, opts)
+  await start($)
+  opts.agents = [agent('a1', { status: 'failed' }), agent('a2')]
+  await opts.clock.advance(5_000)
+  await finish($, '답')
+  const list = opts.agents
+  opts.agents = new Error('once')
+  await opts.clock.advance(5_000)
+  opts.agents = list
+  await opts.clock.advance(5_000)
+  const all = await shown($)
+  expect(all).toContain('일 a2')
+  expect(all).not.toContain('일 a1')
 })
 
 test('BR-10 a Stop without the lists changes nothing', async ($: any, on: any) => {

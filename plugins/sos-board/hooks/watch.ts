@@ -18,12 +18,12 @@ function rest() {
   timer = null
 }
 
-// Whether an agent runs.
+// Whether an agent runs. A list that cannot be read shows no agents rather than old ones.
 async function readAgents($: EngineInterface): Promise<boolean> {
-  const list = await $.agent.list()
+  const list = await $.agent.list().catch(() => null)
   const now = await $.clock.now()
   const work = await update($, workAtom, w => {
-    const next = withAgents(w, list, now)
+    const next = list === null ? { ...w, agents: [] } : withAgents(w, list, now)
     return next.agents.length === 0 && w.agents.length === 0 && next.past.length === w.past.length ? w : next // nothing to draw again
   })
   return work.agents.some(isLive)

@@ -44,13 +44,15 @@ export const settled = (work: Work): Work => {
   return { ...work, agents: work.agents.filter(isLive), past: [...work.past, ...seen] }
 }
 
-// A shell's description is the command itself where Claude wrote none, and a command may hold a secret.
+// A shell's description is the command itself where Claude wrote none, and a command may hold a secret: a description
+// that holds the command, is a part of it, or has no command to be compared with is not told.
 function jobTitle(job: Job): string {
   const kind = KINDS[job.type] ?? job.type
   const told = firstLine(job.type === 'workflow' ? job.name || job.description : job.description)
   if (job.type !== 'shell' || told === '') return told || kind
-  const words = told.replace(CLIPPED, '')
-  return (job.command ?? '').includes(words) ? kind : told
+  const command = (job.command ?? '').replace(CLIPPED, '').trim()
+  const words = (job.description ?? '').replace(CLIPPED, '').trim()
+  return command === '' || command.includes(words) || words.includes(command) ? kind : told
 }
 
 const two = (n: string) => n.padStart(2, '0')
@@ -59,6 +61,7 @@ export function whenOf(cron: Cron): string {
   const isNumber = (...parts: string[]) => parts.every(p => /^\d+$/.test(p))
   const isAny = (...parts: string[]) => parts.every(p => p === '*')
   if (more.length === 0 && isAny(week)) {
+    if (isAny(hour, day, month) && !cron.recurring) return `한 번만 (${cron.schedule})`
     if (/^\*\/\d+$/.test(min) && isAny(hour, day, month)) return `${min.slice(2)}분마다`
     if (isNumber(min) && isAny(hour, day, month)) return `매시간 ${min}분`
     if (isNumber(min, hour) && isAny(day, month)) return `${cron.recurring ? '매일 ' : ''}${two(hour)}:${two(min)}`
@@ -96,7 +99,8 @@ const tokens = (n: number): string => {
 }
 
 function agentRow(a: RunningAgent, now: number): WorkRow {
-  const about = [a.type || '에이전트', span(now - a.startedAt), tokens(a.tokens)].join(' · ')
+  const until = isLive(a) ? now : a.changedAt // one that ended took that long, and no longer
+  const about = [a.type || '에이전트', span(until - a.startedAt), tokens(a.tokens)].join(' · ')
   const row = { id: a.id, title: a.title || '에이전트' }
   if (a.status === 'failed') return { ...row, mark: 'bad', about, warning: '실패' }
   if (a.status === 'killed') return { ...row, mark: 'bad', about, warning: '실패 · 강제로 끝남' }

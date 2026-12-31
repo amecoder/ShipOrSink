@@ -97,3 +97,15 @@ test('BR-02 a new conversation starts clean', async ($: any, on: any) => {
   await $.classic.SessionStart({ hook_event_name: 'SessionStart', session_id: SID, transcript_path: '/t', cwd: '/', source: 'clear' })
   expect(last(w)).toMatchObject({ event: 'ready', why: null })
 })
+
+test('BR-02 a request heard twice does not tell a failure while the first still stands', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await bash($)
+  runs -= 1 // the same id again
+  await bash($)
+  expect(last(w)).toMatchObject({ event: 'accept', why: null })
+  await finish($)
+  await clock.advance(5_000)
+  expect(last(w)).toMatchObject({ event: 'clear' })
+})
