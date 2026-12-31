@@ -3,7 +3,7 @@
 // The engine handle $ goes beside the Kit, never inside it: the engine takes $ only as an argument or in a closure.
 // Color goes on bars and marks, never on words, and every color comes with a mark of its own.
 import type { EngineInterface } from 'claude-code'
-import type { Board, Decision, Gauge, Group, Groups, Log, Options, Saved, Screen, Task } from '../types'
+import type { Board, ClearLine, Decision, Gauge, Group, Groups, Log, Options, Saved, Screen, Task, Work } from '../types'
 import type { Level } from './board'
 import { isMine } from './board'
 import type { About } from './explain'
@@ -22,6 +22,8 @@ export type Kit = {
   e: any // the ui.render event
   board: Board
   gauge: Gauge | null
+  clear: ClearLine | null // null: nothing clears by itself here
+  work: Work
   log: Log
   groups: Groups
   screen: Screen

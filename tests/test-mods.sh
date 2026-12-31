@@ -36,7 +36,8 @@ private="자기야|/Users/|@(gmail|naver)\.com${SOS_PRIVATE_WORDS:+|$SOS_PRIVATE
 hits="$(grep -rnE -e "$private" "$BOARD" "$MARKS" "$CONT" --include='*.ts' --include='*.tsx' --include='*.json' --include='*.md' | grep -v '/\.claude-plugin/types/' || true)"
 if [ -z "$hits" ]; then ok "no personal words in the mods"; else bad "personal words in the mods: $hits"; fi
 # Reading the agent list ($.agent.list, sos-continue: no clear while an agent runs) starts and calls nothing.
-calls="$(grep -rnE '\$\.(model|agent)\b' "$BOARD/hooks" "$MARKS/hooks" "$CONT/hooks" | grep -vE '\$\.agent\.list\(\)' || true)"
+# A *.test.ts file runs only under the test kit, where such a call meets a stub (running.test.tsx raises a spawn).
+calls="$(grep -rnE --exclude='*.test.ts' --exclude='*.test.tsx' '\$\.(model|agent)\b' "$BOARD/hooks" "$MARKS/hooks" "$CONT/hooks" | grep -vE '\$\.agent\.list\(\)' || true)"
 if [ -z "$calls" ]; then ok "no model or agent calls"; else bad "model or agent calls: $calls"; fi
 
 if ! command -v claude >/dev/null 2>&1; then

@@ -36,6 +36,17 @@ export type Options = {
   run_to_done: boolean; keep_on_clear: boolean; auto_continue: boolean
 }
 
+// What runs in this session (hooks/running.ts). Times are milliseconds since the epoch.
+export type RunningAgent = { id: string; title: string; type: string; status: string; startedAt: number; tokens: number; changedAt: number }
+export type Listing = { id: string; title: string; kind: string }
+// past: agents that ended badly and were shown; listedAt: when jobs and crons were handed over; now: the last read.
+// isUnread: the last read failed, so the agents held are not drawn until one succeeds.
+export type Work = { agents: RunningAgent[]; isUnread: boolean; past: string[]; jobs: Listing[]; crons: Listing[]; listedAt: number | null; now: number }
+export type WorkRow = { id: string; title: string; mark: 'live' | 'bad' | 'job' | 'later'; about: string; warning: string }
+// What sos-continue puts out (its types/index.d.ts), and the line drawn from it (hooks/clearline.ts).
+export type Clear = { at: number; event: string; why: string | null; isApp: boolean }
+export type ClearLine = { kind: 'calm' | 'coming' | 'failed'; text: string; sub: string; isForAll: boolean }
+
 // What was decided and how each task went, per repository (hooks/log.ts). Times are milliseconds since the epoch.
 export type Ask = { kind: 'pick' | 'plan' | 'question'; about: string; options: string[]; pick: string; why: string[] }
 export type Decision = { at: number; about: string; choice: string; others: string[]; why: string[]; isOwnWords: boolean }
@@ -43,13 +54,15 @@ export type Entry = { name: string; startedAt: number; past: { at: number; now: 
 export type Log = { entries: Entry[]; origins: { text: string; from: string }[] } // entries: the latest first
 
 // What the person opened in the pane. `groups` outlives the conversation; the rest starts over with it.
-export type Group = 'now' | 'mine' | 'later' | 'last' | 'saved' | 'done'
+export type Group = 'now' | 'work' | 'mine' | 'later' | 'last' | 'saved' | 'done'
 export type Groups = Record<Group, boolean>
 // from: 'saved' when a task's screen was opened from the saved list (the map), so it reads as saved; no key otherwise.
 export type Screen = { at: 'list' | 'task' | 'map' | 'decisions' | 'settings'; task: string; opened: string[]; from?: 'saved' } // task: '' but on its own screen
 
 declare module 'claude-code' {
   interface PluginState {
-    'sos-board': { expanded: Expanded; board: Shaped<Board>; gauge: Shaped<Gauge | null>; saved: Shaped<Saved[]>; log: Shaped<Log>; groups: Shaped<Groups>; screen: Shaped<Screen>; options: Shaped<Options | null>; running: boolean }
+    'sos-board': { expanded: Expanded; board: Shaped<Board>; gauge: Shaped<Gauge | null>; saved: Shaped<Saved[]>; log: Shaped<Log>; groups: Shaped<Groups>; screen: Shaped<Screen>; options: Shaped<Options | null>; running: boolean; work: Shaped<Work> }
+    // sos-continue's own value, read and never written here; missing where that mod is not installed.
+    'sos-continue': { last: Clear | null }
   }
 }

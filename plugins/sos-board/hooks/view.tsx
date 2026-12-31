@@ -3,8 +3,9 @@
 // settings.tsx, built from the pieces in kit.tsx.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
-import type { Board, Gauge, Group, Options, Saved, Screen } from '../types'
+import type { Board, Clear, Gauge, Group, Options, Saved, Screen } from '../types'
 import { EMPTY_BOARD, hasAnswered } from './board'
+import { clearFrom, clearLine } from './clearline'
 import { detail } from './detail'
 import { FIRST_GROUPS, LIST, PANE } from './first'
 import { changeLog } from './keep'
@@ -15,6 +16,7 @@ import { list } from './list'
 import { taskMap } from './map'
 import { EMPTY_LOG, pressed, recordAnswer } from './log'
 import type { Reply } from './log'
+import { EMPTY_WORK } from './running'
 import { everyDecision, settings } from './settings'
 import { isLimit } from './slider'
 import { readSos, setLimit } from './sos'
@@ -28,6 +30,9 @@ const runningAtom = atom({ plugin: 'sos-board', key: 'running' } as const, false
 const screenAtom = atom({ plugin: 'sos-board', key: 'screen' } as const, LIST, { shape: 'screen-2' })
 const optionsAtom = atom({ plugin: 'sos-board', key: 'options' } as const, null as Options | null, { shape: 'options-3' })
 const savedAtom = atom({ plugin: 'sos-board', key: 'saved' } as const, [] as Saved[], { shape: 'saved-1' })
+
+const workAtom = atom({ plugin: 'sos-board', key: 'work' } as const, EMPTY_WORK, { shape: 'work-1' })
+const clearAtom = atom({ plugin: 'sos-continue', key: 'last' } as const, null as Clear | null)
 
 export const GROUPS_KEY = 'groups'
 
@@ -96,9 +101,13 @@ export function registerView(on: On) {
     // What other sessions saved (hooks/handoff.ts), and of that what this session does not list yet.
     const past = pastOf(await read($, savedAtom), await $.session.id())
     const saved = notShown(past, board.tasks)
+    const gauge = await read($, gaugeAtom)
+    const clear = clearFrom(await read($, clearAtom).catch(() => null)) // another mod's: the pane stands without it
     const kit: Kit = {
       e, board, screen, options, isRunning, past, saved,
-      gauge: await read($, gaugeAtom),
+      gauge,
+      clear: gauge === null ? null : clearLine(options, clear, gauge.percent, gauge.limit),
+      work: await read($, workAtom),
       log: await read($, logAtom),
       groups: await read($, groupsAtom),
       isAsked: board.asks.length > 0 && !isRunning,

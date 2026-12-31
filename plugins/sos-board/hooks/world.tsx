@@ -20,6 +20,8 @@ export type Opts = {
   handoff?: string // the project's HANDOFF.md; missing when undefined
   hold?: number // how long a read of HANDOFF.md takes, in the clock's ms: it answers what the file held as it began
   reads?: number; clock?: any // world fills these: how often HANDOFF.md was read, and the clock a test moves on
+  last?: unknown // what sos-continue put out; undefined: that mod is not there
+  agents?: unknown[] | Error; asked?: number // the agent list, and how often it was read
   set?: { key: string; value: unknown }[]; sent?: { text: string; origin: any }[]; toasts?: string[]; deny?: string; drop?: string; raise?: string
 }
 export const sosSettings = (options: Record<string, unknown>) =>
@@ -42,6 +44,13 @@ export const world = (on: any, opts: Opts = {}) => {
     return { value: s }
   })
   on('ui.log', () => ({ value: undefined }))
+  on('state.get', { plugin: 'sos-continue' }, () => ({ value: { value: opts.last, version: opts.last === undefined ? 0 : 1 } }))
+  on('agent.list', () => {
+    opts.asked = (opts.asked ?? 0) + 1
+    if (opts.agents instanceof Error) throw opts.agents
+    return { value: opts.agents ?? [] }
+  })
+  on('classic.Stop', () => ({}))
   on('theme.set', () => ({ value: { isDrawn: true } }))
   on('command.register', () => ({ value: { command: 'fold' } }))
   on('ui.open', (_: any, e: any) => { open.add(e.id); return { value: placed ? { isPlaced: true } : { isPlaced: false, reason: 'no' } } })
