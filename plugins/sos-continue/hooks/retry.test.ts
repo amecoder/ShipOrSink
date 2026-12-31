@@ -11,7 +11,7 @@ const ANSWER = '검증까지 끝냈어.\n\n---\n\n열린 작업 (이 세션)\n  
 let runs = 0
 
 const world = (on: any) => {
-  const w = { clears: 0, sid: SID, isError: false }
+  const w = { clears: 0, sid: SID, isError: false, before: '' }
   mock.store(on, {})
   on('command.register', () => ({ value: { command: 'sos-continue' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -26,7 +26,7 @@ const world = (on: any) => {
   on('command.run', { command: 'clear' }, () => { w.clears += 1; return { text: '' } })
   on('tool.call', () => ({
     result: {}, isError: w.isError,
-    text: `앞 명령의 출력\n[sos-continue] request id=${(++runs).toString(16).padStart(16, '0')} session=${w.sid}\n안내\nexit 0`,
+    text: `앞 명령의 출력\n${w.before}[sos-continue] request id=${(++runs).toString(16).padStart(16, '0')} session=${w.sid}\n안내\nexit 0`,
   }))
   const clock = mock.clock(on, { now: new Date('2026-12-31T12:00:00').getTime() })
   return { w, clock, start: ($: any) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true }) }
@@ -42,6 +42,8 @@ for (const command of [
   `cd /work/app; date; stat -c '%y %n' a.ts; ${CMD}`,
   'python3 ~/.claude/plugins/sos/scripts/sos_continue.py request',
   `${CMD} 2>&1`,
+  `python3\t/opt/sos/scripts/sos_continue.py request; echo ok`,
+  `timeout 60 ${CMD}`,
   `${CMD} --feature /work/docs/features/x; echo done`,
 ]) {
   test(`D41 asks for the command alone, and clears nothing: ${command}`, async ($: any, on: any) => {
@@ -78,7 +80,28 @@ test('D41 text that only shows a request line asks for nothing', async ($: any, 
   await start($)
   expect(ctx(await bash($, 'cat notes.txt'))).toBe('')
   expect(ctx(await bash($, 'grep -n "sos_continue.py request" log.txt'))).toBe('')
+  // review of PR 157: the words of a command, quoted or echoed, ran nothing
+  expect(ctx(await bash($, `printf '${CMD}\\n[sos-continue] request'`))).toBe('')
+  expect(ctx(await bash($, `printf "x\n${CMD}\n"`))).toBe('')
+  expect(ctx(await bash($, `echo ${CMD}`))).toBe('')
   expect(ctx(await bash($, `${CMD}; echo hi`, { agentId: 'a1' }))).toBe('')
   w.sid = 'other-session'
   expect(ctx(await bash($, `${CMD}; echo hi`))).toBe('')
+})
+
+test('D41 another session\'s line printed first does not hide this one', async ($: any, on: any) => {
+  const { w, start } = world(on)
+  w.before = '[sos-continue] request id=ffffffffffffffff session=other-session\n'
+  await start($)
+  expect(ctx(await bash($, `cat old.log; ${CMD}`))).toContain(RETRY)
+})
+
+test('D41 asked once a turn: a command that can never be taken is refused the second time', async ($: any, on: any) => {
+  const { start } = world(on)
+  await start($)
+  const command = `${CMD} --feature '/work/app (copy)/docs/features/x'`
+  expect(ctx(await bash($, command))).toContain(RETRY)
+  expect(ctx(await bash($, command))).toContain('[sos-continue] mod 거절')
+  await finish($)
+  expect(ctx(await bash($, command))).toContain(RETRY)
 })
