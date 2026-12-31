@@ -19,7 +19,7 @@ approved_by: 사용자 (2027-01-01 「응」, 시안과 스펙대로 만들기)
 
 - `grep -rlE "agent\.list|background_tasks|session_crons|sos-continue" plugins/sos-board/hooks` → 0개 파일. 패널은 돌고 있는 일도 비우기 결과도 읽지 않는다
 - 이 컴퓨터의 `sos-continue` 기록(2026-12-28 12:42 부터 2026-12-31 21:04 까지): 비우지 못한 일 9번(건너뜀 5, 거절 3, 취소 1). 패널에 이유가 보인 것 0번
-- `bash tests/test-board-running.sh` → 시험 파일이 아직 없다(exit 127). FAIL 수는 시험만 넣은 커밋에서 더한다
+- `bash tests/test-board-running.sh` → 시험만 넣은 커밋에서 28개 실패, 5개 통과(지금도 맞는 「보이지 않는다」 쪽)
 
 ## 판정 기준
 
