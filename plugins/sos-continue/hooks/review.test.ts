@@ -323,11 +323,11 @@ test('OS-006 a cleared run, and a skipped request without a folder, send nothing
   expect(w.sent).toEqual([])
 })
 
-test('OS-007 after a prompt from a phone a run is cleared, other work is not', async ($: any, on: any) => {
+test('OS-007 after a prompt from a phone a run is cleared, and other work as well (D42)', async ($: any, on: any) => {
   const { w, clock, start } = world(on, true, true)
   await start($)
   await $.prompt.submit({ text: '승인', origin: { kind: 'bridge' }, wait: false })
-  expect(ctx(await $.tool.call({ tool: 'Bash', command: CMD }))).toContain('원격')
+  expect(ctx(await $.tool.call({ tool: 'Bash', command: CMD }))).toContain('mod 접수')
   expect(ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` }))).toContain('mod 접수')
   await finish($, APPROVED)
   await clock.advance(5_000)

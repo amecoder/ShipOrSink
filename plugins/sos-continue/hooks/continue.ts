@@ -7,7 +7,7 @@ import type { Said } from './keep'
 // the session id. This mod hears that Bash result in its own session, adds the 「mod 접수」 line to what Claude reads,
 // and once the turn has ended clears the conversation with /clear, one time for one request. sos's session-end hook
 // saves the open tasks and its wake hook starts the next turn from them. Anything that does not fit (another
-// session's id, a subagent, not the desktop app, a prompt that came over Remote Control, a decision still asked,
+// session's id, a subagent, not the desktop app, a decision still asked,
 // running agents or other schedules) leaves the conversation as it is and says why, so Claude or the person asks
 // for a clear as before. No prompt text is kept: a prompt is logged only by where it came from.
 //
@@ -69,7 +69,6 @@ type Pending = { id: string; sid: string; feature?: string } // feature: the app
 type Row = { at: string; event: string; [key: string]: unknown }
 
 let surface: string | null = null
-let lastOrigin: string | null = null
 let prompts = 0 // every prompt counts; a clear goes ahead only if none came since its turn ended
 let cancelled = false
 let retried = false // asked once this turn to run the command alone: a second time it is refused, so it never goes round
@@ -249,11 +248,7 @@ const notTaken = async ($: EngineInterface, sid: string, agentId: unknown, comma
   const needs = optionFor(command)
   if (!isOn((await sosOptions($))[needs])) return `sos 설정 ${needs} 이(가) 꺼져 있다`
   if (sid !== (await $.session.id())) return '다른 세션의 요청이다'
-  const outside = await notApp($)
-  if (outside) return outside
-  // a stealth run pauses at a person's words: one still running after a phone's prompt has nobody talking in it
-  if (lastOrigin === 'bridge' && needs === 'auto_continue') return '원격 접속(Remote Control)으로 받은 글의 턴이다'
-  return null
+  return notApp($)
 }
 
 // Why the conversation is not cleared after this turn, or null to clear it.
@@ -404,14 +399,13 @@ export const register: Register = on => {
     if (TYPED_LINE.test(String(e.text ?? ''))) return next(e)
     const kind = (e.origin as { kind?: string } | undefined)?.kind ?? null
     if (isOwnNotice(kind, String(e.text ?? ''))) return { drop: 'sos-continue: 세션을 켜 두던 작업이 끝났다' }
-    lastOrigin = kind
     prompts += 1
     const p = (await $.store.get(PENDING)) as Pending | undefined
     // a subagent's report or a finished task coming into a run's last turn is nobody's word: the run still clears
     if (p && !(p.feature !== undefined && OWN_NEWS.test(String(e.text ?? '')))) {
       await $.store.delete(PENDING)
       cancelled = true
-      await note($, 'cancel', { id: p.id, why: 'prompt', origin: lastOrigin })
+      await note($, 'cancel', { id: p.id, why: 'prompt', origin: kind })
     }
     return next(e)
   }).catch(($, e, next) => next(e))

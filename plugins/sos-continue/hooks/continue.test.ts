@@ -68,13 +68,11 @@ for (const [why, setup, word] of [
   ['another session', (w: World) => { w.bash = () => ({ result: {}, text: fresh(REQUEST).replace(SID, 'other-session') }) }, '다른 세션'],
   ['a subagent', null, '하위 에이전트'],
   ['the terminal', null, '데스크톱 앱이 아니'],
-  ['a remote prompt', null, '원격 접속'],
 ] as const) {
   test(`TC-012-2 a request from ${why} is refused with the reason and nothing clears`, async ($: any, on: any) => {
     const { w, clock, start } = world(on, why === 'the terminal' ? 'terminal' : 'desktop')
     if (setup) setup(w)
     await start($)
-    if (why === 'a remote prompt') await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
     const r = await request($, why === 'a subagent' ? { agentId: 'a1' } : {})
     expect(ctx(r)).toContain('[sos-continue] mod 거절')
     expect(ctx(r)).toContain(word)
@@ -83,6 +81,37 @@ for (const [why, setup, word] of [
     expect(w.clears).toBe(0)
   })
 }
+
+// D42: the person works over Remote Control too, so the turn of a prompt that came that way clears like any other.
+test('TC-012-9 a request in the turn of a remote prompt is taken, and clears once', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
+  expect(ctx(await request($))).toContain(ACCEPTED)
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(1)
+})
+
+test('TC-012-9 a remote prompt that comes after the request still cancels the clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await request($)
+  await $.prompt.submit({ text: '잠깐', origin: { kind: 'bridge' }, wait: false })
+  await finish($)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
+
+test('TC-012-9 a remote turn that asks for a decision does not clear', async ($: any, on: any) => {
+  const { w, clock, start } = world(on)
+  await start($)
+  await $.prompt.submit({ text: '이어서', origin: { kind: 'bridge' }, wait: false })
+  await request($)
+  await finish($, `${ANSWER}\n\n고를 수 있는 건 아래와 같아.\n- 하기\n- 말기`)
+  await clock.advance(5_000)
+  expect(w.clears).toBe(0)
+})
 
 // Measured 2026-12-28 on Linux and Mac: a session the desktop app runs has surface null, at its start and later.
 test('TC-012-6 a desktop app session that names no surface is taken, and clears once', async ($: any, on: any) => {

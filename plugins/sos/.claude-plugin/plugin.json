@@ -90,7 +90,7 @@
     "auto_continue": {
       "type": "boolean",
       "title": "컨텍스트 자동 이어 가기",
-      "description": "켜면 컨텍스트 가드가 기준을 넘었을 때 Claude 가 조건(지금 일을 검증까지 끝냄, 사용자 결정을 기다리지 않음, 백그라운드 작업·예약 없음 — [clear-keepalive] 예약과 [sos-keep] 작업은 세지 않음)을 채우면 비우기를 요청하고, sos-continue mod(/sos:mods install continue)가 턴이 끝난 뒤 /clear 를 한 번 실행한다. 새 대화는 저장된 열린 작업으로 이어 간다. 데스크톱 앱에서만 비우고, 터미널·원격 접속·mod 가 없을 때는 지금처럼 /clear 를 부탁한다. 저장·이어 하기 훅(resume_hooks)이 꺼져 있으면 비우지 않는다. 기본 꺼짐.",
+      "description": "켜면 컨텍스트 가드가 기준을 넘었을 때 Claude 가 조건(지금 일을 검증까지 끝냄, 사용자 결정을 기다리지 않음, 백그라운드 작업·예약 없음 — [clear-keepalive] 예약과 [sos-keep] 작업은 세지 않음)을 채우면 비우기를 요청하고, sos-continue mod(/sos:mods install continue)가 턴이 끝난 뒤 /clear 를 한 번 실행한다. 새 대화는 저장된 열린 작업으로 이어 간다. 데스크톱 앱에서만 비우고(그 세션에 원격 접속으로 글을 보내도 비운다), 터미널이나 mod 가 없을 때는 지금처럼 /clear 를 부탁한다. 저장·이어 하기 훅(resume_hooks)이 꺼져 있으면 비우지 않는다. 기본 꺼짐.",
       "default": false
     },
     "run_to_done": {
