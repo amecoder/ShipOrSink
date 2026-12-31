@@ -19,6 +19,7 @@ claude plugin update sos@shiporsink
 claude plugin update sos-continue@shiporsink
 ```
 
+- **#158** `7296405` 빌드: sos 0.21.5, sos-continue 0.4.1
 - **#157** `c223741` 수정: 다른 명령이 붙은 비우기 요청이 조용히 무시되던 것
   - 요청 명령에 `; echo` 나 파이프가 붙으면 `sos-continue` mod 가 말없이 무시했다. 이제 「mod 재시도」 줄로 명령만 단독으로 다시 실행하게 한다. 붙은 명령을 접수하지는 않는다
   - 컨텍스트 가드, 요청 스크립트, 스텔스, 출력 스타일의 안내에 단독으로 실행하라고 적었다
