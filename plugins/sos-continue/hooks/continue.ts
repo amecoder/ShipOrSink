@@ -70,6 +70,7 @@ type Row = { at: string; event: string; [key: string]: unknown }
 
 let surface: string | null = null
 let prompts = 0 // every prompt counts; a clear goes ahead only if none came since its turn ended
+let news = 0 // those of them that are only a subagent's report or a finished task: nobody's word to a run
 let cancelled = false
 let retried = false // asked once this turn to run the command alone: a second time it is refused, so it never goes round
 let latest = 0 // the clear on its way: a newer one takes its place, so two never run
@@ -399,10 +400,12 @@ export const register: Register = on => {
     if (TYPED_LINE.test(String(e.text ?? ''))) return next(e)
     const kind = (e.origin as { kind?: string } | undefined)?.kind ?? null
     if (isOwnNotice(kind, String(e.text ?? ''))) return { drop: 'sos-continue: 세션을 켜 두던 작업이 끝났다' }
+    const isNews = OWN_NEWS.test(String(e.text ?? ''))
     prompts += 1
+    if (isNews) news += 1
     const p = (await $.store.get(PENDING)) as Pending | undefined
     // a subagent's report or a finished task coming into a run's last turn is nobody's word: the run still clears
-    if (p && !(p.feature !== undefined && OWN_NEWS.test(String(e.text ?? '')))) {
+    if (p && !(p.feature !== undefined && isNews)) {
       await $.store.delete(PENDING)
       cancelled = true
       await note($, 'cancel', { id: p.id, why: 'prompt', origin: kind })
@@ -412,6 +415,7 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const seen = prompts // before any await: a prompt that comes while the request runs or is checked refuses it
+    const seenNews = news
     const ran = await next(e)
     if (ran.deny !== undefined) return ran
     // before the error check: a later command that failed does not undo the request
@@ -430,8 +434,9 @@ export const register: Register = on => {
       await note($, 'refuse', { id: m[1], why })
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }
     }
-    await $.store.set(PENDING, { id: m[1] ?? '', sid: m[2] ?? '', feature: folderOf(String(e.command)) })
-    if (prompts !== seen) {
+    const feature = folderOf(String(e.command))
+    await $.store.set(PENDING, { id: m[1] ?? '', sid: m[2] ?? '', feature })
+    if (prompts - seen > (feature === undefined ? 0 : news - seenNews)) {
       await $.store.delete(PENDING)
       await note($, 'refuse', { id: m[1], why: 'prompt' })
       return { ...ran, context: [...(ran.context ?? []), refuse('새 글이 들어왔다')] }

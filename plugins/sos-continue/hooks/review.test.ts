@@ -370,6 +370,23 @@ test('OS-006 a subagent report in the last turn does not take the clear back, a 
   expect(w.clears).toBe(1)
 })
 
+for (const [who, text, taken] of [
+  ['a report', '<agent-message from="a1">끝났다</agent-message>', true],
+  ['a person', '잠깐', false],
+] as const) {
+  test(`D42 ${who} coming while a run's request is checked: taken ${taken}`, async ($: any, on: any) => {
+    const { w, clock, start } = world(on, true, true)
+    await start($)
+    const plain = w.bash
+    w.bash = (e: any) => { const out = plain(e); return $.prompt.submit({ text, wait: false }).then(() => out) }
+    const said = ctx(await $.tool.call({ tool: 'Bash', command: `${CMD} --feature ${FOLDER}` }))
+    expect(said).toContain(taken ? 'mod 접수' : 'mod 거절')
+    await finish($, APPROVED)
+    await clock.advance(5_000)
+    expect(w.clears).toBe(taken ? 1 : 0)
+  })
+}
+
 test('OS-006 a person quoting a report and asking to stop takes the clear back', async ($: any, on: any) => {
   const { w, clock, start } = world(on, false, true)
   await start($)
