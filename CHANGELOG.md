@@ -7,6 +7,20 @@
 
 ## 다음 릴리스
 
+## 0.22.0 (2026-12-31)
+
+원격 접속으로 글을 보내 일을 맡겨도 자동 이어 가기(`auto_continue`)가 스스로 대화를 비우고 이어 간다. 전에는 휴대폰 등에서 보낸 글의 턴이면 `/sos-clear` 를 직접 쳐 달라고 했다. 세션은 데스크톱 앱에서 돌고 있어야 한다. 옮길 것은 없고, sos-board 와 sos-marks 는 그대로다.
+
+휴대폰으로 읽던 대화도 비워질 수 있다. 원하지 않으면 `auto_continue` 를 끈다. 비운 뒤에도 실제 원격 연결이 유지되는지는 아직 확인하지 않았다.
+
+터미널에서 아래를 차례로 치고 새 창을 연다. 셋째 줄은 `sos-continue` 를 깔아 둔 사람만 친다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-continue@shiporsink
+```
+
 - **#159** `e7ea6f2` 기능: 원격 접속으로 받은 글의 턴에서도 스스로 비운다
   - `auto_continue` 의 비우기 요청을 글이 원격 접속으로 왔다는 이유로 거절하지 않는다. 결정을 묻는 답, 도는 에이전트, 다른 예약이 있으면 전처럼 비우지 않는다
   - 비우기 요청을 확인하는 짧은 사이에 온 새 글도 비우기를 취소한다. 전에는 놓쳤다
