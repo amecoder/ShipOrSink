@@ -12,6 +12,7 @@ import { changeLog, putLog } from './keep'
 import { parseSaved } from './handoff'
 import { measure } from './sos'
 import { GROUPS_KEY, registerView } from './view'
+import { agentStarts, answerEnded, takeLists, takeNotice, watchAgents } from './watch'
 
 const TITLE = '작업 현황'
 const SHAPE = 'board-2' // change it with boardAtom's
@@ -138,6 +139,7 @@ export async function startBoard($: EngineInterface): Promise<void> {
   await quietly($, 'log not restored', () => putKept($))
   await quietly($, 'saved tasks not read', () => putSaved($))
   await quietly($, 'saved tasks not read again', () => rereadSaved($))
+  await quietly($, 'agents not read', () => watchAgents($))
 }
 
 // What /clear leaves on the board. The engine empties a plugin's values as it binds the new conversation, after
@@ -177,6 +179,7 @@ export function registerBoard(on: On) {
       await quietly($, 'log not restored', () => putKept($))
       await quietly($, 'saved tasks not read', () => putSaved($))
       await quietly($, 'saved tasks not read again', () => rereadSaved($))
+      await quietly($, 'agents not read', () => watchAgents($))
     }
     return loaded
   })
@@ -197,6 +200,7 @@ export function registerBoard(on: On) {
 
   // What the last reply asked is answered by the person's next words.
   on('prompt.submit', async ($, e, next) => {
+    if (e.origin.kind === 'task-notification') await quietly($, 'notice not read', () => takeNotice($, e.text))
     const { asks, context } = await read($, boardAtom)
     const entered = await next(e)
     const isAnswer = e.command === undefined && e.isMeta !== true && PERSON.includes(e.origin.kind) && !('drop' in entered)
@@ -238,9 +242,22 @@ export function registerBoard(on: On) {
         const now = parseContext(e.answer)?.now ?? ''
         await changeLog($, log => recordReply(log, { task: context?.task, now, reply: e.answer, tasks: parseTasks(e.answer), at }))
       })
+      await quietly($, 'agents not read', () => answerEnded($))
     }
     return next(e)
   })
+
+  // What runs beside the conversation (watch.ts).
+  on('classic.Stop', async ($, e, next) => {
+    await quietly($, 'background work not read', () => takeLists($, e.background_tasks, e.session_crons))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('agent.spawn', async ($, e, next) => {
+    const spawned = await next(e)
+    await quietly($, 'agents not read', () => agentStarts($))
+    return spawned
+  }).catch(($, e, next) => next(e)) // reading the list must never stop an agent
 
   registerView(on)
 }

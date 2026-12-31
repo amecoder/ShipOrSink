@@ -44,7 +44,7 @@ export const world = (on: any, opts: Opts = {}) => {
     return { value: s }
   })
   on('ui.log', () => ({ value: undefined }))
-  on('state.get', { plugin: 'sos-continue' }, () => ({ value: opts.last, version: opts.last === undefined ? 0 : 1 }))
+  on('state.get', { plugin: 'sos-continue' }, () => ({ value: { value: opts.last, version: opts.last === undefined ? 0 : 1 } }))
   on('agent.list', () => {
     opts.asked = (opts.asked ?? 0) + 1
     if (opts.agents instanceof Error) throw opts.agents

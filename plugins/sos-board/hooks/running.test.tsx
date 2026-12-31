@@ -110,7 +110,7 @@ test('BR-04 a failed agent stays as 실패 until the next answer ends', async ($
 test('BR-04 an agent started in the middle of a turn appears', async ($: any, on: any) => {
   const opts: Opts = { agents: [] }
   world(on, opts)
-  on('agent.spawn', () => { opts.agents = [agent('a9')]; return { agentId: 'a9' } })
+  on('agent.spawn', () => { opts.agents = [agent('a9')]; return { model: 'm', agentId: 'a9' } })
   await start($)
   await $.agent.spawn({ prompt: 'p', description: 'd', subagentType: 'Explore' })
   await opts.clock.advance(5_000)

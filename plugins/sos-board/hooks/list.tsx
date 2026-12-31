@@ -2,11 +2,12 @@
 // task map, where what other conversations saved is (map.tsx; SPEC AC-13 to AC-16). Until this conversation has a
 // reply, what the last one left is here too, so a clear does not look like lost tasks (AC-14).
 import type { EngineInterface } from 'claude-code'
-import type { Task } from '../types'
+import type { Task, WorkRow } from '../types'
 import { gaugeLevel, isMine } from './board'
 import type { Kit } from './kit'
-import { BAR, BLUE, GREEN, ORANGE, pieces } from './kit'
+import { BAR, BLUE, GRAY, GREEN, ORANGE, pieces } from './kit'
 import { replyFor } from './log'
+import { workRows } from './running'
 import { HIGHEST, LOWEST, stepped } from './slider'
 import { setLimit } from './sos'
 
@@ -54,10 +55,37 @@ export function list($: EngineInterface, k: Kit) {
         {limit === null ? bar() : slider()}
         {limit === null ? null : buttons(limit)}
         {level === 'near' ? small(`▲ 기준 ${limit}%에 가까워`) : null}
-        {level === 'over' ? <Text size="footnote">{`▲ 기준 ${limit}%를 넘었어. 이 일만 끝내고 /clear`}</Text> : null}
+        {clearRow()}
+        {level === 'over' && k.clear?.isForAll !== true ? <Text size="footnote">{`▲ 기준 ${limit}%를 넘었어. 이 일만 끝내고 /clear`}</Text> : null}
       </Box>
     )
   }
+
+  const clearRow = () => {
+    if (k.clear === null) return null
+    const { kind, text, sub } = k.clear
+    if (kind === 'calm') return small(text)
+    const mark = kind === 'failed' ? <Text color={ORANGE} weight="bold">{'!'}</Text> : <Text color={BLUE}>{'✓'}</Text>
+    return row(mark, <Box flexDirection="column"><Text maxLines={3}>{text}</Text>{small(sub)}</Box>)
+  }
+
+  const MARKS: Record<WorkRow['mark'], [string, string]> = { live: ['●', BLUE], bad: ['!', ORANGE], job: ['▸', BLUE], later: ['○', GRAY] }
+  const workRow = (r: WorkRow) => {
+    const [glyph, color] = MARKS[r.mark]
+    return (
+      <Box key={`work:${r.id}`} width="100%">
+        {row(<Text color={color} weight={r.mark === 'bad' ? 'bold' : undefined}>{glyph}</Text>, (
+          <Box flexDirection="column">
+            <Text maxLines={2}>{r.title}</Text>
+            {r.about === '' ? null : small(r.about)}
+            {r.warning === '' ? null : <Text size="footnote">{r.warning}</Text>}
+          </Box>
+        ))}
+      </Box>
+    )
+  }
+  const work = workRows(k.work)
+  const workCount = work.agents.length + work.listed.length
 
   const answerCard = () => {
     const about = board.asks.length === 1 ? board.asks[0]?.about ?? '' : `정할 것 ${board.asks.length}개를 한 번에 물었어`
@@ -132,6 +160,13 @@ export function list($: EngineInterface, k: Kit) {
         </Box>
       ))}
       {isEmpty ? small('작업 답이 오면 여기에 지금 하는 일을 보여 줄게') : group('now', '지금', null, nowRows, 'now')}
+      {workCount === 0 ? null : group('work', '돌고 있는 일', workCount, () => (
+        <Box flexDirection="column" gap="sm">
+          {work.agents.map(r => workRow(r))}
+          {work.listed.length === 0 ? null : small(work.since)}
+          {work.listed.map(r => workRow(r))}
+        </Box>
+      ))}
       {later.length === 0 ? null : group('later', '예정', later.length, () => (
         <Box flexDirection="column" gap="sm">{later.map((t, i) => taskRow(t, mine.length + i))}</Box>
       ))}

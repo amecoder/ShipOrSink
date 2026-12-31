@@ -13,7 +13,7 @@ approved_by: 사용자 (2027-01-01 「응」, 시안과 스펙대로 만들기)
 
 | 보일 것 | 읽는 곳 | 언제 |
 |---|---|---|
-| 비우기 결과 | `sos-continue` 의 새 값 `last` (`{ at, event, why }`) | 결과가 바뀔 때 |
+| 비우기 결과 | `sos-continue` 의 새 값 `last` (`{ at, event, why, isApp }`) | 결과가 바뀔 때 |
 | 에이전트 | `$.agent.list()` 의 `label`, `type`, `status`, `startTime`, `tokenCount` | 도는 것이 있는 동안 5초마다 |
 | 셸, 워크플로, 모니터 | `classic.Stop` 의 `background_tasks` | 답이 끝날 때 |
 | 예약 | `classic.Stop` 의 `session_crons` | 답이 끝날 때 |
@@ -23,14 +23,14 @@ approved_by: 사용자 (2027-01-01 「응」, 시안과 스펙대로 만들기)
 
 | 파일 | 바꾸는 것 |
 |---|---|
-| `plugins/sos-continue/hooks/continue.ts` | 기록을 남기는 `note()` 가 마지막 결과를 `last` 값으로도 내놓는다. 비운 뒤에는 새 대화에 다시 쓴다 |
+| `plugins/sos-continue/hooks/continue.ts`, `last.ts` (새) | 기록을 남기는 자리마다 마지막 결과를 `last` 값으로도 내놓는다. 새 대화가 시작되면 새로 쓴다 |
 | `plugins/sos-continue/types/index.d.ts` (새) | `last` 값의 모양 |
 | `plugins/sos-board/hooks/running.ts` (새) | 목록을 읽어 줄로 바꾸는 순수 함수, 변화 없음 판정 |
 | `plugins/sos-board/hooks/watch.ts` (새) | 5초 읽기를 켜고 끄기, `classic.Stop` 과 알림 듣기 |
 | `plugins/sos-board/hooks/clearline.ts` (새) | 비우기 줄의 글 |
-| `plugins/sos-board/hooks/list.tsx`, `view.tsx`, `first.ts`, `types/index.d.ts` | 새 묶음과 비우기 줄 그리기 |
+| `plugins/sos-board/hooks/list.tsx`, `view.tsx`, `panel.tsx`, `kit.tsx`, `first.ts`, `types/index.d.ts` | 새 묶음과 비우기 줄 그리기 |
 
-`continue.ts` 는 지금 460줄 안팎이다. 새 값은 `note()` 한 곳에서만 쓴다.
+`run_to_done` 만 켜져 있으면 승인된 일만 스스로 비운다. 그래서 비우기 줄이 「승인된 일이면」으로 시작하고, 손으로 비우라는 옛 안내도 그대로 보인다. 앱이 아닌 화면(`isApp` 이 거짓)에서는 스스로 비우지 않으므로 비우기 줄을 그리지 않는다.
 
 ## 정한 것과 이유
 

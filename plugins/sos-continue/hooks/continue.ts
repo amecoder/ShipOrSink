@@ -1,3 +1,4 @@
+import { putLast } from './last'
 import type { EngineInterface, Register } from 'claude-code'
 import { isOn, isOwnNotice, keepAfter, seeTasks, sosOptions } from './keep'
 import type { Said } from './keep'
@@ -64,6 +65,8 @@ const LOG = 'log'
 const PENDING = 'pending'
 const MAX = 200
 const CLEAR_DELAY_MS = 500
+const NEW_WORDS = '새 글이 들어왔다'
+const BAD_COMMAND = '요청 명령에 받을 수 없는 기호나 다른 명령이 들어 있다'
 
 type Pending = { id: string; sid: string; feature?: string } // feature: the approved folder's name, when one was given
 type Row = { at: string; event: string; [key: string]: unknown }
@@ -86,6 +89,11 @@ const note = async ($: EngineInterface, event: string, extra: Record<string, unk
   const at = stamp(await $.clock.now())
   const rows = ((await $.store.get(LOG)) as Row[] | undefined) ?? []
   await $.store.set(LOG, [...rows, { at, event, ...extra }].slice(-MAX))
+}
+
+// Put out for the work board, beside the log: drawing it must never hold a clear up, so a failure is let go.
+const tell = async ($: EngineInterface, event: string, why: string | null = null): Promise<void> => {
+  await putLast($, { event, why, isApp: (await notApp($)) === null }).catch(() => undefined)
 }
 
 // The answer's lines with fenced code blanked out.
@@ -302,18 +310,21 @@ const clearLater = ($: EngineInterface, who: string, seen: number, isRun = false
     if (mine !== latest) return
     if (prompts !== seen) {
       if (who === TYPED) $.ui.toast('sos-continue: 새 글이 와서 비우지 않았어. 비우려면 /sos-clear 를 다시 입력해 줘.')
+      await tell($, 'cancel', NEW_WORDS)
       return note($, 'cancel', { id: who, why: 'prompt' })
     }
     running = mine
     try {
       await $.command.run({ command: 'clear' })
       if (running === mine) running = 0
+      await tell($, 'clear')
       await note($, 'clear', { id: who }).catch(() => undefined) // it did clear: a log that fails is no refusal
     } catch (err) {
       if (running === mine) running = 0
       const what = who === TYPED ? '비우지 못했어' : '자동으로 비우지 못했다'
       $.ui.toast(`sos-continue: ${what}. /clear 를 직접 입력해 줘.`)
       if (isRun) goOn($, '비우기가 실행되지 않았다', seen)
+      await tell($, 'clear-refused', '비우기가 실행되지 않았다')
       await note($, 'clear-refused', { id: who, error: String((err as Error)?.message ?? err).slice(0, 200) })
     }
   })
@@ -340,11 +351,12 @@ const afterTurn = async (
     return wasCancelled ? `자동으로 비우지 않았다: 새 글이 들어왔다. ${toType()} 를 직접 입력해 줘.` : null
   }
   await $.store.delete(PENDING)
-  const why = (await notNow($, e, p.feature)) ?? (prompts !== seen ? '새 글이 들어왔다' : null)
+  const why = (await notNow($, e, p.feature)) ?? (prompts !== seen ? NEW_WORDS : null)
   if (!why) {
     clearLater($, p.id, seen, p.feature !== undefined)
     return null
   }
+  await tell($, 'skip', why)
   await note($, 'skip', { id: p.id, why })
   if (p.feature !== undefined && e.isAborted) return `자동으로 비우지 않았다: ${why}. 스텔스를 이으려면 「이어서 진행」이라고 써 줘.`
   if (p.feature !== undefined && prompts === seen) {
@@ -375,6 +387,7 @@ export const register: Register = on => {
     // not immediate: typed while an answer is being written, it runs once that turn has ended
     unregistered = await $.command.register({ name: TYPED, description: '세션을 켠 채 대화를 비우고 열린 작업을 이어 간다' }).then(() => false, () => true)
     await $.command.register({ name: 'sos-continue', description: 'sos-continue 기록 보기 (reset 이면 비우기)', argumentHint: '[reset]', immediate: true })
+    await tell($, 'ready')
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -389,6 +402,7 @@ export const register: Register = on => {
       latest += 1
       prompts += 1 // and so was one a turn's end is still deciding on
       running = 0
+      await tell($, 'ready')
     }
     const started = await next(e)
     if (unregistered) return started
@@ -408,6 +422,7 @@ export const register: Register = on => {
     if (p && !(p.feature !== undefined && isNews)) {
       await $.store.delete(PENDING)
       cancelled = true
+      await tell($, 'cancel', NEW_WORDS)
       await note($, 'cancel', { id: p.id, why: 'prompt', origin: kind })
     }
     return next(e)
@@ -423,7 +438,8 @@ export const register: Register = on => {
       const again = retried
       retried = true
       await note($, 'retry', { again })
-      const said = again ? refuse('요청 명령에 받을 수 없는 기호나 다른 명령이 들어 있다') : RETRY
+      if (again) await tell($, 'retry', BAD_COMMAND)
+      const said = again ? refuse(BAD_COMMAND) : RETRY
       return { ...ran, context: [...(ran.context ?? []), said] }
     }
     if (ran.isError === true || !isRequest(e.command)) return ran
@@ -431,6 +447,7 @@ export const register: Register = on => {
     if (!m) return ran
     const why = (await notTaken($, m[2] ?? '', e.agentId, String(e.command))) ?? (await replayed($, m[1] ?? ''))
     if (why) {
+      await tell($, 'refuse', why)
       await note($, 'refuse', { id: m[1], why })
       return { ...ran, context: [...(ran.context ?? []), refuse(why)] }
     }
@@ -438,10 +455,12 @@ export const register: Register = on => {
     await $.store.set(PENDING, { id: m[1] ?? '', sid: m[2] ?? '', feature })
     if (prompts - seen > (feature === undefined ? 0 : news - seenNews)) {
       await $.store.delete(PENDING)
+      await tell($, 'refuse', NEW_WORDS)
       await note($, 'refuse', { id: m[1], why: 'prompt' })
-      return { ...ran, context: [...(ran.context ?? []), refuse('새 글이 들어왔다')] }
+      return { ...ran, context: [...(ran.context ?? []), refuse(NEW_WORDS)] }
     }
     cancelled = false
+    await tell($, 'accept')
     await note($, 'accept', { id: m[1] })
     return { ...ran, context: [...(ran.context ?? []), ACCEPTED] }
   }).catch(($, e, next) => next(e))
