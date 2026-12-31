@@ -45,6 +45,7 @@ for (const command of [
   `python3\t/opt/sos/scripts/sos_continue.py request; echo ok`,
   `timeout 60 ${CMD}`,
   `env ${CMD}`,
+  `${CMD}; echo "<<"`,
   `${CMD} --feature /work/docs/features/x; echo done`,
 ]) {
   test(`D41 asks for the command alone, and clears nothing: ${command}`, async ($: any, on: any) => {
@@ -86,6 +87,7 @@ test('D41 text that only shows a request line asks for nothing', async ($: any, 
   expect(ctx(await bash($, `printf "x\n${CMD}\n"`))).toBe('')
   expect(ctx(await bash($, `echo ${CMD}`))).toBe('')
   expect(ctx(await bash($, `cat <<EOF\n${CMD}\nEOF`))).toBe('')
+  expect(ctx(await bash($, `cat <<'EOF'\n${CMD}\nEOF`))).toBe('')
   expect(ctx(await bash($, `${CMD}; echo hi`, { agentId: 'a1' }))).toBe('')
   w.sid = 'other-session'
   expect(ctx(await bash($, `${CMD}; echo hi`))).toBe('')

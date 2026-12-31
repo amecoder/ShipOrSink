@@ -200,9 +200,14 @@ export const isRequest = (command: unknown): boolean => {
   return path.endsWith(SCRIPT_END) && !path.split('/').includes('..')
 }
 
+const runsRequest = (command: string): boolean => {
+  const bare = command.replace(QUOTED, q => (SCRIPT_PATH.test(q) ? q : "''"))
+  return !bare.includes('<<') && WITHIN.test(bare)
+}
+
 // Whether this session's request came out of a command that also held something else.
 const isCombined = async ($: EngineInterface, e: { command: string; agentId?: unknown }, text: string): Promise<boolean> =>
-  e.agentId === undefined && !isRequest(e.command) && !e.command.includes('<<') && WITHIN.test(e.command.replace(QUOTED, q => (SCRIPT_PATH.test(q) ? q : "''"))) &&
+  e.agentId === undefined && !isRequest(e.command) && runsRequest(e.command) &&
   (await ownRequest($, text))
 
 const ownRequest = async ($: EngineInterface, text: string): Promise<boolean> => {
