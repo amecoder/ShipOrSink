@@ -7,6 +7,22 @@
 
 ## 다음 릴리스
 
+## 0.23.0 (2027-01-01)
+
+작업 현황 패널에 두 가지가 더 나온다. 대화를 스스로 비우지 못했으면 그 이유가, 뒤에서 도는 일이 있으면 그 목록이 보인다. 옮길 것은 없다.
+
+이유를 보려면 `sos-board` 와 `sos-continue` 를 함께 올린다. sos-marks 는 sos-board 와 버전만 맞췄고 내용은 그대로다. 휴대폰 앱에서 패널이 보이는지는 확인하지 않았다.
+
+터미널에서 아래를 차례로 치고 새 창을 연다. 셋째 줄부터는 그 mod 를 깔아 둔 사람만 친다.
+
+```bash
+claude plugin marketplace update shiporsink
+claude plugin update sos@shiporsink
+claude plugin update sos-continue@shiporsink
+claude plugin update sos-board@shiporsink
+claude plugin update sos-marks@shiporsink
+```
+
 - **#161** `5a5e64d` 기능: 패널에 돌고 있는 일과 자동 비우기 상태 보이기
   - 사용량 막대 아래에 대화를 스스로 비울지, 비우지 못했으면 왜인지가 나온다. `sos-continue` mod 가 있어야 한다
   - 「돌고 있는 일」 묶음에 에이전트, 백그라운드 셸, 워크플로, 모니터, 예약이 나온다. 10분 동안 토큰이 그대로인 에이전트에는 표시가 붙는다
