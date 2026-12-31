@@ -45,10 +45,11 @@ const FLUSH = /^\d+\.\s/
 const COMMAND = /^python3 +(?:'(\/[^']+)'|"(\/[^"]+)"|(\/[^\s'"]+)) +request( +--feature +(?:'[^'-][^']*'|"[^"-][^"]*"|[^\s'"-][^\s'"]*))?$/
 const SHELL_CHARS = /[;&|<>`$()\n\r\\*?[\]{}~#]/
 // The request command where a command stands in a longer one: python3, a path to sos_continue.py (quoted or not),
-// request. Read with other quoted text taken out: `printf '… sos_continue.py request'` runs nothing.
+// request. Read with other quoted text taken out: `printf '… sos_continue.py request'` runs nothing, and neither
+// does a here-document's text, so a command that holds one is not read at all.
 const QUOTED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g
 const SCRIPT_PATH = /^['"][^'"\n]*sos_continue\.py['"]$/
-const WITHIN = /(?:^|[;&|(\n])\s*(?:\w+=\S*[ \t]+)*(?:timeout[ \t]+\S+[ \t]+)?python3[ \t]+(?:'[^'\n]*sos_continue\.py'|"[^"\n]*sos_continue\.py"|[^\s'"]*sos_continue\.py)[ \t]+request\b/
+const WITHIN = /(?:^|[;&|(\n])\s*(?:env[ \t]+)?(?:\w+=\S*[ \t]+)*(?:timeout[ \t]+\S+[ \t]+)?python3[ \t]+(?:'[^'\n]*sos_continue\.py'|"[^"\n]*sos_continue\.py"|[^\s'"]*sos_continue\.py)[ \t]+request\b/
 const REQUESTS = new RegExp(REQUEST.source, 'gm')
 const SEEN = 'seen'
 const SEEN_MAX = 100
@@ -201,7 +202,7 @@ export const isRequest = (command: unknown): boolean => {
 
 // Whether this session's request came out of a command that also held something else.
 const isCombined = async ($: EngineInterface, e: { command: string; agentId?: unknown }, text: string): Promise<boolean> =>
-  e.agentId === undefined && !isRequest(e.command) && WITHIN.test(e.command.replace(QUOTED, q => (SCRIPT_PATH.test(q) ? q : "''"))) &&
+  e.agentId === undefined && !isRequest(e.command) && !e.command.includes('<<') && WITHIN.test(e.command.replace(QUOTED, q => (SCRIPT_PATH.test(q) ? q : "''"))) &&
   (await ownRequest($, text))
 
 const ownRequest = async ($: EngineInterface, text: string): Promise<boolean> => {
