@@ -16,11 +16,13 @@ import json
 import re
 import sys
 
-from restate_app import after_events, cut_short, from_app, users_words
+from restate_app import cut_short, users_words, without_events
 
 ASKS = re.compile(r"\?|？|추천|할까|될까|어때|뭐가 (?:좋|나)")
 RESEARCH = re.compile(r"조사|알아봐|찾아봐|비교해")
-NAMED = re.compile(r"[\w./-]+\.[A-Za-z]{1,5}\b")
+# One character before the dot is enough and keeps a long unbroken paste fast. 「a.yaml에서」, a particle right behind
+# the name, does not count as naming a file: the measured runs had the checklist on such questions too.
+NAMED = re.compile(r"[\w./-]\.[A-Za-z]{1,5}\b")
 NOTE = """결론을 내기 전에 한 번 점검한다. 아래에서 아직 직접 보지 않은 것이 있으면 지금 찾아서 연다.
 - 앞 차례에 읽은 설정이나 문서만으로 답했다면, 그대로 되고 있는지 보여 주는 최근 실행 기록, 결과물, 현장 기록
 - 이 대상에만 적용되는 예외, 바뀐 사항, 바깥 제한
@@ -31,9 +33,7 @@ NOTE = """결론을 내기 전에 한 번 점검한다. 아래에서 아직 직�
 
 
 def asks_for_conclusion(prompt: str) -> bool:
-    if from_app(prompt):
-        return False
-    words = after_events(users_words(prompt))
+    words = without_events(users_words(prompt))
     if cut_short(prompt, words):
         return False
     return bool(ASKS.search(words)) and not (

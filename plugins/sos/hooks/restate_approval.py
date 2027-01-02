@@ -9,12 +9,21 @@ from __future__ import annotations
 
 import re
 
-from restate_app import after_events, cut_short, from_app, users_words
+from restate_app import (
+    after_events,
+    cut_short,
+    from_app,
+    users_words,
+    without_events,
+)
 from restate_choice import offered_options, picks_offered, picks_one, restated
 from restate_reply import last_reply
 from sos_option import option  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
-SKIP = re.compile(r"확인[ \t]*생략")  # also typed as one word, 「확인생략」
+# also typed as one word, 「확인생략」; "확인 생략하지 마" and "확인 생략 말고" refuse it
+SKIP = re.compile(
+    r"확인[ \t]*생략(?![은을]?[ \t]*(?:하지(?!만)|하면[ \t]*안|말|안|못|없이|금지))"
+)
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
 # Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
 # stays locked. Accepted limit: a prompt that opens with the phrase to talk about it ("skip approval step
@@ -273,6 +282,12 @@ def en_skip(prompt: str) -> bool:
     return bool(EN_SKIP.match(prompt.lstrip()))
 
 
+def skips(said: str) -> bool:
+    """True when the user wrote the skip phrase; one inside an app block, wherever it stands, is not theirs."""
+    own = without_events(said)
+    return not cut_short(said, own) and bool(SKIP.search(own) or en_skip(own))
+
+
 def decide(
     prompt: str, transcript: str, custom: list[list[str]]
 ) -> tuple[str, str] | None:
@@ -283,7 +298,7 @@ def decide(
     said = after_events(words)  # words quoted in app blocks approve nothing
     if cut_short(prompt, said):
         return "locked", "mixed"
-    if SKIP.search(said) or en_skip(said):
+    if skips(said):
         return "unlocked", "skip"
     prompt = words
     kind = approval(prompt, custom)

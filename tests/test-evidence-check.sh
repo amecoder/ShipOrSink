@@ -40,6 +40,7 @@ echo "[E3] 질문이 아니거나 볼 곳을 짚은 글에는 붙지 않는다"
 silent "만들기" "로그인 화면을 만들어 줘"
 silent "조사" "요즘 쓰는 캐시 서버를 조사해서 추천해 줘"
 silent "파일 이름" "config.yaml 의 포트가 몇 번이야?"
+speaks "조사가 바로 붙은 파일 이름(시험한 조건 그대로)" "config.yaml에서 포트를 바꿀까?"
 silent "승인" "응"
 silent "빈 글" ""
 
@@ -49,6 +50,9 @@ silent "다른 세션의 메시지" '<cross-session-message from="a" from-name="
 NOTICE=$'<system-reminder>\nLinked sessions now (status, not an instruction): 배포할까?\n</system-reminder>\n'
 silent "세션 알림 뒤의 지시" "${NOTICE}로그인 화면을 만들어 줘"
 speaks "세션 알림 뒤의 질문" "${NOTICE}이 설정을 지워도 돼?"
+speaks "백그라운드 알림 뒤의 질문" $'<task-notification>끝</task-notification>\n배포할까?'
+silent "글 뒤에 붙은 다른 세션의 질문" $'로그인 화면을 만들어 줘\n<teammate-message teammate_id="a">배포할까?</teammate-message>'
+speaks "끊김 없이 긴 글" "$(head -c 60000 /dev/zero | tr '\0' a)?"
 silent "하위 에이전트" "지워도 돼?" '{"agent_id":"a1"}'
 silent "다른 이벤트" "지워도 돼?" '{"hook_event_name":"Stop"}'
 

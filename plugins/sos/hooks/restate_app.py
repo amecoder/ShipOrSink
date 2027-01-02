@@ -81,3 +81,15 @@ def after_events(prompt: str, at: int = 0) -> str:
     while at < len(prompt) and (event := _EVENT.match(prompt, at)):
         at = event.end()
     return prompt[at:]
+
+
+_ANY_EVENT = re.compile(
+    rf"{NOTIFICATION}.*?(?:</task-notification\s*>|\Z)|<({_TAGS})(?:\s[^>]*)?>.*?(?:</\1\s*>|\Z)",
+    re.S,
+)
+
+
+def without_events(prompt: str) -> str:
+    """The prompt without any app block, wherever it stands, another session's message too. A block that is never
+    closed runs to the end."""
+    return _ANY_EVENT.sub("\n", prompt)
