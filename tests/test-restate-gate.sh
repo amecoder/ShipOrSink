@@ -135,7 +135,8 @@ echo "[G5] 글에 \"확인 생략\" 이 있으면 바로 풀린다"
 prompt g5 "확인 생략 HANDOFF 날짜 고쳐 줘" "$R/report.jsonl"; expect_state g5 unlocked "\"확인 생략\" 은 풀림"
 prompt g5b "병원 다녀올게. 완료까지 진행해, 확인생략" "$R/report.jsonl"; expect_state g5b unlocked "붙여 쓴 「확인생략」 도 풀림"
 prompt g5c "확인하고 생략할 것만 알려 줘" "$R/report.jsonl"; expect_state g5c locked "「확인」 과 「생략」 이 떨어져 있으면 잠김"
-for no in "확인생략하지 마" "확인 생략하지 말고 물어봐" "확인 생략은 안 돼" "확인생략 말고 되짚어 줘"; do
+for no in "확인생략하지 마" "확인 생략하지 말고 물어봐" "확인 생략은 안 돼" "확인생략 말고 되짚어 줘" \
+  "확인 생략은 안 됩니다" "확인 생략 안 함" "확인생략하면 안 돼" "확인 생략 마"; do
   prompt g5d "$no" "$R/report.jsonl"; expect_state g5d locked "거부하는 「$no」 는 잠김"
 done
 prompt g5e "확인생략 하지만 푸시는 하지 마" "$R/report.jsonl"; expect_state g5e unlocked "「하지만」 은 거부가 아니라 풀림"

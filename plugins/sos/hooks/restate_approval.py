@@ -20,10 +20,13 @@ from restate_choice import offered_options, picks_offered, picks_one, restated
 from restate_reply import last_reply
 from sos_option import option  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
-# also typed as one word, 「확인생략」; "확인 생략하지 마" and "확인 생략 말고" refuse it
+# also typed as one word, 「확인생략」. Refused right behind it ("확인 생략하지 마", "확인 생략은 안 됩니다") it does not
+# count: 안·못 as a word of its own, whatever follows, or joined to 하다·되다 (not 안드로이드, 안내).
+_NO = r"(?:안|못)(?:[ \t]|[돼되된될됨됩하할한함합해했])"
 SKIP = re.compile(
-    r"확인[ \t]*생략(?![은을]?[ \t]*(?:하지(?!만)|하면[ \t]*안|말(?:고|아|자|라)"
-    r"|(?:안|못)[ \t]*[돼되됨하할한해했]|없이|금지))"
+    rf"확인[ \t]*생략(?![은을도]?[ \t]*(?:하지(?!만)|(?:하면|해선|해서는)[ \t]*{_NO}|말(?:고|아|자|라)|마(?:[ \t.!]|세요|$)"
+    rf"|{_NO}|없이|금지))",
+    re.M,
 )
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
 # Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
