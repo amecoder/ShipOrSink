@@ -22,7 +22,8 @@ from sos_option import option  # pyright: ignore[reportMissingImports]  # a sibl
 
 # also typed as one word, 「확인생략」; "확인 생략하지 마" and "확인 생략 말고" refuse it
 SKIP = re.compile(
-    r"확인[ \t]*생략(?![은을]?[ \t]*(?:하지(?!만)|하면[ \t]*안|말|안|못|없이|금지))"
+    r"확인[ \t]*생략(?![은을]?[ \t]*(?:하지(?!만)|하면[ \t]*안|말(?:고|아|자|라)"
+    r"|(?:안|못)[ \t]*[돼되됨하할한해했]|없이|금지))"
 )
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
 # Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
@@ -285,7 +286,8 @@ def en_skip(prompt: str) -> bool:
 def skips(said: str) -> bool:
     """True when the user wrote the skip phrase; one inside an app block, wherever it stands, is not theirs."""
     own = without_events(said)
-    return not cut_short(said, own) and bool(SKIP.search(own) or en_skip(own))
+    # English is judged on the text as it came: taking a block out must not join "skip" and "approval"
+    return not cut_short(said, own) and bool(SKIP.search(own) or en_skip(said))
 
 
 def decide(
