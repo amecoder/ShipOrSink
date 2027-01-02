@@ -22,6 +22,7 @@ claude plugin marketplace update shiporsink
 claude plugin update sos@shiporsink
 ```
 
+- **#164** `1235bc8` 빌드: sos 0.24.0
 - **#163** `4f8c2ac` 기능: 답하기 전 근거 점검과 붙여 쓴 「확인생략」
   - 판단이나 추천을 묻는 글이면, 답하기 전에 최근 실행 기록, 예외, 다른 원인, 질문의 전제를 직접 확인하라고 알린다. 설정 `evidence_check`, 기본 켬
   - 되짚기 장치가 붙여 쓴 「확인생략」도 알아듣는다. 「확인 생략하지 마」처럼 바로 뒤에서 거부하거나 다른 세션의 메시지에 든 것은 승인으로 읽지 않는다
