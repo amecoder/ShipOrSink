@@ -133,6 +133,8 @@ prompt g4b "응" "/nonexistent/none.jsonl";          expect_state g4b locked "�
 
 echo "[G5] 글에 \"확인 생략\" 이 있으면 바로 풀린다"
 prompt g5 "확인 생략 HANDOFF 날짜 고쳐 줘" "$R/report.jsonl"; expect_state g5 unlocked "\"확인 생략\" 은 풀림"
+prompt g5b "병원 다녀올게. 완료까지 진행해, 확인생략" "$R/report.jsonl"; expect_state g5b unlocked "붙여 쓴 「확인생략」 도 풀림"
+prompt g5c "확인하고 생략할 것만 알려 줘" "$R/report.jsonl"; expect_state g5c locked "「확인」 과 「생략」 이 떨어져 있으면 잠김"
 tool g5 Edit '{"file_path":"/x/HANDOFF.md"}'; passed && ok "그 턴의 Edit 통과" || bad "Edit 막힘" "rc=$RC out=$OUT"
 
 echo "[G6] 승인하는 말과 부정하는 말이 같은 줄에 있으면 승인이 아니다"

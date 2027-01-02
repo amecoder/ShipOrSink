@@ -14,7 +14,7 @@ from restate_choice import offered_options, picks_offered, picks_one, restated
 from restate_reply import last_reply
 from sos_option import option  # pyright: ignore[reportMissingImports]  # a sibling in scripts/
 
-SKIP = "확인 생략"
+SKIP = re.compile(r"확인[ \t]*생략")  # also typed as one word, 「확인생략」
 # English "확인 생략": the prompt starts with "skip restate" or "skip approval" as whole words, any case.
 # Only at the start, so a sentence that mentions it ("do not skip restate", "explain how to skip approval")
 # stays locked. Accepted limit: a prompt that opens with the phrase to talk about it ("skip approval step
@@ -283,7 +283,7 @@ def decide(
     said = after_events(words)  # words quoted in app blocks approve nothing
     if cut_short(prompt, said):
         return "locked", "mixed"
-    if SKIP in said or en_skip(said):
+    if SKIP.search(said) or en_skip(said):
         return "unlocked", "skip"
     prompt = words
     kind = approval(prompt, custom)
